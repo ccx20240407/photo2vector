@@ -59,7 +59,7 @@ npm run build    # 產出 web/dist
 
 ## 基準與測試
 
-三個基準腳本各需約 15–40 秒，圖與 SVG 寫入 `outputs/`：
+三個基準腳本，圖與 SVG 寫入 `outputs/`（階段一、二各約 15–40 秒，階段三約 80 秒）：
 
 ```bash
 .venv/bin/python backend/run_benchmark.py          # 階段一
@@ -67,6 +67,7 @@ npm run build    # 產出 web/dist
 .venv/bin/python backend/run_stage3_benchmark.py   # 階段三
 ```
 
+- 階段三基準對四張內置樣張分別用 `faithful` 與 `illustration` 兩個預設各跑一次，並用 `backend/metrics` 的真實指標設固定門檻（不讀快照）：SVG 結構、色塊之間不露出托底、主體沒有塌成大塊（最大壞塊、壞像素占比）、色塊邊界召回與精確率、色塊數 ≤ 60 與錨點上限、內部預覽與 SVG 一致；`illustration` 另查填色數 ≤ 16、明度檔數、假輪廓長度、線寬至多兩種、陰影邊不描線。門檻與現值的對照寫在腳本開頭。對比圖為「原圖 | faithful | illustration | ΔE 熱圖」。調試時可設 `P2V_BENCH_STAGE3='{"partition_mode":"legacy"}'` 疊加參數，確認門檻會在壞輸出上失敗。
 - 耗時門檻與機器有關，默認只印警告；設 `P2V_STRICT_TIMING=1` 才會讓它們導致失敗。
 - 對比圖的標題用中文；找不到中日韓字體（macOS 內置字體、WenQuanYi、Noto Sans CJK）時自動改用英文標題。
 

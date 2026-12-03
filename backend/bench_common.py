@@ -42,6 +42,9 @@ _TITLE_EN = {
     "固有色完整大部件 (无碎光影)": "intrinsic-colour parts (no shading bits)",
     "纯叠纸递归色块 (含单层暗面)": "recursive paper-stack shapes (one shade layer)",
     "最终线面矢量插画 SVG": "Final line+shape SVG",
+    "忠实预设 (faithful)": "Faithful preset",
+    "插画预设 (illustration)": "Illustration preset",
+    "插画预设 ΔE 热图": "Illustration dE heat-map",
 }
 
 

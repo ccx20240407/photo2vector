@@ -1,7 +1,16 @@
-"""四张基准样张：阶段 1.5 → 阶段二 → 阶段三/四叠纸插画，并写出五栏对比图。"""
+"""四张基准样张：阶段 1.5 → 阶段二 → 阶段三（faithful 与 illustration 两个预设），按真实指标设门槛。
+
+门槛是固定阈值，不读 docs/metrics 的快照：快照会随合法改动更新，门槛只在画面真的坏掉时才该失败
+（主体塌成大块、托底露出、边界丢光、复杂度爆炸、预览与 SVG 不一致、插画风格失控）。
+阈值取自 2026-12 的快照（四张样张的最差值）并留出明显余量，每条在 GATES / ILLUSTRATION_GATES 里注明。
+调试用：环境变量 P2V_BENCH_STAGE3='{"partition_mode":"legacy"}' 给两个预设叠加阶段三参数覆盖，
+用来确认门槛确实会在坏输出上失败（正常运行不要设）。
+"""
 
 from __future__ import annotations
 
+import json
+import os
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -11,7 +20,9 @@ from PIL import Image, ImageDraw, ImageFont
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import metrics  # noqa: E402
 from bench_common import display_title, load_font, timing_issue  # noqa: E402
+from metrics import render  # noqa: E402
 from pipeline import get_diagnosis, load_rgb, run_phase1  # noqa: E402
 from presets import ROOT, SAMPLES  # noqa: E402
 from stage2 import vectorize  # noqa: E402
@@ -26,6 +37,47 @@ LAYERS = (
     "strokes-secondary",
     "strokes-primary",
 )
+PRESET_NAMES = ("faithful", "illustration")
+
+# (键, 门槛名, 方向, {预设: 阈值})。方向 "max" = 值必须 <= 阈值，"min" = 值必须 >= 阈值。
+# 注释里"今天"指四张样张（骑士/蓝砖/海滩/潮玩）faithful / illustration 的最差值。
+GATES: list[tuple[str, str, str, dict[str, float]]] = [
+    # 托底露出：形状并集之外的画布比例（去掉 canvas-ground 后用 resvg 独立渲染）。防止色块之间漏出底色。
+    # 今天 0 / 0（无抗锯齿渲染）；留 0.1% 容差。geo_scale=0 + stack 的缝约 0.25~0.4%。
+    ("gap", "托底露出占比", "max", {"faithful": 0.001, "illustration": 0.001}),
+    # 主体塌陷：ΔE>0.10 的最大连通坏块占画布比例。防止整个主体被抹成一块。
+    # 今天 0.0026 / 0.055；阈值约为今天的 8 倍 / 2.2 倍（塌掉的骑士在 legacy 分区下远超此值）。
+    ("color.full.largest_blob", "最大坏块", "max", {"faithful": 0.02, "illustration": 0.12}),
+    # 总体色差：ΔE>0.10 的像素比例。防止整体颜色跑偏。今天 0.116 / 0.227；阈值留 +0.10 以上。
+    ("color.full.bad_frac", "坏像素占比", "max", {"faithful": 0.25, "illustration": 0.40}),
+    # 色块边界召回：原图墨线骨架被色块边界命中的比例。防止边界丢光（大块糊成一片）。
+    # 今天 0.447 / 0.384；阈值取其约 0.7 倍。
+    ("boundary.shapes.recall", "边界召回", "min", {"faithful": 0.30, "illustration": 0.25}),
+    # 色块边界精确率：色块边界落在原图边缘上的比例。防止满屏假边界。今天 0.633 / 0.733；阈值留 0.18 左右余量。
+    ("boundary.shapes.precision", "边界精确", "min", {"faithful": 0.45, "illustration": 0.55}),
+    # 色块数上限（只设上界）。防止碎片爆炸。今天 58 / 42，上限 60。
+    ("complexity.shape_count", "色块数", "max", {"faithful": 60, "illustration": 60}),
+    # 色块锚点上限。防止路径复杂度失控。今天 915 / 769；阈值约 1.5 倍。
+    ("complexity.shape_anchors", "色块锚点", "max", {"faithful": 1400, "illustration": 1200}),
+    # 内部预览与 SVG 一致：二者差 >0.05 的像素比例。防止预览和导出的 SVG 脱节。今天 0.065 / 0.029；阈值约 2 倍 / 2.8 倍。
+    ("consistency.final.frac_gt_005", "预览不一致", "max", {"faithful": 0.12, "illustration": 0.08}),
+]
+
+# 插画预设的额外门槛。
+ILLUSTRATION_GATES: list[tuple[str, str, str, float]] = [
+    # 填色种数：配色设计应把颜色收在一个小色板内。今天 14，上限 16。
+    ("style.palette.fills", "填色数", "max", 16),
+    # 每个色系的明度档数均值：防止配色退回连续渐变式的细分。今天 4.5，上限 6.5（faithful 约 9）。
+    ("style.palette.steps_mean", "明度档", "max", 6.5),
+    # 无边缘支持的假轮廓长度（按画布对角线归一）。今天 0.84，上限 1.6（faithful 最高约 2.3）。
+    ("style.false_contour.unsupported_per_diag", "假轮廓", "max", 1.6),
+    # 线宽种类：轮廓线与内部线两种。今天 2，上限 2。
+    ("style.lines.widths_distinct", "线宽种类", "max", 2),
+    # 阴影边界上带线的长度占比：阴影边不描线。今天 0，上限 0.02。
+    ("outline.shadow_lined_share", "阴影边带线", "max", 0.02),
+]
+
+STAGE3_MS_LIMIT = 15000
 
 
 def _panel(rgb: np.ndarray, title: str, font: ImageFont.ImageFont) -> Image.Image:
@@ -55,105 +107,124 @@ def _check_svg(text: str, filename: str, failures: list[str]) -> None:
         failures.append(f"{filename} 缺少 canvas-ground")
 
 
-def _count_color(rgb: np.ndarray, predicate) -> int:
-    return int(np.count_nonzero(predicate(rgb)))
+def ground_gap(svg_text: str, size: tuple[int, int]) -> float:
+    """去掉描边后，把 canvas-ground 分别换成黑、白各渲一次（无抗锯齿）；两次不同的像素就是托底露出处。"""
+    shapes_svg = render.shapes_only(svg_text)
+    root = ET.fromstring(shapes_svg)
+    ground = [node for node in root.iter(f"{{{SVG_NS}}}rect") if node.attrib.get("id") == "canvas-ground"]
+    if not ground:
+        return 1.0
+    renders = []
+    for fill in ("#000000", "#ffffff"):
+        ground[0].set("fill", fill)
+        renders.append(render.render(ET.tostring(root, encoding="unicode"), size, crisp=True))
+    return float(np.any(renders[0] != renders[1], axis=2).mean())
 
 
-def _subject_checks(short: str, rgb: np.ndarray, failures: list[str]) -> None:
-    red = _count_color(rgb, lambda image: (image[:, :, 0] > 150) & (image[:, :, 1] < 110) & (image[:, :, 2] < 110))
-    yellow = _count_color(
-        rgb,
-        lambda image: (image[:, :, 0] > 165)
-        & (image[:, :, 1] > 125)
-        & (image[:, :, 2] > 60)
-        & (image[:, :, 2] < 185)
-        & (image[:, :, 0] > image[:, :, 1])
-        & (image[:, :, 1] + 15 > image[:, :, 2]),
-    )
-    magenta = _count_color(rgb, lambda image: (image[:, :, 0] > 150) & (image[:, :, 2] > 90) & (image[:, :, 1] < 130))
-    if short == "骑士" and red < 40:
-        failures.append(f"骑士红十字区域过少 ({red}px)")
-    if short == "蓝砖" and yellow < 20:
-        failures.append(f"蓝砖黄字区域过少 ({yellow}px)")
-    if short == "海滩" and magenta < 20:
-        failures.append(f"海滩洋红帽区域过少 ({magenta}px)")
-    if short == "潮玩" and red + magenta < 30:
-        failures.append(f"潮玩高饱和主体过少 ({red + magenta}px)")
+def _get(record: dict, dotted: str):
+    node = record
+    for part in dotted.split("."):
+        if not isinstance(node, dict) or part not in node:
+            return None
+        node = node[part]
+    return node
+
+
+def _gate(label: str, tag: str, key: str, name: str, direction: str, limit: float, value, failures: list[str]) -> None:
+    if not isinstance(value, (int, float)):
+        failures.append(f"{label} {tag} {name}：没有取到 {key}")
+        return
+    bad = value > limit if direction == "max" else value < limit
+    if bad:
+        sign = ">" if direction == "max" else "<"
+        failures.append(f"{label} {tag} {name} [{key}] = {value:.4g} {sign} 门槛 {limit:g}")
+
+
+def _overrides() -> dict:
+    raw = os.environ.get("P2V_BENCH_STAGE3", "").strip()
+    return json.loads(raw) if raw else {}
 
 
 def main() -> None:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     font = load_font(18)
     failures: list[str] = []
+    extra = _overrides()
+    if extra:
+        print(f"[调试] 阶段三参数覆盖 {extra}", flush=True)
     for sample in SAMPLES:
         path = ROOT / sample["filename"]
+        short = sample["short"]
         rgb = load_rgb(path)
         token = "stage3:" + sample["id"]
         diag = get_diagnosis(rgb, token)
-        print(f"\n[{sample['short']}] {sample['scene']}", flush=True)
+        print(f"\n[{short}] {sample['scene']}", flush=True)
         result = run_phase1(rgb, diag["recommended_params"], token=token, diagnosis=diag)
         if result.ink is None or result.oklab is None:
-            failures.append(f"{sample['short']} 阶段一没有墨线或 OKLab")
+            failures.append(f"{short} 阶段一没有墨线或 OKLab")
             continue
-        vector = vectorize(
-            result.ink,
-            result.oklab,
-            source_key="bench:" + sample["id"],
-            display_size=(result.stats["width"], result.stats["height"]),
-        )
-        out = illustrate(
-            result.oklab,
-            vector["vector_data"]["paths"],
-            display_size=(result.stats["width"], result.stats["height"]),
-            source_key="bench:" + sample["id"],
-            paths_key="default",
-            w_tex=diag.get("w_tex_256"),
-            energy_norm=result.energy_norm,
-        )
-        stats = out["illustration_stats"]
-        total_shapes = stats["shape_count"]["bg"] + stats["shape_count"]["fg"]
-        print(
-            f"  stage3 {stats['stage3_ms']:7.1f} ms  shapes {stats['shape_count']['bg']}+{stats['shape_count']['fg']}={total_shapes}"
-            f"  basins {stats.get('basins', 0)}  regions {stats.get('regions', 0)}"
-            f"  anchors {stats['shape_anchors']}  strokes {stats['stroke_paths']}"
-            f"  retained {stats['retained_stroke_ratio'] * 100:5.1f}%"
-            f"  coverage {stats['coverage_ratio'] * 100:6.2f}%  shape {stats.get('shape_coverage', 0) * 100:6.2f}%",
-            flush=True,
-        )
-        print("  palette " + " ".join(item["hex"] for item in out["palette"][:8]), flush=True)
-        if stats["stage3_ms"] > 15000:
-            timing_issue(f"{sample['short']} stage3_ms={stats['stage3_ms']} 超过 15000ms", failures)
-        if stats["coverage_ratio"] < 0.999:
-            failures.append(f"{sample['short']} 画布覆盖率 {stats['coverage_ratio']}")
-        if stats.get("shape_coverage", 0) < 0.97:
-            failures.append(f"{sample['short']} 色块并集覆盖率 {stats.get('shape_coverage')}")
-        if not 20 <= total_shapes <= 60:
-            failures.append(f"{sample['short']} 色块 {total_shapes} 不在 20~60")
-        if len(out["palette"]) < 6:
-            failures.append(f"{sample['short']} 调色盘不足 6 色")
-        svg_name = f"{sample['short']}_illustration.svg"
-        svg_path = OUT_DIR / svg_name
-        svg_path.write_text(out["svg_text"], encoding="utf-8")
-        _check_svg(out["svg_text"], svg_name, failures)
-        _subject_checks(sample["short"], out["previews"]["shapes"], failures)
+        size = (result.stats["width"], result.stats["height"])
+        vector = vectorize(result.ink, result.oklab, source_key="bench:" + sample["id"], display_size=size)
+        paths = vector["vector_data"]["paths"]
+        renders: dict[str, np.ndarray] = {}
+        heat = None
+        for preset in PRESET_NAMES:
+            label = f"{short}/{preset}"
+            out = illustrate(
+                result.oklab,
+                paths,
+                {**extra, "preset": preset},
+                display_size=size,
+                source_key="bench:" + sample["id"],
+                paths_key="default",
+                w_tex=diag.get("w_tex_256"),
+                energy_norm=result.energy_norm,
+                source_rgb=rgb,
+            )
+            stats = out["illustration_stats"]
+            record, art = metrics.score(
+                rgb,
+                out["svg_text"],
+                canvas=size,
+                ink=result.ink,
+                paths=paths,
+                previews={"final": out["previews"]["final"], "shapes": out["previews"]["shapes"]},
+            )
+            record["gap"] = ground_gap(out["svg_text"], size)
+            outline = out.get("outline_stats") or {}
+            record["outline"] = {"shadow_lined_share": outline.get("shadow_lined_share", 0.0)}
+            svg_name = f"{short}_{preset}.svg"
+            (OUT_DIR / svg_name).write_text(out["svg_text"], encoding="utf-8")
+            _check_svg(out["svg_text"], svg_name, failures)
+            if stats["stage3_ms"] > STAGE3_MS_LIMIT:
+                timing_issue(f"{label} stage3_ms={stats['stage3_ms']} 超过 {STAGE3_MS_LIMIT}ms", failures)
+            gates = [(key, name, direction, limits[preset]) for key, name, direction, limits in GATES]
+            if preset == "illustration":
+                gates += ILLUSTRATION_GATES
+            shown = []
+            for key, name, direction, limit in gates:
+                value = _get(record, key) if key != "gap" else record["gap"]
+                _gate(short, preset, key, name, direction, limit, value, failures)
+                if isinstance(value, (int, float)):
+                    shown.append(f"{name} {value:.3g}")
+            print(f"  {preset:12s} {stats['stage3_ms']:6.0f}ms  " + "  ".join(shown), flush=True)
+            renders[preset] = art["full"]
+            if preset == "illustration":
+                heat = art["heatmap"]
         panels = [
             _panel(result.original, "原图", font),
-            _panel(out["previews"]["p0"], "P0 形态学平涂底稿", font),
-            _panel(out["previews"]["l1"], "L1 固有色完整大部件 (无碎光影)", font),
-            _panel(out["previews"]["shapes"], "L2 纯叠纸递归色块 (含单层暗面)", font),
-            _panel(out["previews"]["final"], "最终线面矢量插画 SVG", font),
+            _panel(renders["faithful"], "忠实预设 (faithful)", font),
+            _panel(renders["illustration"], "插画预设 (illustration)", font),
+            _panel(heat, "插画预设 ΔE 热图", font),
         ]
         gap = 8
-        sheet_w = sum(panel.width for panel in panels) + gap * (len(panels) - 1)
-        sheet_h = max(panel.height for panel in panels)
-        sheet = Image.new("RGB", (sheet_w, sheet_h), (12, 13, 16))
+        sheet = Image.new("RGB", (sum(p.width for p in panels) + gap * (len(panels) - 1), max(p.height for p in panels)), (12, 13, 16))
         x = 0
         for panel in panels:
             sheet.paste(panel, (x, 0))
             x += panel.width + gap
-        compare = OUT_DIR / f"{sample['short']}_stage3_compare.png"
+        compare = OUT_DIR / f"{short}_stage3_compare.png"
         sheet.save(compare, format="PNG", optimize=True)
-        print(f"  svg {svg_path}", flush=True)
         print(f"  compare {compare}", flush=True)
     if failures:
         print("\n未通过：", flush=True)
