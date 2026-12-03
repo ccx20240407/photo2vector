@@ -172,3 +172,21 @@ def test_illustrate_palette_modes():
     assert on["illustration_stats"]["shape_count"]["bg"] + on["illustration_stats"]["shape_count"]["fg"] <= (
         off["illustration_stats"]["shape_count"]["bg"] + off["illustration_stats"]["shape_count"]["fg"]
     )
+
+
+def test_dark_teal_next_to_larger_cyan_keeps_teal_hue():
+    # 大块青色背景旁边一块深青（同色系、落在同一档），远处还有一小块灰蓝（同色相组、另一色系）；
+    # 深青与青色拆开时不许换成灰蓝，也不许变灰
+    grey_blue, dark, cyan, teal = _lab(0.78, 0.04, 225), _lab(0.30, 0.07, 195), _lab(0.80, 0.125, 194), _lab(0.70, 0.10, 195)
+    labels = _stripes([15, 20, 60, 25])
+    kinds = [("material", i) for i in range(4)]
+    bounds = [{"a": i, "b": i + 1, "type": "material", "length": float(W)} for i in range(3)]
+    part = _partition(labels, [grey_blue, dark, cyan, teal], kinds=kinds, boundaries=bounds)
+    out, info = design(part, _params(pal_merge=False, pal_steps=1))
+    fill = out["fill"][3]
+    assert abs((_hue(fill) - 195 + 180) % 360 - 180) <= 20.0 and math.hypot(fill[1], fill[2]) >= 0.05
+    assert out["hex"][3] != out["hex"][2]
+    assert info["hue_shift"]["violations"] == 0
+    # 关掉保真约束（旧行为）时深青被换成灰蓝：这个场景确实会出错
+    old, _info = design(part, _params(pal_merge=False, pal_steps=1, pal_hue_tol=180))
+    assert abs((_hue(old["fill"][3]) - 195 + 180) % 360 - 180) > 20.0

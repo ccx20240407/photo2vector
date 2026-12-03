@@ -59,7 +59,7 @@ DEFAULTS = {
 # faithful：忠于照片的色块（当前默认）。illustration：固有色分区 + 配色设计 + 共享弧描线，扁平插画（勾线平涂）的整套配置。
 PRESETS = {
     "faithful": {},
-    "illustration": {"partition_mode": "material", "palette_mode": "design", "line_mode": "outline"},
+    "illustration": {"partition_mode": "material", "palette_mode": "design", "line_mode": "outline", "line_color": "auto"},
 }
 
 _MODES = {"material", "rd", "legacy"}
