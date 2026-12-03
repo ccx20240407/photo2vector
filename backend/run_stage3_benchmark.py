@@ -11,6 +11,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from bench_common import display_title, load_font, timing_issue  # noqa: E402
 from pipeline import get_diagnosis, load_rgb, run_phase1  # noqa: E402
 from presets import ROOT, SAMPLES  # noqa: E402
 from stage2 import vectorize  # noqa: E402
@@ -27,28 +28,13 @@ LAYERS = (
 )
 
 
-def _font(size: int) -> ImageFont.ImageFont:
-    for path in (
-        "/System/Library/Fonts/PingFang.ttc",
-        "/System/Library/Fonts/Hiragino Sans GB.ttc",
-        "/System/Library/Fonts/STHeiti Medium.ttc",
-        "/Library/Fonts/Arial Unicode.ttf",
-    ):
-        if Path(path).exists():
-            try:
-                return ImageFont.truetype(path, size=size)
-            except OSError:
-                continue
-    return ImageFont.load_default()
-
-
 def _panel(rgb: np.ndarray, title: str, font: ImageFont.ImageFont) -> Image.Image:
     image = Image.fromarray(np.asarray(rgb, dtype=np.uint8))
     bar = 36
     canvas = Image.new("RGB", (image.width, image.height + bar), (22, 24, 28))
     canvas.paste(image, (0, bar))
     draw = ImageDraw.Draw(canvas)
-    draw.text((12, 8), title, fill=(236, 232, 223), font=font)
+    draw.text((12, 8), display_title(title), fill=(236, 232, 223), font=font)
     return canvas
 
 
@@ -97,7 +83,7 @@ def _subject_checks(short: str, rgb: np.ndarray, failures: list[str]) -> None:
 
 def main() -> None:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    font = _font(18)
+    font = load_font(18)
     failures: list[str] = []
     for sample in SAMPLES:
         path = ROOT / sample["filename"]
@@ -136,7 +122,7 @@ def main() -> None:
         )
         print("  palette " + " ".join(item["hex"] for item in out["palette"][:8]), flush=True)
         if stats["stage3_ms"] > 15000:
-            failures.append(f"{sample['short']} stage3_ms={stats['stage3_ms']} 超过 15000ms")
+            timing_issue(f"{sample['short']} stage3_ms={stats['stage3_ms']} 超过 15000ms", failures)
         if stats["coverage_ratio"] < 0.999:
             failures.append(f"{sample['short']} 画布覆盖率 {stats['coverage_ratio']}")
         if stats.get("shape_coverage", 0) < 0.97:

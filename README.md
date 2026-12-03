@@ -1,0 +1,91 @@
+# Photo2Vector
+
+把一張照片轉成分層的矢量插畫（SVG）。全程只用傳統計算機視覺、非真實感渲染（NPR）和計算幾何，**不使用任何神經網絡**（包括深度估計、分割模型）。
+
+## 現狀
+
+- 階段一（像素線稿）：效果良好，海灘、藍磚的輪廓乾淨連貫，騎士偏密。
+- 階段二（矢量筆畫）：閉合輪廓會被切成許多短線，斷線問題明顯。
+- 階段三（色塊插畫）：色塊還不夠忠實於原圖，例如騎士主體會塌成一大塊深棕。
+
+詳細的實測數字、已知問題與接手後的執行計劃見 [`docs/ROADMAP.md`](docs/ROADMAP.md)。[`PLAN.md`](PLAN.md) 是原作者的研究日誌，保留原樣。
+
+## 流程
+
+1. 階段一 `pipeline.run_phase1`：照片 → 像素線稿。
+2. 階段二 `stage2.vectorize`：線稿 → 矢量筆畫。
+3. 階段三 `stage3.illustrate`：OKLab 圖像 + 筆畫 → 色塊與筆畫疊成的 SVG。
+
+## 環境準備
+
+需要 Python 3.9 以上。以下命令已在 Python 3.13 上實測。
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r backend/requirements.txt
+.venv/bin/pip install -r backend/requirements-dev.txt   # 僅跑測試時需要
+```
+
+`requirements.txt` 只設版本下限（下限是 Python 3.9 上驗證過的版本），較新的 Python 會自動解析到較新的版本。Python 3.9 上的安裝沒有在最近一次整理中重新驗證。
+
+## 啟動
+
+後端（FastAPI，默認 `127.0.0.1:8765`）：
+
+```bash
+.venv/bin/python backend/server.py
+curl http://127.0.0.1:8765/api/samples     # 返回內置樣張列表
+```
+
+若存在 `web/dist`，後端會同時託管前端。
+
+前端工作台（React + Vite + Paper.js，見 [`web/README.md`](web/README.md)）。以下 npm 命令取自 `web/package.json`，**未在雲端環境驗證**（該環境裡 `npm ci` 會卡住）：
+
+```bash
+cd web
+npm ci
+npm run dev      # 開發伺服器，/api 代理到 127.0.0.1:8765，需先啟動後端
+npm run build    # 產出 web/dist
+```
+
+## 基準與測試
+
+三個基準腳本各需約 15–40 秒，圖與 SVG 寫入 `outputs/`：
+
+```bash
+.venv/bin/python backend/run_benchmark.py          # 階段一
+.venv/bin/python backend/run_stage2_benchmark.py   # 階段二
+.venv/bin/python backend/run_stage3_benchmark.py   # 階段三
+```
+
+- 耗時門檻與機器有關，默認只印警告；設 `P2V_STRICT_TIMING=1` 才會讓它們導致失敗。
+- 對比圖的標題用中文；找不到中日韓字體（macOS 內置字體、WenQuanYi、Noto Sans CJK）時自動改用英文標題。
+
+冒煙測試（約幾秒，不需要網絡）：
+
+```bash
+.venv/bin/python -m pytest
+```
+
+## 目錄結構
+
+```
+backend/        後端與算法（flat import，backend/ 需在 sys.path 上）
+  pipeline.py   階段一
+  stage2.py     階段二
+  stage3/       階段三
+  server.py     FastAPI 服務
+  run_*benchmark.py  基準腳本
+  bench_common.py    基準腳本共用的字體回退與耗時門檻
+web/            React 工作台
+tests/          pytest 冒煙測試
+docs/           ROADMAP 與其他文檔
+outputs/        基準與上傳的輸出
+PLAN.md         原作者研究日誌
+```
+
+根目錄的 `*.jpg` / `*.webp` 是內置基準樣張。
+
+## 授權
+
+MIT，見 [`LICENSE`](LICENSE)。

@@ -10,6 +10,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from bench_common import display_title, load_font, timing_issue  # noqa: E402
 from pipeline import get_diagnosis, load_rgb, run_phase1  # noqa: E402
 from presets import ROOT, SAMPLES, get_preset  # noqa: E402
 
@@ -38,28 +39,13 @@ _EXPECT = {
 OUT_DIR = ROOT / "outputs" / "phase1_benchmark"
 
 
-def _font(size: int) -> ImageFont.ImageFont:
-    for path in (
-        "/System/Library/Fonts/PingFang.ttc",
-        "/System/Library/Fonts/Hiragino Sans GB.ttc",
-        "/System/Library/Fonts/STHeiti Medium.ttc",
-        "/Library/Fonts/Arial Unicode.ttf",
-    ):
-        if Path(path).exists():
-            try:
-                return ImageFont.truetype(path, size=size)
-            except OSError:
-                continue
-    return ImageFont.load_default()
-
-
 def _panel(rgb: np.ndarray, title: str, font: ImageFont.ImageFont) -> Image.Image:
     image = Image.fromarray(rgb)
     bar = 36
     canvas = Image.new("RGB", (image.width, image.height + bar), (22, 24, 28))
     canvas.paste(image, (0, bar))
     draw = ImageDraw.Draw(canvas)
-    draw.text((12, 8), title, fill=(236, 232, 223), font=font)
+    draw.text((12, 8), display_title(title), fill=(236, 232, 223), font=font)
     return canvas
 
 
@@ -83,7 +69,7 @@ def _expect(filename: str, diag: dict, failures: list[str]) -> None:
     params = diag["recommended_params"]
     scores = diag["scores"]
     if scores["diagnose_ms"] >= 20:
-        failures.append(f"{filename} diagnose_ms={scores['diagnose_ms']} 超过 20ms")
+        timing_issue(f"{filename} diagnose_ms={scores['diagnose_ms']} 超过 20ms", failures)
     if params["texture_method"] != spec["method"]:
         failures.append(f"{filename} method={params['texture_method']} 期望 {spec['method']}")
     for key, bounds in spec.items():
@@ -137,7 +123,7 @@ def main() -> None:
 
     diagnose_image(np.zeros((96, 128, 3), dtype=np.uint8))
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    font = _font(18)
+    font = load_font(18)
     failures = []
     for sample in SAMPLES:
         path = ROOT / sample["filename"]
