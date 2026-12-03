@@ -23,6 +23,96 @@ def _lambda_l0(texture_scale: float) -> float:
     return 0.002 + (0.035 - 0.002) * t
 
 
+class ToneMap:
+    """按相对对比度重标明度：枢轴以下 dT/dL = g(L) = (枢轴 + c) / (L + c)，以上 dT/dL = 1。
+
+    等比例的明度差在 T 上是等距的（韦伯），c 是噪声底：L ≪ c 时增益封顶在 1 + 枢轴 / c，
+    暗部噪声不会被无限放大。strength ∈ [0, 1] 在恒等和韦伯之间插值。色度乘同一个增益，
+    暗处的颜色差和明度差一起按所在亮度带衡量。正反变换都是查表，枢轴以上不变（查表误差 < 1e-6）。
+    """
+
+    _GRID = np.linspace(-0.1, 1.1, 4097, dtype=np.float64)
+
+    def __init__(self, pivot: float, floor: float, strength: float, chroma: bool = True):
+        grid = self._GRID
+        c = max(float(floor), 1e-3)
+        level = np.clip(grid, 0.0, None)
+        weber = (float(pivot) + c) / (level + c)
+        gain = np.where(grid < pivot, 1.0 + float(strength) * (weber - 1.0), 1.0)
+        steps = 0.5 * (gain[1:] + gain[:-1]) * np.diff(grid)
+        curve = np.concatenate([[0.0], np.cumsum(steps)])
+        curve += float(pivot) - np.interp(float(pivot), grid, curve)
+        self.grid = grid
+        self.gain = gain
+        self.curve = curve
+        self.chroma = bool(chroma)
+        self.pivot = float(pivot)
+
+    def forward(self, lab: np.ndarray) -> np.ndarray:
+        luma = lab[..., 0]
+        out = np.empty_like(lab, dtype=np.float32)
+        out[..., 0] = np.interp(luma, self.grid, self.curve)
+        if self.chroma:
+            gain = np.interp(luma, self.grid, self.gain).astype(np.float32)
+            out[..., 1] = lab[..., 1] * gain
+            out[..., 2] = lab[..., 2] * gain
+        else:
+            out[..., 1:] = lab[..., 1:]
+        return out
+
+    def inverse(self, lab_t: np.ndarray) -> np.ndarray:
+        out = np.empty_like(lab_t, dtype=np.float32)
+        luma = np.interp(lab_t[..., 0], self.curve, self.grid).astype(np.float32)
+        out[..., 0] = luma
+        if self.chroma:
+            gain = np.interp(luma, self.grid, self.gain).astype(np.float32)
+            out[..., 1] = lab_t[..., 1] / gain
+            out[..., 2] = lab_t[..., 2] / gain
+        else:
+            out[..., 1:] = lab_t[..., 1:]
+        return np.ascontiguousarray(out, dtype=np.float32)
+
+
+# 阈值是绝对色差的算子才需要重标；RTV 的权重本来就是窗口内的比值（L/D），与明度尺度无关，
+# 实测暗场钢琴（RTV）各亮度档的结构保留本来就齐平，重标反而让插画预设变差。
+_TONE_METHODS = ("l0",)
+# 色度是否乘同一个增益（暗处的颜色差和明度差一起按所在亮度带衡量）。
+_TONE_CHROMA = True
+# 去纹理能可靠抹平的像素级起伏幅度（OKLab 明度，L0 在默认强度下实测）。噪声大的图把噪声底 c 抬到
+# 最大增益下的噪声不超过它；样张噪声都很低（σ≈0.002），由 tone_floor 起作用。
+_TONE_TAU = 0.04
+_LAPLACE = np.array([[1, -2, 1], [-2, 4, -2], [1, -2, 1]], dtype=np.float32)
+_MAD_SCALE = 6.0 * 0.67448975
+
+
+def tone_map_for(lab: np.ndarray, strength: float, floor: float, pivot: float) -> ToneMap:
+    """枢轴是去纹理强度的标定明度：枢轴以上照旧（绝对 OKLab），以下按相对对比度折算到枢轴处。
+
+    噪声底 c = max(floor, 枢轴 · σ_n / τ)：σ_n 是枢轴以下弱梯度像素的 Immerkaer 噪声估计，
+    这样 L→0 处的最大增益 (枢轴 + c) / c 把噪声放大后也不超过去纹理能抹平的幅度 τ。
+    """
+    luma = np.ascontiguousarray(lab[..., 0], dtype=np.float32)
+    base = cv2.GaussianBlur(luma, (0, 0), 4.0, borderType=cv2.BORDER_REFLECT)
+    pivot = float(pivot)
+    sigma = _dark_noise(luma, base, pivot)
+    c = max(float(floor), pivot * sigma / _TONE_TAU)
+    return ToneMap(pivot, c, strength, chroma=_TONE_CHROMA)
+
+
+def _dark_noise(luma: np.ndarray, base: np.ndarray, pivot: float) -> float:
+    response = cv2.filter2D(luma, cv2.CV_32F, _LAPLACE, borderType=cv2.BORDER_REFLECT)
+    gx = cv2.Sobel(luma, cv2.CV_32F, 1, 0, ksize=3, borderType=cv2.BORDER_REFLECT)
+    gy = cv2.Sobel(luma, cv2.CV_32F, 0, 1, ksize=3, borderType=cv2.BORDER_REFLECT)
+    grad = np.sqrt(gx * gx + gy * gy)
+    below = base < pivot
+    if int(below.sum()) < 256:
+        return 0.0
+    weak = below & (grad < np.percentile(grad[below][::4], 30.0))
+    if int(weak.sum()) < 256:
+        return 0.0
+    return float(np.median(np.abs(response[weak]))) / _MAD_SCALE
+
+
 def remove_texture(
     rgb_u8: np.ndarray,
     method: str,
@@ -30,21 +120,48 @@ def remove_texture(
     w_tex_256: np.ndarray | None = None,
     spatial_adaptive: bool = False,
     spatial_strength: float = 0.0,
+    tone_adapt: float = 0.0,
+    tone_floor: float = 0.12,
+    tone_pivot: float = 0.6,
 ) -> tuple[np.ndarray, np.ndarray]:
     """返回 (去纹理 sRGB uint8 预览, OKLab float32)。
 
     L0 / RTV 在 OKLab 上求解，预览经精确逆变换回到 sRGB。
     双边与滚动引导走 OpenCV 的 uint8 实现，再转入 OKLab。
     分区模式在 OKLab 残差里把重度结果和极轻基底按 W_tex 融合，避免 RGB 混合光晕。
+    tone_adapt > 0 时 L0 在按相对对比度重标的明度上求解（见 ToneMap），0 与旧输出逐位相同。
     """
     method = (method or "none").lower()
     scale = float(texture_scale)
     if method == "none" or scale <= 1e-6:
         rgb_f = rgb_u8.astype(np.float32) / 255.0
         return rgb_u8, srgb_to_oklab(rgb_f)
+    if float(tone_adapt) > 1e-6 and method in _TONE_METHODS:
+        return _remove_toned(rgb_u8, method, scale, w_tex_256, spatial_adaptive, spatial_strength,
+                             float(tone_adapt), float(tone_floor), float(tone_pivot))
     if _use_spatial(method, scale, w_tex_256, spatial_adaptive, spatial_strength):
         return _remove_spatial(rgb_u8, method, scale, w_tex_256, float(spatial_strength))
     return _remove_global(rgb_u8, method, scale)
+
+
+def _remove_toned(rgb_u8, method, scale, w_tex_256, spatial_adaptive, spatial_strength, strength, floor, pivot):
+    """在重标明度空间里去纹理（重度、轻度基底和 W_tex 融合都在里面做），再逆变换回 OKLab。"""
+    lab = srgb_to_oklab(rgb_u8.astype(np.float32) / 255.0)
+    tone = tone_map_for(lab, strength, floor, pivot)
+    lab_t = tone.forward(lab)
+    heavy_t = _heavy_lab(rgb_u8, lab_t, method, scale)
+    if _use_spatial(method, scale, w_tex_256, spatial_adaptive, spatial_strength):
+        light_t = _light_base(lab_t)
+        height, width = lab.shape[:2]
+        weight = cv2.resize(np.asarray(w_tex_256, dtype=np.float32), (width, height), interpolation=cv2.INTER_LINEAR)
+        weight = np.clip(weight, 0.0, 1.0).astype(np.float32)
+        heavy_weight = np.clip(1.0 - float(spatial_strength) * (1.0 - weight), 0.0, 1.0).astype(np.float32)
+        out_t = light_t + heavy_weight[..., None] * (heavy_t - light_t)
+    else:
+        out_t = heavy_t
+    lab_out = tone.inverse(np.ascontiguousarray(out_t, dtype=np.float32))
+    preview = _u8_from_float(oklab_to_srgb(lab_out))
+    return preview, lab_out
 
 
 def _use_spatial(method, scale, w_tex_256, spatial_adaptive, spatial_strength) -> bool:

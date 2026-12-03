@@ -270,6 +270,9 @@ def _run_core(
             "max_side": int(params["max_side"]),
             "spatial_adaptive": bool(params["spatial_adaptive"]),
             "spatial_strength": round(float(params["spatial_strength"]), 5),
+            "tone_adapt": round(float(params["tone_adapt"]), 5),
+            "tone_floor": round(float(params["tone_floor"]), 5),
+            "tone_pivot": round(float(params["tone_pivot"]), 5),
         }
     )
     t0 = time.perf_counter()
@@ -282,6 +285,9 @@ def _run_core(
             w_tex_256=diag["w_tex_256"],
             spatial_adaptive=bool(params["spatial_adaptive"]),
             spatial_strength=float(params["spatial_strength"]),
+            tone_adapt=float(params["tone_adapt"]),
+            tone_floor=float(params["tone_floor"]),
+            tone_pivot=float(params["tone_pivot"]),
         )
         if cache:
             cache.put("a", a_key, (smoothed, oklab))

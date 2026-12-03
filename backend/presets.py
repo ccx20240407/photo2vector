@@ -37,6 +37,11 @@ UNIVERSAL: dict = {
     # 分区去纹理：纹理区走重度滤波，高相干主体保留轻度基底。
     "spatial_adaptive": True,
     "spatial_strength": 0.75,
+    # 色彩源的去纹理按相对对比度做：枢轴以下明度按韦伯重标（0 关闭，与旧输出相同）；
+    # tone_floor 是噪声底的下限、tone_pivot 是去纹理强度的标定明度（都是 OKLab 明度）。只作用于色彩源，不进三层提线。
+    "tone_adapt": 1.0,
+    "tone_floor": 0.12,
+    "tone_pivot": 0.6,
     # 暗部 / 中调 / 高光三层虚拟曝光。single 退回单层管线做对照。
     "band_blend_mode": "weighted_max",
     "shadow_weight": 1.0,
@@ -231,6 +236,9 @@ _FLOATS = {
     "eta": (0.0, 8.0),
     "min_span": (0.0, 80.0),
     "spatial_strength": (0.0, 1.0),
+    "tone_adapt": (0.0, 1.0),
+    "tone_floor": (0.005, 0.5),
+    "tone_pivot": (0.3, 1.0),
     "thresh_low": (0.0, 1.0),
     "thresh_high": (0.0, 1.0),
     "shadow_weight": (0.0, 1.5),
