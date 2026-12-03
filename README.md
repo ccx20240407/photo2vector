@@ -23,7 +23,7 @@
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -r backend/requirements.txt
-.venv/bin/pip install -r backend/requirements-dev.txt   # 僅跑測試時需要
+.venv/bin/pip install -r backend/requirements-dev.txt   # 跑測試和保真度指標時需要
 ```
 
 `requirements.txt` 只設版本下限（下限是 Python 3.9 上驗證過的版本），較新的 Python 會自動解析到較新的版本。Python 3.9 上的安裝沒有在最近一次整理中重新驗證。
@@ -67,6 +67,13 @@ npm run build    # 產出 web/dist
 .venv/bin/python -m pytest
 ```
 
+保真度指標（約 35 秒）。它用獨立渲染器柵格化導出的 SVG，量色彩保真、邊界覆蓋、筆畫連續性和複雜度，並可與存下的基線對比；各指標的含義見 [`docs/metrics/README.md`](docs/metrics/README.md)：
+
+```bash
+.venv/bin/python backend/run_metrics.py
+.venv/bin/python backend/run_metrics.py --compare docs/metrics/baseline-2026-12-03.json
+```
+
 ## 目錄結構
 
 ```
@@ -77,9 +84,11 @@ backend/        後端與算法（flat import，backend/ 需在 sys.path 上）
   server.py     FastAPI 服務
   run_*benchmark.py  基準腳本
   bench_common.py    基準腳本共用的字體回退與耗時門檻
+  run_metrics.py     保真度指標運行腳本
+  metrics/           保真度指標模塊
 web/            React 工作台
-tests/          pytest 冒煙測試
-docs/           ROADMAP 與其他文檔
+tests/          pytest 冒煙測試與指標單元測試
+docs/           ROADMAP、指標說明與基線快照、其他文檔
 outputs/        基準與上傳的輸出
 PLAN.md         原作者研究日誌
 ```
