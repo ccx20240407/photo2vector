@@ -36,6 +36,10 @@ DEFAULTS = {
     "partition_mode": "rd",
     # 色块几何："arcs" 共享边界弧（每段边界只拟合一次）；"stack" 旧的逐区域描轮廓叠纸。
     "geometry_mode": "arcs",
+    # 几何规整（只在 geometry_mode="arcs" 时起作用）：概括尺度，长边 1024 时的像素；0 = 不规整，与规整前逐位相同
+    "geo_scale": 5.0,
+    # 全局对齐：近水平、近竖直、近平行的长直线对齐
+    "geo_align": True,
     **RD_DEFAULTS,
     **MT_DEFAULTS,
 }
@@ -51,6 +55,7 @@ _RANGES = {
     "dust_scale": (0.2, 2.8),
     "albedo_group": (0.10, 0.50),
     "shade_threshold": (0.06, 0.30),
+    "geo_scale": (0.0, 16.0),
     "rd_regions": (2, 2000),
     "rd_light": (0.0, 4.0),
     "rd_edge": (0.0, 20.0),
@@ -222,7 +227,9 @@ def illustrate(
         "palette": partition["palette"],
         "illustration_stats": stats,
         "shapes": shapes,
-        # 共享边界弧（geometry_mode="arcs" 时）：{"arcs": [...], "junctions": [...]}，供线面共轨使用
+        # 共享边界弧（geometry_mode="arcs" 时）：{"arcs": [...], "junctions": [...]}，供线面共轨使用；
+        # 规整时每条弧另有 kinds（每段命令是 line / arc / ellipse / curve）和 primitive（整形图元），
+        # 以及 "primitives"：整形图元、穿过交汇点和退回旧拟合的计数
         "arcs": arc_data,
         "previews": {
             "saliency": heat,
@@ -349,6 +356,8 @@ def _geometry(partition, params, display_size, source_key: str, paths_key: str, 
         *_partition_key(params),
         round(float(params["shape_fit_tol"]), 3),
         params["geometry_mode"],
+        round(float(params["geo_scale"]), 3),
+        bool(params["geo_align"]),
     )
     if source_key and paths_key:
         with _LOCK:
@@ -357,7 +366,8 @@ def _geometry(partition, params, display_size, source_key: str, paths_key: str, 
                 _GEOM.move_to_end(key)
                 return (*found, True)
     if params["geometry_mode"] == "arcs":
-        shapes, ground, stats, arc_data = arc_geometry.build_shapes(partition, float(params["shape_fit_tol"]), display_size)
+        options = {"geo_scale": float(params["geo_scale"]), "geo_align": bool(params["geo_align"])}
+        shapes, ground, stats, arc_data = arc_geometry.build_shapes(partition, float(params["shape_fit_tol"]), display_size, options)
     else:
         shapes, ground, stats = build_shapes(partition, float(params["shape_fit_tol"]), display_size)
         arc_data = None
@@ -390,7 +400,7 @@ def _heatmap(saliency: np.ndarray, size: tuple[int, int]) -> np.ndarray:
 
 def _coerce(key: str, value, fallback):
     try:
-        if key in {"show_bg_shapes", "show_fg_shapes", "show_strokes"}:
+        if key in {"show_bg_shapes", "show_fg_shapes", "show_strokes", "geo_align"}:
             if isinstance(value, str):
                 return value.strip().lower() in {"1", "true", "yes", "on"}
             return bool(value)

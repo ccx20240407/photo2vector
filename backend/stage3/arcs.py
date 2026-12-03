@@ -13,6 +13,7 @@ import numpy as np
 from scipy.ndimage import gaussian_filter1d
 
 from stage3.paperstack import _ground_color, layer_plan
+from stage3.regularize import REG_DEFAULTS
 from vectorize.fit import _fit_closed, _fit_open, _fit_segment
 
 # 方向：0 上(-y) 1 右(+x) 2 下(+y) 3 左(-x)
@@ -434,7 +435,7 @@ def cycle_commands(cycle, fitted: list[dict]) -> list[dict]:
 
 
 def build_shapes(partition: dict, shape_fit_tol: float, display_size: tuple[int, int], options: dict | None = None):
-    opts = {**ARC_DEFAULTS, **(options or {})}
+    opts = {**ARC_DEFAULTS, **REG_DEFAULTS, **(options or {})}
     labels = partition["labels"]
     height, width = labels.shape
     disp_w, disp_h = display_size
@@ -442,7 +443,14 @@ def build_shapes(partition: dict, shape_fit_tol: float, display_size: tuple[int,
     comps, ordered, descendants, _boxes = layer_plan(partition)
     pm = planar_map(labels)
     tol = float(shape_fit_tol) * float(opts["arc_tol_scale"])
-    fitted = [fit_arc(arc, tol, scale, opts) for arc in pm["arcs"]]
+    jxy = None
+    reg_info = None
+    if float(opts["geo_scale"]) > 0:
+        from stage3.regularize import regularize
+
+        fitted, jxy, reg_info = regularize(pm, labels, scale, display_size, opts, lambda arc: fit_arc(arc, tol, scale, opts))
+    else:
+        fitted = [fit_arc(arc, tol, scale, opts) for arc in pm["arcs"]]
     count = int(labels.max()) + 1
     z = np.zeros(count, np.int32)
     for comp in comps:
@@ -522,7 +530,9 @@ def build_shapes(partition: dict, shape_fit_tol: float, display_size: tuple[int,
         },
         "shape_anchors": anchor_total,
     }
-    arc_data = _export_arcs(pm, fitted, scale, z, dense_cache)
+    arc_data = _export_arcs(pm, fitted, scale, z, dense_cache, jxy)
+    if reg_info is not None:
+        arc_data["primitives"] = reg_info
     return shapes, ground, stats, arc_data
 
 
@@ -1008,10 +1018,10 @@ def _round(commands: list[dict]) -> list[dict]:
     return out
 
 
-def _export_arcs(pm: dict, fitted: list[dict], scale, z: np.ndarray, dense_cache: dict) -> dict:
+def _export_arcs(pm: dict, fitted: list[dict], scale, z: np.ndarray, dense_cache: dict, jxy=None) -> dict:
     """对外的弧数据：每段弧一条记录，两侧区域、上层区域（画出这条可见边的色块）、交汇点、长度和拟合命令。"""
     factor = np.array(scale, np.float32)
-    corner_xy = pm["junctions"] * factor
+    corner_xy = pm["junctions"] * factor if jxy is None else np.asarray(jxy, np.float64)
     junctions = [{"id": index, "p": [float(x), float(y)]} for index, (x, y) in enumerate(corner_xy.tolist())]
     arcs = []
     for arc, fit in zip(pm["arcs"], fitted):
@@ -1042,6 +1052,10 @@ def _export_arcs(pm: dict, fitted: list[dict], scale, z: np.ndarray, dense_cache
                 "length": round(length, 2),
                 "corners": int(fit["corners"]),
                 "commands": _round(commands),
+                # 每段命令的图元类型：line / arc / curve（未规整时为空）
+                "kinds": list(fit.get("kinds", [])),
+                # 整形图元（circle / ellipse / quad）：这条弧落在某个色块拟合出的整圆、椭圆或四边形上
+                "primitive": fit.get("primitive"),
             }
         )
     incident: dict[int, list[int]] = {}
