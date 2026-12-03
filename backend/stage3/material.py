@@ -25,6 +25,7 @@ import numpy as np
 
 from color_space import oklab_to_srgb, srgb_to_linear
 from multiband import luminance_weights
+from stage3 import texture
 from stage3.edge_routing import lab_to_hex
 from stage3.rd_partition import RD_DEFAULTS, _overseg, _relabel
 from stage3.recursive_ucm import _paint
@@ -88,6 +89,8 @@ MT_DEFAULTS = {
     "mt_cast_share": 0.6,
     "mt_raw": 0.0,
     "mt_raw_band": 1.0,
+    # 纹理线索（E-6），参数见 stage3/texture.py
+    **texture.TX_DEFAULTS,
 }
 
 _LEVELS = (20, 5)
@@ -131,7 +134,16 @@ def build(
         else:
             feat = raw
     bands = _band_sums(basins, feat)
-    tree = _AffineTree(basins, feat, weight, heavy["links"], opts, bands)
+    tex_hist = None
+    if texture.enabled(opts):
+        # 纹理取自原图（去纹理的图里纹样已被抹掉）；没给原图时退回去纹理的图。
+        source = lab
+        if raw_lab is not None:
+            source = np.asarray(raw_lab, np.float32)
+            if source.shape[:2] != lab.shape[:2]:
+                source = cv2.resize(source, (lab.shape[1], lab.shape[0]), interpolation=cv2.INTER_AREA)
+        tex_hist = texture.histograms(basins, texture.fields(source, opts))
+    tree = _AffineTree(basins, feat, weight, heavy["links"], opts, bands, tex_hist)
     # 细层级：Ward 去噪到 mt_seed_regions；斑点先并；再按单位面积的失真增量停止（块数随画面变化）。
     tree.merge_to(int(opts["mt_seed_regions"]))
     if float(opts["mt_rate"]) > 0:
@@ -177,6 +189,12 @@ def build(
     }
     extraction = _describe(lab, rgb_lin, final, region_n, colors, area, smean, kinds, parents, levels_of, opts, cast_edges)
     extraction["fine_regions"] = fine_n
+    if tex_hist is not None:
+        # 每个最终区域的纹理强度（细、中、粗三个尺度，0 为无纹理），记在区域信息里供绘制层（如纹样规整）使用。
+        per_region = np.zeros((region_n, tex_hist.shape[1]), np.float64)
+        np.add.at(per_region, final_of_basin, tex_hist)
+        for item, row in zip(extraction["regions"], texture.describe(per_region, opts)):
+            item["texture"] = [round(float(value), 3) for value in row]
     extraction["fine_rms"] = round(fine_rms, 5)
     extraction["shadow_links"] = evidence
     previews = {
@@ -315,9 +333,14 @@ def _plane(m, ridge: float, caps):
 class _AffineTree:
     """仿射 Ward 合并。边记录长度、强度×长度、堤坝×长度；另记每块的面积、周长和落在堤坝上的周长（线稿保护用）。"""
 
-    def __init__(self, basins, lab, weight, links, opts, bands=None):
+    def __init__(self, basins, lab, weight, links, opts, bands=None, tex_hist=None):
         count = int(basins.max()) + 1
         self.n = count
+        # 纹理线索：每块的 log 能量直方图（可加）和由它算出的各尺度纹理强度
+        self.tex_opts = opts
+        self.tex_edge = float(opts["mt_tex_edge"])
+        self.tex_hist = None if tex_hist is None else np.array(tex_hist, np.float64)
+        self.tex_t = None if tex_hist is None else texture.describe(self.tex_hist, opts).tolist()
         self.scale = np.array([float(opts["rd_light"])] + [1.0] * (lab.shape[2] - 1), np.float64)
         self.mom0 = _moments(basins, lab, weight, self.scale)
         self.mom = [list(row) for row in self.mom0.tolist()]
@@ -410,6 +433,14 @@ class _AffineTree:
             mixed = math.hypot((a_l * m_l + a_r * m_r) / both, (b_l * m_l + b_r * m_r) / both)
             loss = (math.hypot(a_l, b_l) * m_l + math.hypot(a_r, b_r) * m_r) / both - mixed
             cost += self.mud * both * loss * loss
+        if self.tex_t is not None:
+            # 纹理线索：纹理相近（且两边都有纹理）时颜色部分打折；纹理明显不同时加一项按 Ward 质量计的纹理代价。
+            share, excess2 = texture.terms(self.tex_t[left], self.tex_t[right], dist2, self.tex_opts)
+            if excess2 > 0.0 and self.tex_edge > 0:
+                # 纹理不同只在有真实边缘的边界上算数：纹理强弱渐变（景深、运动模糊）的地方没有边，切开只会多出假轮廓。
+                excess2 *= min(1.0, strength / self.tex_edge)
+            if share != 1.0 or excess2 > 0.0:
+                cost = cost * share + (m_l * m_r / max(m_l + m_r, 1e-9)) * excess2
         return cost * keep
 
     def _relative(self, l_l: float, l_r: float) -> float:
@@ -502,6 +533,9 @@ class _AffineTree:
         self.mom[left] = [a + b for a, b in zip(self.mom[left], self.mom[right])]
         self.res[left] = _resid(self.mom[left], self.ridge, self.caps)
         self.area[left] += self.area[right]
+        if self.tex_hist is not None:
+            self.tex_hist[left] += self.tex_hist[right]
+            self.tex_t[left] = texture.describe(self.tex_hist[left], self.tex_opts)[0].tolist()
         shared = self.adj[left].get(right)
         if shared is not None:
             self.perim[left] += self.perim[right] - 2.0 * shared[0]

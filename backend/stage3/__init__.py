@@ -25,6 +25,7 @@ from stage3.rd_partition import build as build_rd
 from stage3.recursive_ucm import build as build_legacy
 from stage3.saliency import compute as compute_saliency
 from stage3.scene import SCENE_VERSION, check_scene, load_scene, save_scene  # noqa: F401
+from stage3.texture import TX_RANGES
 from stage3.tidy import TIDY_DEFAULTS, TIDY_INTS, TIDY_RANGES
 from stage3.tidy import key as tidy_key
 from stage3.tidy import support_for
@@ -140,6 +141,7 @@ _RANGES = {
     "mt_cast_share": (0.0, 1.0),
     "mt_raw": (0.0, 10.0),
     "mt_raw_band": (0.0, 1.0),
+    **TX_RANGES,
     **PAL_RANGES,
     **OUTLINE_RANGES,
     **TIDY_RANGES,
