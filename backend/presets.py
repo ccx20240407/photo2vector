@@ -313,3 +313,42 @@ def _coerce(key: str, value, fallback):
 
 def np_clip(v, lo, hi):
     return lo if v < lo else hi if v > hi else v
+
+
+# ---------- 样张清单（samples/manifest.json） ----------
+
+MANIFEST_PATH = ROOT / "samples" / "manifest.json"
+SPLITS = ("tune", "holdout")
+
+
+def load_manifest(path: Path | None = None) -> list[dict]:
+    """读样张清单，补 abs_path；id 重复或文件缺失直接报错。"""
+    import json
+
+    path = Path(path) if path else MANIFEST_PATH
+    data = json.loads(path.read_text(encoding="utf-8"))
+    out, seen = [], set()
+    for entry in data["samples"]:
+        sid = entry["id"]
+        if sid in seen:
+            raise ValueError(f"样张清单里 id 重复：{sid}")
+        seen.add(sid)
+        if entry.get("split") not in SPLITS:
+            raise ValueError(f"样张 {sid} 的 split 必须是 {SPLITS}，实际是 {entry.get('split')!r}")
+        abs_path = ROOT / entry["file"]
+        if not abs_path.is_file():
+            raise FileNotFoundError(f"样张 {sid} 的文件不存在：{abs_path}")
+        out.append({**entry, "abs_path": abs_path})
+    return out
+
+
+def select_samples(which: str = "all", manifest: list[dict] | None = None) -> list[dict]:
+    """which ∈ builtin / tune / holdout / all，保持清单顺序。"""
+    manifest = load_manifest() if manifest is None else manifest
+    if which == "all":
+        return list(manifest)
+    if which == "builtin":
+        return [s for s in manifest if s.get("builtin")]
+    if which in SPLITS:
+        return [s for s in manifest if s["split"] == which]
+    raise ValueError(f"未知样张集合：{which}（可选 builtin / tune / holdout / all）")
