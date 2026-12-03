@@ -22,7 +22,7 @@ React 19 + Vite + TypeScript + Paper.js 做的調參工作台，用來上傳或�
 
 ## 命令
 
-以下命令取自 `package.json`，未在雲端環境驗證（該環境裡 `npm ci` 會卡住）：
+以下命令取自 `package.json`，`npm ci` 和 `npm run build` 已在雲端環境驗證通過。鎖文件裡的下載地址指向 `registry.npmmirror.com`；連不上這個鏡像站的環境（例如雲端環境）改用官方源安裝：`npm ci --replace-registry-host=always --registry=https://registry.npmjs.org/`。
 
 ```bash
 npm ci

@@ -39,7 +39,7 @@ curl http://127.0.0.1:8765/api/samples     # 返回內置樣張列表
 
 若存在 `web/dist`，後端會同時託管前端。
 
-前端工作台（React + Vite + Paper.js，見 [`web/README.md`](web/README.md)）。以下 npm 命令取自 `web/package.json`，**未在雲端環境驗證**（該環境裡 `npm ci` 會卡住）：
+前端工作台（React + Vite + Paper.js，見 [`web/README.md`](web/README.md)）。以下 npm 命令取自 `web/package.json`，`npm ci` 和 `npm run build` 已在雲端環境驗證通過。鎖文件裡的下載地址指向 `registry.npmmirror.com`；連不上這個鏡像站的環境（例如雲端環境）改用官方源安裝：`npm ci --replace-registry-host=always --registry=https://registry.npmjs.org/`。
 
 ```bash
 cd web
