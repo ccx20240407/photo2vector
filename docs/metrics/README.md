@@ -143,6 +143,7 @@
 
 - `baseline-2026-12-03-all.json` / `.md`：**凍結的起點**，15 張樣張（按清單 id 作鍵）。是接手當天、幾何錯誤修正**之前**的結果，由原先兩份凍結基線（四張內置、十一張新增）原樣合併而來，只改了鍵名，數值沒有重算。用來回答「我們一共走了多遠」，不再更新。
 - `current.json` / `.md`：**移動快照**，同樣 15 張。統籌者每接受一次改動就更新一次（`--set all --save-baseline docs/metrics/current.json`），用來抓步驟之間的回歸：每次改動先 `--compare docs/metrics/current.json`，通過並被接受後再覆蓋它。
+- `current-illustration.json` / `.md`：插畫預設（`--stage3 preset=illustration`，即固有色分區加配色）的移動快照，同樣 15 張，同樣由統籌者在接受改動後更新。改動插畫這條線時用 `--set all --stage3 preset=illustration --compare docs/metrics/current-illustration.json` 對比。
 - 日常驗證：`--set builtin --compare docs/metrics/baseline-2026-12-03-all.json` 看有沒有比起點更差；`--set all --compare docs/metrics/current.json` 看有沒有比上一步更差（兩邊鍵相同、管線確定，沒有改動時差值全為零）。
 - 凍結基線在數值上體現的已知問題（四張內置）：
   - 藍磚：`bad_frac` 0.32（四張最高），最大壞塊 8%，熱圖顯示正好是丟失的粉色奶昔；夾克條紋併進藍牆也是一片紅。

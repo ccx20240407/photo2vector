@@ -428,6 +428,7 @@ def illustrate_api(body: IllustrateBody):
             paths_key=paths_key,
             w_tex=found.get("w_tex"),
             energy_norm=found.get("energy_norm"),
+            source_rgb=rgb,
         )
         filename = _illustration_filename(body.image_id)
         svg_blob = json.dumps(

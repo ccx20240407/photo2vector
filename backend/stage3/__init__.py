@@ -9,6 +9,7 @@ from collections import OrderedDict
 import cv2
 import numpy as np
 
+from color_space import srgb_to_oklab
 from stage3 import arcs as arc_geometry
 from stage3.edge_routing import dam_polylines, measure, select, stroke_hex
 from stage3.material import MT_DEFAULTS
@@ -45,8 +46,16 @@ DEFAULTS = {
     "geo_align": True,
     **RD_DEFAULTS,
     **MT_DEFAULTS,
-    # 配色（D-2）："design"（默认）按色系 × 明度档重新配色，参数见 stage3/palette.py；"off" 原样用分区的颜色。
+    # 配色（D-2）："design" 按色系 × 明度档重新配色，参数见 stage3/palette.py；"off"（默认）原样用分区的颜色。
     **PAL_DEFAULTS,
+    # 预设：成套的参数，见 PRESETS；显式给出的参数优先于预设。
+    "preset": "faithful",
+}
+
+# faithful：忠于照片的色块（当前默认）。illustration：固有色分区 + 配色设计，扁平插画的整套配置。
+PRESETS = {
+    "faithful": {},
+    "illustration": {"partition_mode": "material", "palette_mode": "design"},
 }
 
 _MODES = {"material", "rd", "legacy"}
@@ -103,6 +112,15 @@ _RANGES = {
     "mt_shade_step": (0.0, 5.0),
     "mt_shade_min": (0.0, 0.5),
     "mt_shade_area": (0.0, 1.0),
+    "mt_rel_ref": (0.0, 1.0),
+    "mt_rel_c": (0.001, 1.0),
+    "mt_shadow_dam": (0.0, 1.0),
+    "mt_shadow_area": (0.0, 1000.0),
+    "mt_cast_tol": (0.0, 5.0),
+    "mt_cast_chroma": (0.0, 1.0),
+    "mt_cast_share": (0.0, 1.0),
+    "mt_raw": (0.0, 10.0),
+    "mt_raw_band": (0.0, 1.0),
     **PAL_RANGES,
 }
 
@@ -118,9 +136,15 @@ _LIMIT = 4
 
 
 def parse_params(raw: dict | None) -> dict:
+    raw = dict(raw or {})
+    preset = str(raw.get("preset", DEFAULTS["preset"])).strip().lower()
+    if preset not in PRESETS:
+        preset = DEFAULTS["preset"]
     params = dict(DEFAULTS)
-    for key, value in dict(raw or {}).items():
-        if key not in params:
+    params.update(PRESETS[preset])
+    params["preset"] = preset
+    for key, value in raw.items():
+        if key == "preset" or key not in params:
             continue
         params[key] = _coerce(key, value, params[key])
     if params["line_color_mode"] not in {"colored", "black", "none"}:
@@ -147,7 +171,10 @@ def illustrate(
     paths_key: str = "",
     w_tex: np.ndarray | None = None,
     energy_norm: np.ndarray | None = None,
+    source_rgb: np.ndarray | None = None,
 ) -> dict:
+    """source_rgb：可选的原图（未去纹理，uint8 或 [0,1] 浮点 RGB，任意尺寸）。只有 material 分区用它
+    统计区域颜色（去纹理会把暗部里低对比的结构抹平）；不给时行为不变。"""
     started = time.perf_counter()
     user = parse_params(params)
     lab_src = np.nan_to_num(np.asarray(oklab, dtype=np.float32), nan=0.0)
@@ -170,7 +197,7 @@ def illustrate(
     routing_ms = (time.perf_counter() - t0) * 1000.0
     t0 = time.perf_counter()
     partition, hits["regions"] = _regions(
-        lab, saliency, measured, user, source_key, paths_key, (work_w, work_h), energy_norm
+        lab, saliency, measured, user, source_key, paths_key, (work_w, work_h), energy_norm, source_rgb
     )
     region_ms = (time.perf_counter() - t0) * 1000.0
     t0 = time.perf_counter()
@@ -178,7 +205,7 @@ def illustrate(
     palette_ms = (time.perf_counter() - t0) * 1000.0
     t0 = time.perf_counter()
     shapes, ground, shape_stats, arc_data, hits["geometry"] = _geometry(
-        partition, user, (disp_w, disp_h), source_key, paths_key, (work_w, work_h)
+        partition, user, (disp_w, disp_h), source_key, paths_key, (work_w, work_h), source_rgb is not None
     )
     geometry_ms = (time.perf_counter() - t0) * 1000.0
     kept = select(measured, float(user["solid_line_gate"]), (disp_w, disp_h))
@@ -336,8 +363,9 @@ def _partition_key(params: dict) -> tuple:
     )
 
 
-def _regions(lab, saliency, measured, params, source_key: str, paths_key: str, work_size: tuple[int, int], energy_norm):
-    key = (source_key, paths_key, work_size, *_partition_key(params))
+def _regions(lab, saliency, measured, params, source_key: str, paths_key: str, work_size: tuple[int, int], energy_norm,
+             source_rgb=None):
+    key = (source_key, paths_key, work_size, source_rgb is not None, *_partition_key(params))
     if source_key and paths_key:
         with _LOCK:
             found = _REGION.get(key)
@@ -346,6 +374,9 @@ def _regions(lab, saliency, measured, params, source_key: str, paths_key: str, w
                 return found, True
     token = (source_key, paths_key, work_size, round(float(params["dust_scale"]), 4)) if source_key and paths_key else None
     build_partition = {"material": build_material, "rd": build_rd}.get(params["partition_mode"], build_legacy)
+    extra = {}
+    if params["partition_mode"] == "material" and source_rgb is not None:
+        extra["raw_lab"] = _source_lab(source_rgb, work_size)
     partition = build_partition(
         lab,
         saliency,
@@ -353,6 +384,7 @@ def _regions(lab, saliency, measured, params, source_key: str, paths_key: str, w
         params,
         energy_norm=energy_norm,
         cache_token=token,
+        **extra,
     )
     if source_key and paths_key:
         with _LOCK:
@@ -363,11 +395,20 @@ def _regions(lab, saliency, measured, params, source_key: str, paths_key: str, w
     return partition, False
 
 
-def _geometry(partition, params, display_size, source_key: str, paths_key: str, work_size: tuple[int, int]):
+def _source_lab(rgb: np.ndarray, work_size: tuple[int, int]) -> np.ndarray:
+    arr = np.asarray(rgb)
+    arr = arr.astype(np.float32) / 255.0 if arr.dtype == np.uint8 else arr.astype(np.float32)
+    if (arr.shape[1], arr.shape[0]) != work_size:
+        arr = cv2.resize(arr, work_size, interpolation=cv2.INTER_AREA)
+    return srgb_to_oklab(np.clip(arr[..., :3], 0.0, 1.0))
+
+
+def _geometry(partition, params, display_size, source_key: str, paths_key: str, work_size: tuple[int, int], raw: bool = False):
     key = (
         source_key,
         paths_key,
         work_size,
+        raw,
         display_size,
         *_partition_key(params),
         *palette_key(params),

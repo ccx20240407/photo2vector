@@ -119,6 +119,103 @@ def test_shade_levels_zero_has_no_shade_parts():
     assert _majority(labels, np.s_[45:115, 35:75]) == _majority(labels, np.s_[45:115, 85:125])
 
 
+def _disc(radius: float, soft: float = 0.0) -> np.ndarray:
+    yy, xx = np.mgrid[0:SIDE, 0:SIDE].astype(np.float32)
+    dist = np.hypot(xx - SIDE / 2, yy - SIDE / 2) - radius
+    if soft <= 0:
+        return (dist <= 0).astype(np.float32)
+    return np.clip(0.5 - dist / soft, 0.0, 1.0).astype(np.float32)
+
+
+def _ring(radius: float, n: int = 48) -> np.ndarray:
+    t = np.linspace(0.0, 2.0 * np.pi, n, endpoint=False)
+    pts = np.stack([SIDE / 2 + radius * np.cos(t), SIDE / 2 + radius * np.sin(t)], axis=1)
+    return np.concatenate([pts, pts[:1]]).astype(np.float32)
+
+
+def _teal_blob(soft: float) -> np.ndarray:
+    teal = _rgb_to_lab([0.10, 0.45, 0.42])
+    dark = _darken(teal, 0.35)
+    lab = _image(tuple(float(v) for v in teal))
+    mask = _disc(38.0, soft)[..., None]
+    return (lab * (1.0 - mask) + dark * mask).astype(np.float32)
+
+
+def test_same_hue_darker_blob_inside_closed_line_is_a_material():
+    # 同色相、更暗的一块，被闭合的线稿圈住：是物体（贝雷帽），不是背景的阴影。
+    out = _run(_teal_blob(0.0), [(_ring(38.0), True)], shade_levels=1, mt_max_regions=8)
+    info = out["extraction"]["regions"]
+    blob = _majority(out["labels"], np.s_[70:90, 70:90])
+    ground = _majority(out["labels"], np.s_[0:20, 0:20])
+    assert blob != ground
+    assert info[blob]["material"] != info[ground]["material"]
+
+
+def test_same_hue_darker_blob_with_soft_edge_and_no_line_is_a_shade_part():
+    out = _run(_teal_blob(14.0), shade_levels=1, mt_max_regions=8)
+    info = out["extraction"]["regions"]
+    blob = _majority(out["labels"], np.s_[70:90, 70:90])
+    ground = _majority(out["labels"], np.s_[0:20, 0:20])
+    assert blob != ground
+    assert info[blob]["kind"] == "shade" and info[blob]["material"] == info[ground]["material"]
+
+
+def test_grey_cast_shadow_across_two_neutral_surfaces_is_a_shadow():
+    # 一片灰色投影同时落在两种近中性的表面（浅灰墙、米灰地）上，两边的光照比相同：边界是阴影边。
+    wall = _rgb_to_lab([0.62, 0.62, 0.60])
+    floor = _rgb_to_lab([0.45, 0.43, 0.40])
+    lab = _image(tuple(float(v) for v in wall))
+    lab[SIDE // 2 :] = floor
+    rows = np.arange(SIDE)[:, None]
+    shadow = np.zeros((SIDE, SIDE), bool)
+    shadow[40:120, 50:110] = True
+    lab[shadow & (rows < SIDE // 2)] = _darken(wall, 0.3)
+    lab[shadow & (rows >= SIDE // 2)] = _darken(floor, 0.3)
+    out = _run(lab, shade_levels=1, mt_max_regions=8)
+    labels = out["labels"]
+    types = {(item["a"], item["b"]): item["type"] for item in out["extraction"]["boundaries"]}
+    lit = _majority(labels, np.s_[5:30, 5:40])
+    dark = _majority(labels, np.s_[50:70, 60:100])
+    assert lit != dark
+    assert types[(min(lit, dark), max(lit, dark))] == "shadow"
+
+
+def _dark_scene() -> np.ndarray:
+    lab = _image((0.30, 0.005, 0.02))
+    lab[20:140, 15:70] = (0.24, 0.005, 0.02)  # 暗背景上的暗盔甲：色差 0.06
+    lab[:, 80:] = (0.62, 0.005, 0.02)  # 亮墙
+    lab[20:140, 95:150] = (0.68, 0.005, 0.02)  # 亮墙上同样色差 0.06 的一块
+    return lab
+
+
+def test_relative_contrast_keeps_dark_armour_and_one_dark_gradient():
+    # 只够分三块时：按绝对色差并掉的是暗部那一对；按所在亮度带的相对对比度，暗部那一对更「显眼」，并掉亮部那一对。
+    dark = np.s_[30:130, 20:60]
+    dark_ground = np.s_[0:15, 0:75]
+    plain = _run(_dark_scene(), shade_levels=0, mt_max_regions=3, mt_rel_ref=0.0)["labels"]
+    assert _majority(plain, dark) == _majority(plain, dark_ground)
+    rel = _run(_dark_scene(), shade_levels=0, mt_max_regions=3, mt_rel_ref=0.6, mt_rel_c=0.05)["labels"]
+    assert _majority(rel, dark) != _majority(rel, dark_ground)
+    # 平滑的暗部渐变仍是一块。
+    grad = _image((0.18, 0.005, 0.02))
+    grad[..., 0] += np.linspace(0.0, 0.14, SIDE, dtype=np.float32)[None, :]
+    assert _run(grad, shade_levels=0, mt_max_regions=8, mt_rel_ref=0.6, mt_rel_c=0.05)["region_count"] == 1
+
+
+def test_raw_source_restores_dark_structure_lost_by_detexturing():
+    # 去纹理后暗部的一块被抹平（lab 均匀），原图里还在：暗部亮度带改用原图统计后分得开。
+    lab = _image((0.28, 0.005, 0.02))
+    raw = lab.copy()
+    raw[30:130, 30:90] = (0.20, 0.005, 0.02)
+    sal = np.full(lab.shape[:2], 0.3, np.float32)
+    params = {"mt_min_regions": 1, "shade_levels": 0, "mt_max_regions": 4, "mt_raw": 1.0}
+    inner, outer = np.s_[50:110, 45:75], np.s_[0:15, 0:160]
+    flat = build(lab, sal, [], params)["labels"]
+    assert _majority(flat, inner) == _majority(flat, outer)
+    kept = build(lab, sal, [], params, raw_lab=raw)["labels"]
+    assert _majority(kept, inner) != _majority(kept, outer)
+
+
 def test_illustrate_material_mode_contract():
     lab = _image((0.85, 0.0, 0.01))
     lab[30:130, 50:110] = (0.35, 0.08, 0.05)

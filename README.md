@@ -48,6 +48,15 @@ npm run dev      # 開發伺服器，/api 代理到 127.0.0.1:8765，需先啟�
 npm run build    # 產出 web/dist
 ```
 
+## 兩種預設
+
+階段三有兩套成套的參數，用 `preset` 選擇（工作台界面尚未接上，目前經接口參數或指標腳本的 `--stage3 preset=...` 使用）：
+
+- `faithful`（默認）：色塊盡量忠於照片。
+- `illustration`：扁平插畫。固有色分區（漸變不切色帶、每個物體最多一塊陰影）加配色設計（色系 × 明度檔，總色數不超過 14）。
+
+兩者都使用共享邊界弧和幾何規整。已知限制：以暗色為主、靠明暗立形的畫面（如騎士樣張）在 `illustration` 下主體會塌，原因和計劃見 `docs/ROADMAP.md`。
+
 ## 基準與測試
 
 三個基準腳本各需約 15–40 秒，圖與 SVG 寫入 `outputs/`：
@@ -73,6 +82,7 @@ npm run build    # 產出 web/dist
 .venv/bin/python backend/run_metrics.py                      # 原有 4 張
 .venv/bin/python backend/run_metrics.py --set all --overview   # 全部 15 張，並輸出總覽圖（約 2 分半）
 .venv/bin/python backend/run_metrics.py --set all --compare docs/metrics/current.json   # 與最近一次合入後的結果對比
+.venv/bin/python backend/run_metrics.py --set all --stage3 preset=illustration --overview   # 用插畫預設跑全部樣張
 ```
 
 ## 目錄結構

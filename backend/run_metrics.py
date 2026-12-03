@@ -146,6 +146,7 @@ def run_pipeline(path: Path, sample_id: str, stage2: dict | None = None, stage3:
         paths_key="default",
         w_tex=diag.get("w_tex_256"),
         energy_norm=result.energy_norm,
+        source_rgb=rgb,
     )
     return {"rgb": rgb, "size": size, "ink": result.ink, "paths": vector["vector_data"]["paths"], "illustration": out}
 
