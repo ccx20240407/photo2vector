@@ -1,0 +1,986 @@
+"""固有色分区（E-2）与明暗分档（E-3）。
+
+- 一：区域模型改为「分片仿射、限斜率」：区域内每个通道可以是一片平缓的平面 v ≈ v̄ + g·(p − p̄)，
+  合并代价是仿射拟合残差平方和的增量。平滑渐变几乎免费并掉，阶跃因斜率封顶仍要付全价。
+  矩（Σ1、Σx、Σy、Σxx、Σxy、Σyy，每通道 Σv、Σxv、Σyv、Σvv）可加，合并 O(1)。
+  稠密流域、流域颜色二分、线稿保护、发灰项、强边 / 堤坝系数、主体权重都沿用 rd_partition。
+- 二：同一材质的受光 / 背光：相邻两块在线性 RGB 下暗侧 ≈ 亮侧 × 一个比例（三通道都更暗、比例相近、
+  沿边界一致），且亮侧是彩色的，就视为同一材质，边界记为阴影边。两侧都近中性时色度不带信息，不并。
+- 三：每个材质区域内最多 shade_levels 块阴影：流域对数明度加权二分，明暗差、面积占比够大，
+  暗部取最大的连通一块，作为材质的子区域。
+- 四：误差停止（加钳制），而不是固定块数；合并树在几个块数上的切面作为多层级预览。
+"""
+
+from __future__ import annotations
+
+import heapq
+import math
+
+import cv2
+import numpy as np
+
+from color_space import oklab_to_srgb, srgb_to_linear
+from stage3.edge_routing import lab_to_hex
+from stage3.rd_partition import RD_DEFAULTS, _overseg, _relabel
+from stage3.recursive_ucm import _paint
+
+# shade_levels 每个材质最多几块阴影（0 纯固有色）；mt_seed_regions 先按 Ward 代价合到这么多块（去噪点和纹理），
+# 之后按「可分辨度」（合并代价除以 Ward 质量因子，约等于两块的平均色差²）继续合并，直到所有相邻对都比
+# mt_distinct 更可分辨（不少于 mt_min_regions），再钳到不多于 mt_max_regions；mt_max_shapes 材质加阴影的总块数上限；
+# mt_slope_l / mt_slope_ab 明度、色度平面的斜率上限（每个对角线长度的 OKLab 变化），mt_ridge 斜率的岭罚
+# （以对角线²计的长度尺度：比它小的区域基本拿不到斜率）；mt_refine 边界流域改投轮数；
+# mt_contrast 边界两侧近边带的色差低于它时合并代价按 (色差/它)² 打折，不低于 mt_contrast_floor（没有真实边缘的边界便宜）；
+# mt_jump 边界跳变项的系数（近边带色差按局部 Ward 代价计，堵住「一片斜平面连起两种颜色」）；
+# mt_shadow_step 阴影边的最小对数光照比，mt_shadow_hue 两侧色相角的最大差（度），mt_shadow_sat 两侧 C/L 之比的容差倍数，
+# mt_shadow_agree 沿边界样本里三通道都更暗的最低比例，mt_neutral 近中性的彩度门槛；
+# mt_shade_step 阴影块与受光部的最小对数明度差，mt_shade_min 阴影块的最小面积占比，
+# mt_shade_area 可以分阴影的材质的最小面积（占画布）；mt_shade_bimodal 大津二分的类间方差占总方差的最低比例
+# （均匀分布 0.75、正态 0.64，明显双峰才接近 1）。
+MT_DEFAULTS = {
+    "shade_levels": 1,
+    "mt_distinct": 0.08,
+    "mt_size_power": 1.0,
+    "mt_min_regions": 15,
+    "mt_seed_regions": 150,
+    "mt_max_regions": 40,
+    "mt_max_shapes": 60,
+    "mt_slope_l": 0.5,
+    "mt_slope_ab": 0.15,
+    "mt_ridge": 0.0004,
+    "mt_refine": 3,
+    "mt_contrast": 0.04,
+    "mt_contrast_floor": 0.05,
+    "mt_jump": 1.0,
+    "mt_shadow_step": 0.1,
+    "mt_shadow_hue": 12.0,
+    "mt_shadow_sat": 1.35,
+    "mt_shadow_agree": 0.6,
+    "mt_neutral": 0.04,
+    "mt_shade_step": 0.18,
+    "mt_shade_min": 0.1,
+    "mt_shade_bimodal": 0.8,
+    "mt_shade_area": 0.004,
+}
+
+_LEVELS = (20, 5)
+
+
+def build(
+    lab: np.ndarray,
+    saliency: np.ndarray,
+    dams: list,
+    params: dict,
+    energy_norm: np.ndarray | None = None,
+    cache_token: tuple | None = None,
+) -> dict:
+    opts = {**RD_DEFAULTS, **MT_DEFAULTS}
+    opts.update({key: params[key] for key in opts if key in params})
+    lab = np.ascontiguousarray(lab, dtype=np.float32)
+    saliency = np.clip(np.asarray(saliency, dtype=np.float32), 0.0, 1.0)
+    if saliency.shape[:2] != lab.shape[:2]:
+        saliency = cv2.resize(saliency, (lab.shape[1], lab.shape[0]), interpolation=cv2.INTER_LINEAR)
+    split = float(opts["rd_split"])
+    token = None
+    if cache_token is not None:
+        token = (*cache_token, int(opts["rd_seeds"]), round(float(opts["rd_edge_light"]), 4), round(split, 4))
+    heavy = _overseg(lab, saliency, dams, params, energy_norm, int(opts["rd_seeds"]), float(opts["rd_edge_light"]), token, split)
+    basins = heavy["labels"]
+    count = int(basins.max()) + 1
+    weight = (float(opts["rd_sal_floor"]) + saliency).astype(np.float64)
+    bands = _band_sums(basins, lab)
+    tree = _AffineTree(basins, lab, weight, heavy["links"], opts, bands)
+    # 细层级：先合到上限，再按误差停止，不少于下限。
+    tree.merge_to(int(opts["mt_seed_regions"]))
+    tree.normalize()
+    tree.merge_to(int(opts["mt_min_regions"]), float(opts["mt_distinct"]) ** 2)
+    # 仍多于上限时按 Ward 代价强制合并（大块不会因为「可分辨度」排在前面而被并掉）。
+    tree.normalize(False)
+    tree.merge_to(int(opts["mt_max_regions"]))
+    fine_root = tree.roots()
+    fine_rms = math.sqrt(max(tree.sse, 0.0) / max(tree.total, 1e-9))
+    if int(opts["mt_refine"]) > 0:
+        fine_root = _refine(fine_root, tree, heavy["links"], int(opts["mt_refine"]))
+    levels = {"fine": _relabel(fine_root)}
+    for size in _LEVELS:
+        tree.merge_to(size)
+        levels[str(size)] = _relabel(tree.roots())
+    fine = levels["fine"]
+    fine_n = int(fine.max()) + 1
+    fine_px = fine[basins]
+    # 二：受光 / 背光并成同一材质。
+    rgb_lin = _linear(lab)
+    cross = _cross(fine_px, rgb_lin, lab)
+    stats = _region_stats(lab, fine_px, fine_n)
+    group, evidence = _shadow_groups(fine_n, cross, stats, opts)
+    # 三：每个材质里分出阴影块。
+    final_of_basin, kinds, parents, levels_of = _shade_parts(fine, group, basins, lab, heavy["links"], opts)
+    final = final_of_basin[basins]
+    region_n = int(final.max()) + 1
+    colors = _medians(lab, final, region_n)
+    area = np.bincount(final.ravel(), minlength=region_n).astype(np.float64)
+    smean = np.bincount(final.ravel(), weights=saliency.ravel().astype(np.float64), minlength=region_n) / np.maximum(area, 1.0)
+    extraction = _describe(lab, rgb_lin, final, region_n, colors, area, smean, kinds, parents, levels_of, opts)
+    extraction["fine_regions"] = fine_n
+    extraction["fine_rms"] = round(fine_rms, 5)
+    extraction["shadow_links"] = evidence
+    previews = {
+        "p0": heavy["p0_rgb"],
+        "l0": _paint(levels["20"][basins], _means(lab, levels["20"][basins], int(levels["20"].max()) + 1)),
+        "l1": _paint(final, colors),
+        "level_5": _paint(levels["5"][basins], _means(lab, levels["5"][basins], int(levels["5"].max()) + 1)),
+        "level_20": _paint(levels["20"][basins], _means(lab, levels["20"][basins], int(levels["20"].max()) + 1)),
+        "level_fine": _paint(fine_px, _means(lab, fine_px, fine_n)),
+        # 纯固有色：阴影块涂成所属材质的颜色（材质的标签就是它自己受光部的标签）
+        "materials": _paint(np.asarray(parents, np.int32)[final], colors),
+        "boundaries": _boundary_preview(final, colors, extraction["boundaries"]),
+    }
+    return _pack(final, colors, area, smean, previews, count, extraction)
+
+
+# ---------------------------------------------------------------------------
+# 一：分片仿射、限斜率的合并树
+
+
+def _moments(basins: np.ndarray, lab: np.ndarray, weight: np.ndarray, scale: np.ndarray) -> np.ndarray:
+    height, width = basins.shape
+    diag = math.hypot(height, width)
+    yy, xx = np.mgrid[0:height, 0:width].astype(np.float64)
+    x = (xx - 0.5 * (width - 1)) / diag
+    y = (yy - 0.5 * (height - 1)) / diag
+    flat = basins.ravel()
+    count = int(flat.max()) + 1
+    w = weight.astype(np.float64)
+    cols = [w, w * x, w * y, w * x * x, w * x * y, w * y * y]
+    for c in range(3):
+        v = lab[..., c].astype(np.float64) * float(scale[c])
+        cols += [w * v, w * x * v, w * y * v, w * v * v]
+    return np.stack([np.bincount(flat, weights=col.ravel(), minlength=count) for col in cols], axis=1)
+
+
+def _band_sums(basins: np.ndarray, lab: np.ndarray, step: int = 3) -> dict:
+    """每条流域边界两侧近边带（距边界约 step 像素）的 OKLab 和：{(lo, hi): (样本数, lo 侧和, hi 侧和)}。"""
+    count = int(basins.max()) + 1
+    gap = 2 * step
+    keys, lo_vals, hi_vals = [], [], []
+    for axis in (0, 1):
+        if basins.shape[axis] <= gap:
+            continue
+        if axis == 0:
+            a, b, mid = basins[:-gap, :], basins[gap:, :], basins[step:-step, :]
+            ka, kb = lab[:-gap, :], lab[gap:, :]
+        else:
+            a, b, mid = basins[:, :-gap], basins[:, gap:], basins[:, step:-step]
+            ka, kb = lab[:, :-gap], lab[:, gap:]
+        mask = (a != b) & ((mid == a) | (mid == b))
+        aa = a[mask].astype(np.int64)
+        bb = b[mask].astype(np.int64)
+        flip = (aa > bb)[:, None]
+        va, vb = ka[mask].astype(np.float64), kb[mask].astype(np.float64)
+        keys.append(np.minimum(aa, bb) * count + np.maximum(aa, bb))
+        lo_vals.append(np.where(flip, vb, va))
+        hi_vals.append(np.where(flip, va, vb))
+    if not keys:
+        return {}
+    key = np.concatenate(keys)
+    lo_v = np.concatenate(lo_vals)
+    hi_v = np.concatenate(hi_vals)
+    uniq, inverse = np.unique(key, return_inverse=True)
+    n = np.bincount(inverse).astype(np.float64)
+    lo_s = np.stack([np.bincount(inverse, weights=lo_v[:, c]) for c in range(3)], axis=1)
+    hi_s = np.stack([np.bincount(inverse, weights=hi_v[:, c]) for c in range(3)], axis=1)
+    out = {}
+    for index, item in enumerate(uniq.tolist()):
+        out[(item // count, item % count)] = (float(n[index]), lo_s[index].tolist(), hi_s[index].tolist())
+    return out
+
+
+def _resid(m, ridge: float, caps) -> float:
+    """限斜率仿射拟合的残差平方和（含岭罚）。热路径，纯 Python 浮点。"""
+    w = m[0]
+    if w <= 1e-12:
+        return 0.0
+    mx = m[1] / w
+    my = m[2] / w
+    rid = ridge * w
+    axx = m[3] - w * mx * mx + rid
+    axy = m[4] - w * mx * my
+    ayy = m[5] - w * my * my + rid
+    det = axx * ayy - axy * axy
+    if det <= 1e-30:
+        det = 1e-30
+    total = 0.0
+    for c in range(3):
+        base = 6 + 4 * c
+        sv = m[base]
+        rx = m[base + 1] - mx * sv
+        ry = m[base + 2] - my * sv
+        s = m[base + 3] - sv * sv / w
+        gx = (ayy * rx - axy * ry) / det
+        gy = (axx * ry - axy * rx) / det
+        cap = caps[c]
+        g2 = gx * gx + gy * gy
+        if g2 > cap * cap:
+            f = cap / math.sqrt(g2)
+            gx *= f
+            gy *= f
+        j = s - 2.0 * (gx * rx + gy * ry) + gx * gx * axx + 2.0 * gx * gy * axy + gy * gy * ayy
+        if j > 0.0:
+            total += j
+    return total
+
+
+def _plane(m, ridge: float, caps):
+    """区域的仿射平面：(均值, 斜率 gx, gy, 质心)，每通道一组。"""
+    w = max(m[0], 1e-12)
+    mx = m[1] / w
+    my = m[2] / w
+    rid = ridge * w
+    axx = m[3] - w * mx * mx + rid
+    axy = m[4] - w * mx * my
+    ayy = m[5] - w * my * my + rid
+    det = max(axx * ayy - axy * axy, 1e-30)
+    out = []
+    for c in range(3):
+        base = 6 + 4 * c
+        sv = m[base]
+        rx = m[base + 1] - mx * sv
+        ry = m[base + 2] - my * sv
+        gx = (ayy * rx - axy * ry) / det
+        gy = (axx * ry - axy * rx) / det
+        g2 = gx * gx + gy * gy
+        if g2 > caps[c] * caps[c]:
+            f = caps[c] / math.sqrt(g2)
+            gx *= f
+            gy *= f
+        out.append((sv / w, gx, gy))
+    return out, mx, my
+
+
+class _AffineTree:
+    """仿射 Ward 合并。边记录长度、强度×长度、堤坝×长度；另记每块的面积、周长和落在堤坝上的周长（线稿保护用）。"""
+
+    def __init__(self, basins, lab, weight, links, opts, bands=None):
+        count = int(basins.max()) + 1
+        self.n = count
+        self.scale = np.array([float(opts["rd_light"]), 1.0, 1.0], np.float64)
+        self.mom0 = _moments(basins, lab, weight, self.scale)
+        self.mom = [list(row) for row in self.mom0.tolist()]
+        self.ridge = float(opts["mt_ridge"])
+        self.caps = (
+            float(opts["mt_slope_l"]) * float(self.scale[0]),
+            float(opts["mt_slope_ab"]),
+            float(opts["mt_slope_ab"]),
+        )
+        self.res = [_resid(row, self.ridge, self.caps) for row in self.mom]
+        self.sse = float(sum(self.res))
+        self.total = float(self.mom0[:, 0].sum())
+        self.area = np.bincount(basins.ravel(), minlength=count).astype(np.float64)
+        self.edge_k = float(opts["rd_edge"])
+        self.dam_k = float(opts["rd_dam"])
+        self.mud = float(opts["rd_mud"])
+        self.veto = float(opts["rd_veto"])
+        self.veto_dam = float(opts["rd_veto_dam"])
+        self.veto_de2 = float(opts["rd_veto_de"]) ** 2
+        self.veto_enclose = float(opts["rd_veto_enclose"])
+        self.veto_elong = float(opts["rd_veto_elong"])
+        self.contrast = float(opts["mt_contrast"])
+        self.floor = float(opts["mt_contrast_floor"])
+        self.jump = float(opts["mt_jump"])
+        self.light = float(self.scale[0])
+        self.parent = np.arange(count, dtype=np.int32)
+        self.alive = count
+        self.version = np.zeros(count, np.int64)
+        self.adj: list[dict[int, list]] = [dict() for _ in range(count)]
+        self.perim = np.zeros(count, np.float64)
+        self.dam_len = np.zeros(count, np.float64)
+        bands = bands or {}
+        for (left, right), (strength, dam, length) in links.items():
+            # [长度, 强度×长度, 堤坝×长度, 近边带样本数, {块: 近边带 OKLab 和}]
+            band = bands.get((left, right))
+            if band is None:
+                item = [float(length), float(strength) * float(length), float(dam) * float(length), 0.0, {}]
+            else:
+                item = [float(length), float(strength) * float(length), float(dam) * float(length), band[0], {left: band[1], right: band[2]}]
+            self.adj[left][right] = item
+            self.adj[right][left] = item
+            for side in (left, right):
+                self.perim[side] += item[0]
+                self.dam_len[side] += item[2]
+        self.normalized = False
+        self.size_power = float(opts["mt_size_power"])
+        self.heap: list[tuple[float, int, int, int, int]] = []
+        for left in range(count):
+            for right in self.adj[left]:
+                if left < right:
+                    self._push(left, right)
+
+    def _mean(self, index: int):
+        m = self.mom[index]
+        w = max(m[0], 1e-12)
+        return m[6] / w, m[10] / w, m[14] / w, m[0]
+
+    def gain(self, left: int, right: int) -> float:
+        both = [a + b for a, b in zip(self.mom[left], self.mom[right])]
+        return max(_resid(both, self.ridge, self.caps) - self.res[left] - self.res[right], 0.0)
+
+    def price(self, left: int, right: int) -> float:
+        length, strength_sum, dam_sum = self.adj[left][right][:3]
+        strength = strength_sum / max(length, 1e-6)
+        dam = dam_sum / max(length, 1e-6)
+        keep = 1.0 + self.edge_k * strength + self.dam_k * dam
+        l_l, a_l, b_l, m_l = self._mean(left)
+        l_r, a_r, b_r, m_r = self._mean(right)
+        dist2 = (l_l - l_r) ** 2 + (a_l - a_r) ** 2 + (b_l - b_r) ** 2
+        if self.veto > 0 and dam >= self.veto_dam and dist2 >= self.veto_de2 and self._outlined(left, right, m_l, m_r):
+            keep += self.veto
+        jump2 = self._jump2(left, right)
+        cost = self.gain(left, right) * self._discount(jump2)
+        if self.jump > 0:
+            # 边界跳变项：仿射平面能「解释」一个阶跃（沿渐变方向把相邻的另一种颜色也连上），
+            # 但边界两侧贴边的颜色仍然不同；按局部 Ward 代价 h·跳变² 计。
+            both = max(m_l + m_r, 1e-9)
+            cost += self.jump * (m_l * m_r / both) * (dist2 if jump2 is None else jump2)
+        if self.mud > 0:
+            both = max(m_l + m_r, 1e-9)
+            mixed = math.hypot((a_l * m_l + a_r * m_r) / both, (b_l * m_l + b_r * m_r) / both)
+            loss = (math.hypot(a_l, b_l) * m_l + math.hypot(a_r, b_r) * m_r) / both - mixed
+            cost += self.mud * both * loss * loss
+        return cost * keep
+
+    def _jump2(self, left: int, right: int) -> float | None:
+        """边界两侧近边带（各约 3 像素）均值的色差²；没有样本时返回 None。"""
+        item = self.adj[left][right]
+        n = item[3]
+        if n < 4:
+            return None
+        s_l = item[4][left]
+        s_r = item[4][right]
+        d_l = (s_l[0] - s_r[0]) / n * self.light
+        d_a = (s_l[1] - s_r[1]) / n
+        d_b = (s_l[2] - s_r[2]) / n
+        return d_l * d_l + d_a * d_a + d_b * d_b
+
+    def _discount(self, jump2: float | None) -> float:
+        """近边带色差小于 mt_contrast 时打折：两块之间没有真实边缘，多半是同一片渐变。"""
+        if self.contrast <= 0 or jump2 is None:
+            return 1.0
+        return min(1.0, max(self.floor, jump2 / (self.contrast * self.contrast)))
+
+    def _outlined(self, left: int, right: int, m_l: float, m_r: float) -> bool:
+        small = left if m_l <= m_r else right
+        perim = max(self.perim[small], 1e-6)
+        if perim * perim < self.veto_elong * 4.0 * np.pi * max(self.area[small], 1.0):
+            return False
+        return self.dam_len[small] >= self.veto_enclose * perim
+
+    def _push(self, left: int, right: int) -> None:
+        price = self.price(left, right)
+        if self.normalized:
+            m_l, m_r = self.mom[left][0], self.mom[right][0]
+            price /= max(m_l * m_r / max(m_l + m_r, 1e-12), 1e-12) ** self.size_power
+        heapq.heappush(self.heap, (price, left, right, int(self.version[left]), int(self.version[right])))
+
+    def normalize(self, on: bool = True) -> None:
+        """on 时改按可分辨度排队：代价除以 Ward 质量因子 m_l·m_r/(m_l+m_r)，与区域大小无关；否则回到 Ward 代价。"""
+        self.normalized = on
+        self.heap = []
+        for left in range(self.n):
+            if self.parent[left] != left:
+                continue
+            for right in self.adj[left]:
+                if left < right:
+                    self._push(left, right)
+
+    def merge_to(self, target: int, limit: float = 0.0) -> None:
+        """合并到 target 块；limit > 0 时队首代价超过它便停下。"""
+        target = max(1, int(target))
+        while self.alive > target and self.heap:
+            item = heapq.heappop(self.heap)
+            price, left, right, v_left, v_right = item
+            if v_left != self.version[left] or v_right != self.version[right]:
+                continue
+            if self.parent[left] != left or self.parent[right] != right:
+                continue
+            if limit > 0 and price > limit:
+                heapq.heappush(self.heap, item)
+                return
+            gain = self.gain(left, right)
+            self.sse += gain
+            self._unite(left, right)
+
+    def _unite(self, left: int, right: int) -> None:
+        if len(self.adj[left]) < len(self.adj[right]):
+            left, right = right, left
+        self.mom[left] = [a + b for a, b in zip(self.mom[left], self.mom[right])]
+        self.res[left] = _resid(self.mom[left], self.ridge, self.caps)
+        self.area[left] += self.area[right]
+        shared = self.adj[left].get(right)
+        if shared is not None:
+            self.perim[left] += self.perim[right] - 2.0 * shared[0]
+            self.dam_len[left] += self.dam_len[right] - 2.0 * shared[2]
+        self.parent[right] = left
+        self.alive -= 1
+        self.adj[left].pop(right, None)
+        for other, item in self.adj[right].items():
+            if other == left:
+                continue
+            self.adj[other].pop(right, None)
+            prev = self.adj[left].get(other)
+            sides = item[4]
+            moved = {left: sides[right], other: sides[other]} if sides else {}
+            if prev is None:
+                merged = [item[0], item[1], item[2], item[3], moved]
+            else:
+                both = dict(prev[4])
+                for key, val in moved.items():
+                    old = both.get(key)
+                    both[key] = val if old is None else [a + b for a, b in zip(old, val)]
+                # 没有近边带样本的一段（太短）不贡献样本，不能把另一段的样本作废。
+                merged = [prev[0] + item[0], prev[1] + item[1], prev[2] + item[2], prev[3] + item[3], both]
+            self.adj[left][other] = merged
+            self.adj[other][left] = merged
+        self.adj[right] = {}
+        self.version[left] += 1
+        self.version[right] += 1
+        for other in self.adj[left]:
+            self._push(min(left, other), max(left, other))
+
+    def find(self, index: int) -> int:
+        while self.parent[index] != index:
+            self.parent[index] = self.parent[self.parent[index]]
+            index = int(self.parent[index])
+        return int(index)
+
+    def roots(self) -> np.ndarray:
+        return np.array([self.find(index) for index in range(self.n)], dtype=np.int32)
+
+
+def _refine(root: np.ndarray, tree: _AffineTree, links: dict, rounds: int) -> np.ndarray:
+    """边界流域改投：流域均值离相邻区域的平面（在流域质心处的取值）更近、且不拆断原区域时才移动。"""
+    root = root.copy()
+    mom0 = tree.mom0
+    nbr: list[list[int]] = [[] for _ in range(tree.n)]
+    for left, right in links:
+        nbr[left].append(right)
+        nbr[right].append(left)
+    w0 = np.maximum(mom0[:, 0], 1e-12)
+    mean0 = mom0[:, [6, 10, 14]] / w0[:, None]
+    cx = mom0[:, 1] / w0
+    cy = mom0[:, 2] / w0
+    members: dict[int, set[int]] = {}
+    for index, item in enumerate(root.tolist()):
+        members.setdefault(item, set()).add(index)
+    for _ in range(rounds):
+        planes = {}
+        for key, val in members.items():
+            m = mom0[list(val)].sum(axis=0).tolist()
+            planes[key] = _plane(m, tree.ridge, tree.caps)
+        moved = 0
+        for index in range(tree.n):
+            own = int(root[index])
+            if len(members[own]) <= 1:
+                continue
+            others = {int(root[item]) for item in nbr[index]} - {own}
+            if not others:
+                continue
+
+            def miss(key):
+                (chan, mx, my) = planes[key]
+                dx, dy = cx[index] - mx, cy[index] - my
+                return sum((mean0[index, c] - (chan[c][0] + chan[c][1] * dx + chan[c][2] * dy)) ** 2 for c in range(3))
+
+            here = miss(own)
+            best = min(others, key=miss)
+            if miss(best) >= 0.7 * here or not _stays_connected(members[own], index, nbr):
+                continue
+            members[own].discard(index)
+            members[best].add(index)
+            root[index] = best
+            moved += 1
+        if not moved:
+            break
+    return root
+
+
+def _stays_connected(group: set[int], removed: int, nbr: list[list[int]]) -> bool:
+    rest = group - {removed}
+    if not rest:
+        return False
+    start = next(iter(rest))
+    seen = {start}
+    stack = [start]
+    while stack:
+        item = stack.pop()
+        for other in nbr[item]:
+            if other in rest and other not in seen:
+                seen.add(other)
+                stack.append(other)
+    return len(seen) == len(rest)
+
+
+# ---------------------------------------------------------------------------
+# 二：边界两侧的光照比
+
+
+def _linear(lab: np.ndarray) -> np.ndarray:
+    return np.maximum(srgb_to_linear(oklab_to_srgb(lab)), 1e-4).astype(np.float32)
+
+
+def _cross(labels: np.ndarray, rgb_lin: np.ndarray, lab: np.ndarray, step: int = 4) -> dict:
+    """跨边界的成对样本：沿 x、y 方向相距 2·step、中点落在两侧之一的像素对。
+    返回 {(lo, hi): 统计}，对数比按 hi 侧减 lo 侧取向。"""
+    count = int(labels.max()) + 1
+    logs = np.log(rgb_lin)
+    gap = 2 * step
+    keys, deltas, labs_lo, labs_hi = [], [], [], []
+    for axis in (0, 1):
+        if labels.shape[axis] <= gap:
+            continue
+        if axis == 0:
+            a, b, mid = labels[:-gap, :], labels[gap:, :], labels[step:-step, :]
+            la, lb = logs[:-gap, :], logs[gap:, :]
+            ka, kb = lab[:-gap, :], lab[gap:, :]
+        else:
+            a, b, mid = labels[:, :-gap], labels[:, gap:], labels[:, step:-step]
+            la, lb = logs[:, :-gap], logs[:, gap:]
+            ka, kb = lab[:, :-gap], lab[:, gap:]
+        mask = (a != b) & ((mid == a) | (mid == b))
+        if not np.any(mask):
+            continue
+        aa = a[mask].astype(np.int64)
+        bb = b[mask].astype(np.int64)
+        flip = aa > bb
+        d = lb[mask] - la[mask]
+        d[flip] = -d[flip]
+        lo_lab = np.where(flip[:, None], kb[mask], ka[mask])
+        hi_lab = np.where(flip[:, None], ka[mask], kb[mask])
+        keys.append(np.minimum(aa, bb) * count + np.maximum(aa, bb))
+        deltas.append(d)
+        labs_lo.append(lo_lab)
+        labs_hi.append(hi_lab)
+    out: dict = {}
+    if not keys:
+        return out
+    key = np.concatenate(keys)
+    delta = np.concatenate(deltas)
+    lab_lo = np.concatenate(labs_lo)
+    lab_hi = np.concatenate(labs_hi)
+    order = np.argsort(key, kind="stable")
+    key, delta, lab_lo, lab_hi = key[order], delta[order], lab_lo[order], lab_hi[order]
+    uniq, start = np.unique(key, return_index=True)
+    stops = np.append(start[1:], len(key))
+    for item, lo_i, hi_i in zip(uniq.tolist(), start.tolist(), stops.tolist()):
+        out[(item // count, item % count)] = {
+            "delta": delta[lo_i:hi_i],
+            "lab_lo": np.median(lab_lo[lo_i:hi_i], axis=0),
+            "lab_hi": np.median(lab_hi[lo_i:hi_i], axis=0),
+        }
+    return out
+
+
+def _evidence(sample: dict, opts: dict) -> dict:
+    """一条边界的阴影证据（都按「暗侧相对亮侧」）：
+    k 线性 RGB 对数光照比的三通道均值（<0）；dev 三通道对数比相对 k 的最大偏差（纯强度变化为 0）；
+    agree 沿边界的样本里三通道都更暗的比例；hue 两侧 OKLab 色相角差（度）；sat 两侧 C/L 之比（纯强度变化为 1）。"""
+    delta = sample["delta"]
+    med = np.median(delta, axis=0)
+    k = float(med.mean())
+    # k < 0 时 hi 侧本来就更暗。
+    sign = 1.0 if k < 0 else -1.0
+    med_d = med * sign
+    per = delta * sign
+    bright = sample["lab_lo"] if sign > 0 else sample["lab_hi"]
+    dark = sample["lab_hi"] if sign > 0 else sample["lab_lo"]
+    c_b = float(math.hypot(bright[1], bright[2]))
+    c_d = float(math.hypot(dark[1], dark[2]))
+    hue = abs(math.degrees(math.atan2(bright[2], bright[1]) - math.atan2(dark[2], dark[1])))
+    hue = min(hue, 360.0 - hue)
+    sat = (c_d / max(float(dark[0]), 1e-3)) / max(c_b / max(float(bright[0]), 1e-3), 1e-6)
+    return {
+        "k": -abs(k),
+        "dev": float(np.max(np.abs(med_d + abs(k)))),
+        "agree": float(np.mean(np.all(per < 0, axis=1))) if len(per) else 0.0,
+        "darker_all": bool(np.all(med_d < 0)),
+        "hue": hue,
+        "sat": sat,
+        "bright_chroma": c_b,
+        "dark_chroma": c_d,
+        "dark_l": float(dark[0]),
+        "bright_l": float(bright[0]),
+        "samples": int(len(delta)),
+        "bright_side": "lo" if sign > 0 else "hi",
+    }
+
+
+def _is_shadow(ev: dict, opts: dict) -> bool:
+    """暗侧三通道都更暗、沿边界一致、色相基本不变、C/L 之比接近 1，且暗侧不是太黑（色度还可信）。"""
+    sat_tol = float(opts["mt_shadow_sat"])
+    return (
+        ev["samples"] >= 12
+        and ev["darker_all"]
+        and -ev["k"] >= float(opts["mt_shadow_step"])
+        and ev["agree"] >= float(opts["mt_shadow_agree"])
+        and ev["hue"] <= float(opts["mt_shadow_hue"])
+        and 1.0 / sat_tol <= ev["sat"] <= sat_tol
+        and ev["dark_l"] >= 0.12
+    )
+
+
+def _region_stats(lab: np.ndarray, labels: np.ndarray, count: int) -> dict:
+    return {"mean": _means(lab, labels, count), "area": np.bincount(labels.ravel(), minlength=count).astype(np.float64)}
+
+
+def _same_hue(left: np.ndarray, right: np.ndarray, hue_tol: float, sat_tol: float) -> bool:
+    """两个 OKLab（可以是未归一的加权和）色相差不超过 hue_tol 度、C/L 之比在 [1/sat_tol, sat_tol] 内。"""
+    hue = abs(math.degrees(math.atan2(left[2], left[1]) - math.atan2(right[2], right[1])))
+    hue = min(hue, 360.0 - hue)
+    s_l = math.hypot(left[1], left[2]) / max(left[0], 1e-9)
+    s_r = math.hypot(right[1], right[2]) / max(right[0], 1e-9)
+    ratio = s_l / max(s_r, 1e-9)
+    return hue <= hue_tol and 1.0 / sat_tol <= ratio <= sat_tol
+
+
+def _shadow_groups(count: int, cross: dict, stats: dict, opts: dict):
+    """彩色材质的受光 / 背光两侧并成同一组；近中性的两侧不并（色度不带信息）。"""
+    neutral = float(opts["mt_neutral"])
+    group = np.arange(count, dtype=np.int32)
+    evidence = []
+    cands = []
+    for (lo, hi), sample in cross.items():
+        ev = _evidence(sample, opts)
+        ev.update({"a": int(lo), "b": int(hi)})
+        shadow = _is_shadow(ev, opts)
+        chromatic = ev["bright_chroma"] >= neutral and ev["dark_chroma"] >= 0.5 * neutral
+        ev["shadow"] = bool(shadow)
+        ev["chromatic"] = bool(chromatic)
+        ev["merged"] = False
+        evidence.append(ev)
+        if shadow and chromatic:
+            cands.append((ev["hue"], len(evidence) - 1))
+
+    def find(item: int) -> int:
+        while group[item] != item:
+            group[item] = group[group[item]]
+            item = int(group[item])
+        return item
+
+    # 组级检查：两组面积加权的平均色也要色相相近、C/L 之比接近，防止链式并到别的材质。
+    sums = stats["mean"].astype(np.float64) * stats["area"][:, None]
+    hue_tol = 1.5 * float(opts["mt_shadow_hue"])
+    sat_tol = float(opts["mt_shadow_sat"]) ** 1.5
+    for _score, index in sorted(cands):
+        ev = evidence[index]
+        ra, rb = find(ev["a"]), find(ev["b"])
+        if ra == rb:
+            ev["merged"] = True
+            continue
+        if not _same_hue(sums[ra], sums[rb], hue_tol, sat_tol):
+            continue
+        group[rb] = ra
+        sums[ra] += sums[rb]
+        ev["merged"] = True
+    roots = np.array([find(item) for item in range(count)], dtype=np.int32)
+    return _relabel(roots), evidence
+
+
+# ---------------------------------------------------------------------------
+# 三：阴影块
+
+
+def _shade_parts(fine: np.ndarray, group: np.ndarray, basins: np.ndarray, lab: np.ndarray, links: dict, opts: dict):
+    """返回 (流域 → 最终区域, kinds, parents, levels)。
+
+    由几块细区域并成的材质（受光 / 背光两侧）按细区域二分，边界就是原来的阴影边；
+    只有一块细区域的材质按流域二分（柔和的明暗交界）。暗部只留最大的连通一块作阴影；
+    细区域粒度下剩下的暗块、与受光主体断开的亮块退回成独立材质（不硬涂成受光色）。"""
+    levels_max = int(opts["shade_levels"])
+    nb = len(fine)
+    flat = basins.ravel()
+    area_b = np.bincount(flat, minlength=nb).astype(np.float64)
+    luma_b = np.bincount(flat, weights=np.clip(lab[..., 0], 0.0, 1.0).ravel().astype(np.float64), minlength=nb)
+    ell_b = np.log(np.maximum(luma_b / np.maximum(area_b, 1.0), 0.03))
+    nbr_b: list[list[int]] = [[] for _ in range(nb)]
+    fine_n = int(fine.max()) + 1
+    area_f = np.bincount(fine, weights=area_b, minlength=fine_n)
+    ell_f = np.log(np.maximum(np.bincount(fine, weights=luma_b, minlength=fine_n) / np.maximum(area_f, 1.0), 0.03))
+    nbr_f: list[set[int]] = [set() for _ in range(fine_n)]
+    for left, right in links:
+        nbr_b[left].append(right)
+        nbr_b[right].append(left)
+        if fine[left] != fine[right]:
+            nbr_f[fine[left]].add(int(fine[right]))
+            nbr_f[fine[right]].add(int(fine[left]))
+    nbr_f_list = [sorted(item) for item in nbr_f]
+    mat_n = int(group.max()) + 1
+    total = float(area_b.sum())
+    out = group[fine].astype(np.int32)
+    kinds = ["material"] * mat_n
+    parents = list(range(mat_n))
+    levels = [0] * mat_n
+    fines_of: list[list[int]] = [[] for _ in range(mat_n)]
+    for index, item in enumerate(group.tolist()):
+        fines_of[item].append(index)
+    basins_of: list[list[int]] = [[] for _ in range(fine_n)]
+    for index, item in enumerate(fine.tolist()):
+        basins_of[item].append(index)
+    budget = int(opts["mt_max_shapes"]) - mat_n
+    min_area = float(opts["mt_shade_area"]) * total
+    # 大材质优先分阴影，总块数不超过 mt_max_shapes。
+    for mat in sorted(range(mat_n), key=lambda item: -float(area_f[fines_of[item]].sum())):
+        units = fines_of[mat]
+        coarse = len(units) >= 2
+        if not coarse:
+            units = basins_of[units[0]]
+        for level in range(1, levels_max + 1):
+            area_u, ell_u, nbr_u = (area_f, ell_f, nbr_f_list) if coarse else (area_b, ell_b, nbr_b)
+            if budget <= 0 or float(area_u[units].sum()) < min_area:
+                break
+            dark, extras = _dark_part(units, area_u, ell_u, nbr_u, opts, coarse=coarse)
+            if not dark:
+                break
+            for unit in extras:
+                label = len(kinds)
+                kinds.append("material")
+                parents.append(label)
+                levels.append(0)
+                for index in basins_of[unit]:
+                    out[index] = label
+                budget -= 1
+            dark_basins = [index for unit in dark for index in basins_of[unit]] if coarse else dark
+            label = len(kinds)
+            kinds.append("shade")
+            parents.append(mat)
+            levels.append(level)
+            for index in dark_basins:
+                out[index] = label
+            budget -= 1
+            # 下一层在这块阴影里面再分
+            if coarse and len(dark) >= 2:
+                units = dark
+            else:
+                units, coarse = dark_basins, False
+    return out, kinds, parents, levels
+
+
+def _dark_part(pool, area, ell, nbr, opts: dict, coarse: bool):
+    """单元（流域或细区域）对数明度的加权大津二分，返回 (阴影单元, 退回成独立材质的单元)。
+    流域粒度要求明显双峰，暗部取最大连通块，与受光主体断开的小亮块并进暗部；
+    细区域粒度（本来就是分开的块）不要求双峰，主暗块、主亮块以外的块退回成独立材质。"""
+    idx = np.asarray(pool)
+    values = ell[idx]
+    weights = area[idx]
+    order = np.argsort(values)
+    v, w = values[order], weights[order]
+    cw = np.cumsum(w)
+    cv = np.cumsum(w * v)
+    total_w, total_v = cw[-1], cv[-1]
+    w0 = cw[:-1]
+    w1 = total_w - w0
+    valid = (w0 > 0) & (w1 > 0)
+    if not np.any(valid):
+        return [], []
+    m0 = cv[:-1] / np.maximum(w0, 1e-12)
+    m1 = (total_v - cv[:-1]) / np.maximum(w1, 1e-12)
+    between = np.where(valid, w0 * w1 * (m1 - m0) ** 2, -1.0)
+    cut = int(np.argmax(between))
+    spread = float((w * (v - total_v / total_w) ** 2).sum())
+    if not coarse and (spread <= 0 or float(between[cut]) / total_w / spread < float(opts["mt_shade_bimodal"])):
+        return [], []
+    dark_set = set(idx[order[: cut + 1]].tolist())
+    pool_set = set(idx.tolist())
+    comps = _components(dark_set, nbr)
+    if not comps:
+        return [], []
+    comps.sort(key=lambda comp: -float(area[list(comp)].sum()))
+    main = set(comps[0])
+    extras: set[int] = set()
+    if coarse:
+        for comp in comps[1:]:
+            extras |= comp
+    lit = pool_set - main - extras
+    lit_comps = _components(lit, nbr)
+    if lit_comps:
+        lit_comps.sort(key=lambda comp: -float(area[list(comp)].sum()))
+        lit_area = float(area[list(lit)].sum())
+        for comp in lit_comps[1:]:
+            if coarse:
+                extras |= comp
+            elif float(area[list(comp)].sum()) < 0.25 * lit_area:
+                main |= comp
+    lit = pool_set - main - extras
+    if not lit:
+        return [], []
+    a_dark = float(area[list(main)].sum())
+    a_lit = float(area[list(lit)].sum())
+    share = a_dark / (a_dark + a_lit)
+    m_dark = float((ell[list(main)] * area[list(main)]).sum()) / a_dark
+    m_lit = float((ell[list(lit)] * area[list(lit)]).sum()) / a_lit
+    if m_lit - m_dark < float(opts["mt_shade_step"]):
+        return [], []
+    # 流域粒度才限制面积占比；细区域粒度的暗块本来就是一块独立的区域，再小也要保留（否则会被涂成受光色）。
+    if not coarse and (share < float(opts["mt_shade_min"]) or share > 1.0 - float(opts["mt_shade_min"])):
+        return [], []
+    return sorted(main), sorted(extras)
+
+
+def _components(items: set[int], nbr: list[list[int]]) -> list[set[int]]:
+    seen: set[int] = set()
+    comps = []
+    for start in items:
+        if start in seen:
+            continue
+        comp = {start}
+        stack = [start]
+        seen.add(start)
+        while stack:
+            cur = stack.pop()
+            for other in nbr[cur]:
+                if other in items and other not in seen:
+                    seen.add(other)
+                    comp.add(other)
+                    stack.append(other)
+        comps.append(comp)
+    return comps
+
+
+# ---------------------------------------------------------------------------
+# 输出
+
+
+def _means(lab: np.ndarray, labels: np.ndarray, count: int) -> np.ndarray:
+    flat = labels.ravel()
+    area = np.maximum(np.bincount(flat, minlength=count).astype(np.float64), 1.0)
+    out = np.stack([np.bincount(flat, weights=lab[..., c].ravel().astype(np.float64), minlength=count) for c in range(3)], axis=1)
+    return (out / area[:, None]).astype(np.float32)
+
+
+def _medians(lab: np.ndarray, labels: np.ndarray, count: int) -> np.ndarray:
+    """代表色：每个区域逐通道中位数（对零星高光、暗缝稳健）。"""
+    flat = labels.ravel()
+    order = np.argsort(flat, kind="stable")
+    bounds = np.searchsorted(flat[order], np.arange(count + 1))
+    pixels = lab.reshape(-1, 3)[order]
+    out = np.zeros((count, 3), np.float32)
+    for index in range(count):
+        lo, hi = bounds[index], bounds[index + 1]
+        if hi > lo:
+            out[index] = np.median(pixels[lo:hi], axis=0)
+    return out
+
+
+def _describe(lab, rgb_lin, final, count, colors, area, smean, kinds, parents, levels, opts) -> dict:
+    """新增的画面信息：每个区域的类型、所属材质、色度和明度统计；每对相邻区域的边界类型和证据。"""
+    flat = final.ravel()
+    order = np.argsort(flat, kind="stable")
+    bounds = np.searchsorted(flat[order], np.arange(count + 1))
+    luma = lab[..., 0].ravel()[order]
+    regions = []
+    for index in range(count):
+        lo, hi = bounds[index], bounds[index + 1]
+        vals = luma[lo:hi] if hi > lo else np.zeros(1, np.float32)
+        color = colors[index]
+        light = max(float(color[0]), 1e-3)
+        regions.append(
+            {
+                "id": index,
+                "kind": kinds[index],
+                "material": int(parents[index]),
+                "shade_level": int(levels[index]),
+                "area": float(area[index]),
+                "saliency": round(float(smean[index]), 4),
+                "lab": [round(float(item), 4) for item in color],
+                "hex": lab_to_hex(color),
+                "chroma": round(float(math.hypot(color[1], color[2])), 4),
+                "chromaticity": [round(float(color[1]) / light, 4), round(float(color[2]) / light, 4)],
+                "lightness": {
+                    "median": round(float(np.median(vals)), 4),
+                    "p10": round(float(np.percentile(vals, 10)), 4),
+                    "p90": round(float(np.percentile(vals, 90)), 4),
+                },
+            }
+        )
+    cross = _cross(final, rgb_lin, lab)
+    lengths = _pair_lengths(final)
+    boundaries = []
+    for (lo, hi), sample in cross.items():
+        ev = _evidence(sample, opts)
+        same = parents[lo] == parents[hi]
+        boundaries.append(
+            {
+                "a": int(lo),
+                "b": int(hi),
+                "type": "shadow" if same else "material",
+                "length": float(lengths.get((lo, hi), 0.0)),
+                "log_ratio": round(ev["k"], 4),
+                "chroma_dev": round(ev["dev"], 4),
+                "agree": round(ev["agree"], 4),
+                "shadow_test": bool(_is_shadow(ev, opts)),
+                "neutral": bool(ev["bright_chroma"] < float(opts["mt_neutral"])),
+            }
+        )
+    for (lo, hi), length in lengths.items():
+        if (lo, hi) not in cross:
+            same = parents[lo] == parents[hi]
+            boundaries.append({"a": int(lo), "b": int(hi), "type": "shadow" if same else "material", "length": float(length)})
+    return {
+        "regions": regions,
+        "boundaries": boundaries,
+        "materials": int(sum(1 for kind in kinds if kind == "material")),
+        "shade_parts": int(sum(1 for kind in kinds if kind == "shade")),
+    }
+
+
+def _pair_lengths(labels: np.ndarray) -> dict:
+    count = int(labels.max()) + 1
+    out: dict = {}
+    for a, b in ((labels[:, :-1], labels[:, 1:]), (labels[:-1, :], labels[1:, :])):
+        mask = a != b
+        lo = np.minimum(a[mask], b[mask]).astype(np.int64)
+        hi = np.maximum(a[mask], b[mask]).astype(np.int64)
+        keys, counts = np.unique(lo * count + hi, return_counts=True)
+        for key, num in zip(keys.tolist(), counts.tolist()):
+            pair = (key // count, key % count)
+            out[pair] = out.get(pair, 0.0) + float(num)
+    return out
+
+
+def _boundary_preview(final: np.ndarray, colors: np.ndarray, boundaries: list) -> np.ndarray:
+    """淡化的区域色上画边界：材质边黑色，阴影边蓝色。"""
+    base = _paint(final, colors).astype(np.float32)
+    base = (0.45 * base + 0.55 * 255.0).astype(np.uint8)
+    count = int(final.max()) + 1
+    shadow_keys = np.array([item["a"] * count + item["b"] for item in boundaries if item["type"] == "shadow"], np.int64)
+    out = base.copy()
+    for a, b, sl in ((final[:, :-1], final[:, 1:], np.s_[:, :-1]), (final[:-1, :], final[1:, :], np.s_[:-1, :])):
+        mask = a != b
+        key = np.minimum(a, b).astype(np.int64) * count + np.maximum(a, b)
+        shadow = mask & np.isin(key, shadow_keys)
+        view = out[sl]
+        view[mask & ~shadow] = (0, 0, 0)
+        view[shadow] = (40, 90, 255)
+    return out
+
+
+def _pack(final, colors, area, smean, previews, basin_count, extraction) -> dict:
+    total = float(area.sum()) + 1e-6
+    hexes = []
+    buckets: dict[str, float] = {}
+    for index, pixels in enumerate(area):
+        hexes.append(lab_to_hex(colors[index]) if pixels > 0 else "#000000")
+        if pixels > 0:
+            buckets[hexes[-1]] = buckets.get(hexes[-1], 0.0) + float(pixels)
+    palette = [{"hex": key, "ratio": round(value / total, 4)} for key, value in sorted(buckets.items(), key=lambda item: -item[1])]
+    return {
+        "labels": final.astype(np.int32),
+        "fill": colors.astype(np.float32),
+        "mean": colors.astype(np.float32),
+        "area": area.astype(np.float64),
+        "saliency": smean.astype(np.float32),
+        "chroma": np.hypot(colors[:, 1], colors[:, 2]).astype(np.float32),
+        "hex": hexes,
+        "palette": palette,
+        "previews": previews,
+        "basins": int(basin_count),
+        "region_count": int(np.count_nonzero(area > 0)),
+        "extraction": extraction,
+    }

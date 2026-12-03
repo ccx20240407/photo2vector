@@ -11,6 +11,8 @@ import numpy as np
 
 from stage3 import arcs as arc_geometry
 from stage3.edge_routing import dam_polylines, measure, select, stroke_hex
+from stage3.material import MT_DEFAULTS
+from stage3.material import build as build_material
 from stage3.paperstack import assemble, build_shapes, rasterize
 from stage3.rd_partition import RD_DEFAULTS
 from stage3.rd_partition import build as build_rd
@@ -30,12 +32,15 @@ DEFAULTS = {
     "dust_scale": 1.0,
     "albedo_group": 0.40,
     "shade_threshold": 0.13,
-    # 分块后端："rd" 率失真合并；"legacy" 旧的主体分区 + 定额合并。
+    # 分块后端："material" 固有色分区 + 阴影块；"rd" 率失真合并；"legacy" 旧的主体分区 + 定额合并。
     "partition_mode": "rd",
     # 色块几何："arcs" 共享边界弧（每段边界只拟合一次）；"stack" 旧的逐区域描轮廓叠纸。
     "geometry_mode": "arcs",
     **RD_DEFAULTS,
+    **MT_DEFAULTS,
 }
+
+_MODES = {"material", "rd", "legacy"}
 
 _RANGES = {
     "palette_k": (6, 22),
@@ -65,7 +70,33 @@ _RANGES = {
     "rd_veto_enclose": (0.0, 1.0),
     "rd_veto_elong": (1.0, 100.0),
     "rd_dark": (0.0, 10.0),
+    "shade_levels": (0, 2),
+    "mt_distinct": (0.0, 100.0),
+    "mt_size_power": (0.0, 1.0),
+    "mt_min_regions": (2, 2000),
+    "mt_seed_regions": (2, 4000),
+    "mt_max_regions": (2, 2000),
+    "mt_max_shapes": (2, 2000),
+    "mt_slope_l": (0.0, 100.0),
+    "mt_slope_ab": (0.0, 100.0),
+    "mt_ridge": (0.0, 1.0),
+    "mt_refine": (0, 20),
+    "mt_contrast": (0.0, 1.0),
+    "mt_contrast_floor": (0.0, 1.0),
+    "mt_jump": (0.0, 100.0),
+    "mt_shade_bimodal": (0.0, 1.0),
+    "mt_shadow_step": (0.0, 5.0),
+    "mt_shadow_hue": (0.0, 180.0),
+    "mt_shadow_sat": (1.0, 10.0),
+    "mt_shadow_agree": (0.0, 1.0),
+    "mt_neutral": (0.0, 0.5),
+    "mt_shade_step": (0.0, 5.0),
+    "mt_shade_min": (0.0, 0.5),
+    "mt_shade_area": (0.0, 1.0),
 }
+
+_INTS = {"palette_k", "rd_regions", "rd_palette", "rd_seeds", "rd_refine", "rd_min_regions",
+         "shade_levels", "mt_seed_regions", "mt_min_regions", "mt_max_regions", "mt_max_shapes", "mt_refine"}
 
 _LOCK = threading.Lock()
 _SALIENCY: OrderedDict[tuple, np.ndarray] = OrderedDict()
@@ -84,8 +115,8 @@ def parse_params(raw: dict | None) -> dict:
     if params["line_color_mode"] not in {"colored", "black", "none"}:
         params["line_color_mode"] = "colored"
     params["palette_k"] = int(round(params["palette_k"]))
-    if params["partition_mode"] not in {"rd", "legacy"}:
-        params["partition_mode"] = "rd"
+    if params["partition_mode"] not in _MODES:
+        params["partition_mode"] = DEFAULTS["partition_mode"]
     if params["geometry_mode"] not in {"arcs", "stack"}:
         params["geometry_mode"] = "arcs"
     return params
@@ -182,6 +213,10 @@ def illustrate(
         "basins": int(partition.get("basins", 0)),
         "regions": int(partition.get("region_count", 0)),
     }
+    extraction = partition.get("extraction")
+    if extraction is not None:
+        stats["materials"] = extraction["materials"]
+        stats["shade_parts"] = extraction["shade_parts"]
     return {
         "svg_text": svg,
         "palette": partition["palette"],
@@ -198,7 +233,14 @@ def illustrate(
             "strokes": stroke_rgb,
             "shapes": shapes_rgb,
             "final": final_rgb,
+            **{
+                name: _fit_preview(image, (disp_w, disp_h), nearest=True)
+                for name, image in partition["previews"].items()
+                if name not in {"p0", "l0", "l1"}
+            },
         },
+        # 提取层的画面信息（只有 material 分区有）：区域类型、所属材质、色度明度统计、边界类型与证据。
+        "extraction": extraction,
         "params": user,
         "cache": hits,
         "timings_ms": {
@@ -257,9 +299,11 @@ def _routing(paths, lab, saliency, display_size, source_key: str, paths_key: str
 
 
 def _partition_key(params: dict) -> tuple:
+    extra = tuple(round(float(params[key]), 5) for key in MT_DEFAULTS) if params["partition_mode"] == "material" else ()
     return (
         params["partition_mode"],
         *(round(float(params[key]), 4) for key in RD_DEFAULTS),
+        *extra,
         round(float(params["bg_simplify"]), 4),
         round(float(params["fg_detail"]), 4),
         int(params["palette_k"]),
@@ -278,7 +322,7 @@ def _regions(lab, saliency, measured, params, source_key: str, paths_key: str, w
                 _REGION.move_to_end(key)
                 return found, True
     token = (source_key, paths_key, work_size, round(float(params["dust_scale"]), 4)) if source_key and paths_key else None
-    build_partition = build_rd if params["partition_mode"] == "rd" else build_legacy
+    build_partition = {"material": build_material, "rd": build_rd}.get(params["partition_mode"], build_legacy)
     partition = build_partition(
         lab,
         saliency,
@@ -355,11 +399,11 @@ def _coerce(key: str, value, fallback):
             return text if text in {"colored", "black", "none"} else fallback
         if key == "partition_mode":
             text = str(value).strip().lower()
-            return text if text in {"rd", "legacy"} else fallback
+            return text if text in _MODES else fallback
         if key == "geometry_mode":
             text = str(value).strip().lower()
             return text if text in {"arcs", "stack"} else fallback
-        if key in {"palette_k", "rd_regions", "rd_palette", "rd_seeds", "rd_refine", "rd_min_regions"}:
+        if key in _INTS:
             lo, hi = _RANGES[key]
             return int(min(hi, max(lo, round(float(value)))))
         lo, hi = _RANGES[key]
