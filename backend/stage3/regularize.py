@@ -48,6 +48,9 @@ REG_DEFAULTS = {
     # 概括光顺：σ = geo_sigma × s（工作像素步数），每点位移不超过 geo_smooth × 容差
     "geo_sigma": 1.0,
     "geo_smooth": 0.6,
+    # 按证据放宽（D-3′）：没有真实边缘支持的角点，概括尺度 × (1 + tidy_boost × (1 - 支持度))；
+    # support 是每段弧每个角点的支持度列表（arcs.build_shapes 按 arc_support 算好放进来），没有时不放宽
+    "tidy_boost": 0.0,
 }
 
 _TWO_PI = 2.0 * math.pi
@@ -804,20 +807,31 @@ def regularize(pm: dict, labels: np.ndarray, scale: tuple[float, float], display
     sx, sy = scale
     msc = 0.5 * (sx + sy)
     s_px = float(opts["geo_scale"]) * max(display_size) / 1024.0
-    reach = int(math.ceil(s_px / msc / max(float(opts["geo_thin"]), 1e-3))) + 2
+    s_max = s_px * (1.0 + float(opts.get("tidy_boost", 0.0))) if opts.get("support") is not None else s_px
+    reach = int(math.ceil(s_max / msc / max(float(opts["geo_thin"]), 1e-3))) + 2
     dist = interior_distance(labels)
     corner_k = max(int(opts["arc_corner_k"]), int(round(float(opts["geo_corner_k"]) * s_px / msc)))
     win = 2 * int(math.ceil(float(opts["geo_thin_len"]) * s_px / msc)) + 1
     region_area = np.bincount(labels.ravel()) * (sx * sy)
     side_size = {index: math.sqrt(float(value)) for index, value in enumerate(region_area)}
     prep: list[_Prep] = []
+    support = opts.get("support")
+    boost = float(opts.get("tidy_boost", 0.0)) if support is not None else 0.0
     for arc in pm["arcs"]:
         raw = arc["pts"]
         closed = bool(arc["closed"])
         if closed:
             raw = raw[:-1]
+        # 每个角点的概括尺度：有支持处为 s，无支持处放大到 s × (1 + boost)
+        if boost > 0:
+            sup = np.asarray(support[arc["id"]], np.float64)[: len(raw)]
+            s_pt = s_px * (1.0 + boost * (1.0 - sup))
+        else:
+            s_pt = np.full(len(raw), s_px)
+        s_arc = float(s_pt.mean()) if len(s_pt) else s_px
+        arc_corner_k = corner_k if boost <= 0 else max(int(opts["arc_corner_k"]), int(round(float(opts["geo_corner_k"]) * s_arc / msc)))
         # 拐角窗口随尺度放大：比尺度小的台阶两个直角互相抵消，不算拐角
-        flags = _corners(raw, closed, corner_k, float(opts["arc_corner_deg"]))
+        flags = _corners(raw, closed, arc_corner_k, float(opts["arc_corner_deg"]))
         raw64 = raw.astype(np.float64)
         tan_w = chain_tangents(raw64, closed, 3)
         h = half_widths(raw64, tan_w, labels, dist, arc["left"], arc["right"], reach)
@@ -828,13 +842,15 @@ def regularize(pm: dict, labels: np.ndarray, scale: tuple[float, float], display
             finite = np.where(np.isfinite(h), h, 1.0e6)
             size = min(win, len(h) if len(h) % 2 else len(h) - 1)
             h = grey_closing(finite, size=size, mode="wrap" if closed else "nearest")
-        tol = np.maximum(float(opts["geo_tol_min"]), np.minimum(s_px, float(opts["geo_thin"]) * h * msc))
+        # 细结构保护同样按证据放宽：无支持的细条（毛发、岩缝里的窄岬）不必保
+        thin_pt = float(opts["geo_thin"]) * (s_pt / s_px if s_px > 0 else 1.0)
+        tol = np.maximum(float(opts["geo_tol_min"]), np.minimum(s_pt, thin_pt * h * msc))
         # 小区域：偏离不超过两侧区域等效边长的一个比例（小块不被磨掉）
         cap = min(side_size.get(arc["left"], np.inf), side_size.get(arc["right"], np.inf)) * float(opts["geo_small"])
         tol = np.minimum(tol, max(cap, 0.6))
         # 按尺度概括：在每点 ±clamp 的方框里做大 σ 的高斯光顺，小于尺度的凹凸被抹平
         clamp = np.maximum(float(opts["arc_clamp"]), float(opts["geo_smooth"]) * tol / msc)
-        sigma = max(float(opts["arc_sigma"]), float(opts["geo_sigma"]) * s_px / msc)
+        sigma = max(float(opts["arc_sigma"]), float(opts["geo_sigma"]) * s_arc / msc)
         smooth = bounded_smooth(raw64, flags, closed, sigma, clamp)
         item = _Prep()
         item.P = (smooth.astype(np.float32) * np.array([sx, sy], np.float32)).astype(np.float64)

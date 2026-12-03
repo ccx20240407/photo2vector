@@ -36,6 +36,8 @@ ARC_DEFAULTS = {
     # 隐藏段垫到更高层底下的宽度（显示像素）与化简时离必须/不许盖住处的余量（工作像素）
     "arc_tuck": 2.0,
     "arc_margin": 1,
+    # 贴边垫入的隐藏段也在走廊里拉直（D-3′）；关掉则原样照抄可见弧的起伏（旧行为）
+    "arc_tuck_simplify": False,
     # 最底层色块铺满整张画布（叠纸的底纸）
     "arc_base_sheet": True,
     # 每个上层区域由一个更低层邻居整块托住（化简不许让出它的像素）；关掉则只保证可见边下面有垫边
@@ -448,6 +450,10 @@ def build_shapes(partition: dict, shape_fit_tol: float, display_size: tuple[int,
     if float(opts["geo_scale"]) > 0:
         from stage3.regularize import regularize
 
+        if opts.get("arc_support") is not None:
+            # 按证据放宽：每段弧每个角点的支持度（有真实边缘为 1）
+            opts["support"] = opts["arc_support"](pm)
+
         fitted, jxy, reg_info = regularize(pm, labels, scale, display_size, opts, lambda arc: fit_arc(arc, tol, scale, opts))
     else:
         fitted = [fit_arc(arc, tol, scale, opts) for arc in pm["arcs"]]
@@ -604,6 +610,7 @@ class _Hidden:
         self._member = member
         self._dist: dict[str, np.ndarray] = {}
         self.tuck = float(opts["arc_tuck"])
+        self.tuck_simplify = bool(opts.get("arc_tuck_simplify", False))
         self.keep_whole = keep_whole
         self.dense_cache: dict = {}
         self._dense: list = []
@@ -743,6 +750,7 @@ class _Hidden:
 
     def commands(self, cycle, fitted) -> list[dict]:
         self._flat: dict = {}
+        self._keep: list = []
         nodes: list[list[float]] = []
         segs: list[dict] = []
         free: list[bool] = []
@@ -822,6 +830,14 @@ class _Hidden:
                 tucked = self._tucked(run, fitted)
         if tucked is None:
             return self._simplify(nodes, segs, a, b, ends)
+        if self.tuck_simplify:
+            # 贴边垫入的那一串本身也被上层盖住：在走廊里拉直（不切掉本区域、不碰更低层），不必照抄可见弧的每个起伏
+            t_nodes = [nodes[a]] + [seg["p"] for seg in tucked]
+            # 留住引用：_piece 按 id(segs) 缓存，列表被回收后 id 可能被复用
+            self._keep.append(tucked)
+            pulled = self._simplify(t_nodes, tucked, 0, len(tucked), ends)
+            if pulled is not None and len(pulled) <= len(tucked):
+                tucked = pulled
         # 绕远端一旦用到同样多的段就不必再算下去
         around = self._simplify(nodes, segs, a, b, ends, budget=len(tucked))
         return tucked if around is None else around

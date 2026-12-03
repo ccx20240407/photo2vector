@@ -25,6 +25,10 @@ from stage3.rd_partition import build as build_rd
 from stage3.recursive_ucm import build as build_legacy
 from stage3.saliency import compute as compute_saliency
 from stage3.scene import SCENE_VERSION, check_scene, load_scene, save_scene  # noqa: F401
+from stage3.tidy import TIDY_DEFAULTS, TIDY_INTS, TIDY_RANGES
+from stage3.tidy import key as tidy_key
+from stage3.tidy import support_for
+from stage3.tidy import tidy as tidy_partition
 
 DEFAULTS = {
     "palette_k": 14,
@@ -47,6 +51,9 @@ DEFAULTS = {
     "geo_scale": 5.0,
     # 全局对齐：近水平、近竖直、近平行的长直线对齐
     "geo_align": True,
+    # 按证据整理边界（D-3′，只在 geometry_mode="arcs" 时起作用）：没有真实边缘支持的边界大胆概括，参数见 stage3/tidy.py；
+    # tidy_scale=0（默认）关闭，输出与之前逐位相同
+    **TIDY_DEFAULTS,
     **RD_DEFAULTS,
     **MT_DEFAULTS,
     # 配色（D-2）："design" 按色系 × 明度档重新配色，参数见 stage3/palette.py；"off"（默认）原样用分区的颜色。
@@ -60,7 +67,10 @@ DEFAULTS = {
 # faithful：忠于照片的色块（当前默认）。illustration：固有色分区 + 配色设计 + 共享弧描线，扁平插画（勾线平涂）的整套配置。
 PRESETS = {
     "faithful": {},
-    "illustration": {"partition_mode": "material", "palette_mode": "design", "line_mode": "outline", "line_color": "auto"},
+    "illustration": {"partition_mode": "material", "palette_mode": "design", "line_mode": "outline", "line_color": "auto",
+                     # 按证据整理边界（D-3′）：无支持的边界放宽规整，隐藏段拉直。标签图上的阈值动力学（tidy_scale）
+                     # 可选、默认不开：调参集上它在虚焦背景里把头形拉成尖角，边界召回又多掉 0.01
+                     "tidy_boost": 0.6, "tidy_hidden": 1},
 }
 
 _MODES = {"material", "rd", "legacy"}
@@ -132,16 +142,18 @@ _RANGES = {
     "mt_raw_band": (0.0, 1.0),
     **PAL_RANGES,
     **OUTLINE_RANGES,
+    **TIDY_RANGES,
 }
 
 _INTS = {"palette_k", "rd_regions", "rd_palette", "rd_seeds", "rd_refine", "rd_min_regions",
-         "shade_levels", "mt_seed_regions", "mt_min_regions", "mt_max_regions", "mt_max_shapes", "mt_refine", *PAL_INTS}
+         "shade_levels", "mt_seed_regions", "mt_min_regions", "mt_max_regions", "mt_max_shapes", "mt_refine", *PAL_INTS, *TIDY_INTS}
 
 _LOCK = threading.Lock()
 _SALIENCY: OrderedDict[tuple, np.ndarray] = OrderedDict()
 _ROUTE: OrderedDict[tuple, list] = OrderedDict()
 _REGION: OrderedDict[tuple, dict] = OrderedDict()
 _GEOM: OrderedDict[tuple, tuple] = OrderedDict()
+_TIDY: OrderedDict[tuple, tuple] = OrderedDict()
 _LIMIT = 4
 
 
@@ -226,6 +238,7 @@ DRAW_KEYS = frozenset(
     }
     | set(PAL_DEFAULTS)
     | set(OUTLINE_DEFAULTS)
+    | set(TIDY_DEFAULTS)
 )
 
 
@@ -324,8 +337,14 @@ def draw(scene: dict, params: dict | None = None) -> dict:
     partition, palette_design = design_palette(scene["partition"], user)
     palette_ms = (time.perf_counter() - t0) * 1000.0
     t0 = time.perf_counter()
+    tidy_stats = None
+    if user["geometry_mode"] == "arcs":
+        # 按证据整理标签图：之后的共享弧、描线都用整理后的标签
+        partition, tidy_stats = _tidy(partition, lab, user, (disp_w, disp_h), source_key, paths_key, work_size, scene["raw"], measured)
+    tidy_ms = (time.perf_counter() - t0) * 1000.0
+    t0 = time.perf_counter()
     shapes, ground, shape_stats, arc_data, hits["geometry"] = _geometry(
-        partition, user, (disp_w, disp_h), source_key, paths_key, work_size, scene["raw"]
+        partition, user, (disp_w, disp_h), source_key, paths_key, work_size, scene["raw"], lab
     )
     geometry_ms = (time.perf_counter() - t0) * 1000.0
     kept = select(measured, float(user["solid_line_gate"]), (disp_w, disp_h))
@@ -420,6 +439,8 @@ def draw(scene: dict, params: dict | None = None) -> dict:
         "palette_design": palette_design,
         # 描线统计（line_mode="outline" 时）：线总长、材质边与阴影边画线的长度比例、路径数和长度、内部线的取舍；否则为 None
         "outline_stats": outline_stats,
+        # 边界整理统计（tidy_scale > 0 时）：改动的像素、有支持的边界比例、并掉的岬角、撤销和消失的区域数；否则为 None
+        "tidy_stats": tidy_stats,
         "params": user,
         "cache": hits,
         "timings_ms": {
@@ -427,6 +448,7 @@ def draw(scene: dict, params: dict | None = None) -> dict:
             "routing": scene["timings_ms"]["routing"],
             "palette": scene["timings_ms"]["palette"],
             "palette_design": round(palette_ms, 2),
+            "tidy": round(tidy_ms, 2),
             "geometry": round(geometry_ms, 2),
             "outline": round(outline_ms, 2),
             "stage3": round(elapsed, 2),
@@ -534,7 +556,8 @@ def _source_lab(rgb: np.ndarray, work_size: tuple[int, int]) -> np.ndarray:
     return srgb_to_oklab(np.clip(arr[..., :3], 0.0, 1.0))
 
 
-def _geometry(partition, params, display_size, source_key: str, paths_key: str, work_size: tuple[int, int], raw: bool = False):
+def _geometry(partition, params, display_size, source_key: str, paths_key: str, work_size: tuple[int, int], raw: bool = False,
+              lab=None):
     key = (
         source_key,
         paths_key,
@@ -547,6 +570,7 @@ def _geometry(partition, params, display_size, source_key: str, paths_key: str, 
         params["geometry_mode"],
         round(float(params["geo_scale"]), 3),
         bool(params["geo_align"]),
+        *tidy_key(params),
     )
     if source_key and paths_key:
         with _LOCK:
@@ -555,7 +579,12 @@ def _geometry(partition, params, display_size, source_key: str, paths_key: str, 
                 _GEOM.move_to_end(key)
                 return (*found, True)
     if params["geometry_mode"] == "arcs":
-        options = {"geo_scale": float(params["geo_scale"]), "geo_align": bool(params["geo_align"])}
+        options = {"geo_scale": float(params["geo_scale"]), "geo_align": bool(params["geo_align"]),
+                   "arc_tuck_simplify": bool(params["tidy_hidden"])}
+        if float(params["tidy_boost"]) > 0 and lab is not None:
+            # 按证据放宽概括尺度：每段弧每个角点的边缘支持度（见 stage3/tidy.py）
+            options["tidy_boost"] = float(params["tidy_boost"])
+            options["arc_support"] = support_for(partition["labels"], lab, params)
         shapes, ground, stats, arc_data = arc_geometry.build_shapes(partition, float(params["shape_fit_tol"]), display_size, options)
     else:
         shapes, ground, stats = build_shapes(partition, float(params["shape_fit_tol"]), display_size)
@@ -567,6 +596,26 @@ def _geometry(partition, params, display_size, source_key: str, paths_key: str, 
             while len(_GEOM) > _LIMIT:
                 _GEOM.popitem(last=False)
     return shapes, ground, stats, arc_data, False
+
+
+def _tidy(partition, lab, params, display_size, source_key: str, paths_key: str, work_size: tuple[int, int], raw: bool, measured=None):
+    if float(params["tidy_scale"]) <= 0 or int(params["tidy_iters"]) <= 0:
+        return partition, None
+    key = (source_key, paths_key, work_size, raw, display_size, *_partition_key(params), *palette_key(params), *tidy_key(params))
+    if source_key and paths_key:
+        with _LOCK:
+            found = _TIDY.get(key)
+            if found is not None:
+                _TIDY.move_to_end(key)
+                return found
+    found = tidy_partition(partition, lab, params, display_size, measured)
+    if source_key and paths_key:
+        with _LOCK:
+            _TIDY[key] = found
+            _TIDY.move_to_end(key)
+            while len(_TIDY) > _LIMIT:
+                _TIDY.popitem(last=False)
+    return found
 
 
 def _fit_preview(rgb: np.ndarray, size: tuple[int, int], nearest: bool) -> np.ndarray:
