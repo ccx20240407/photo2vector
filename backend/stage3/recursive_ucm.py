@@ -83,6 +83,17 @@ def _heavy(lab, saliency, dams, params, energy_norm, cache_token):
 
 
 def _watershed(lab_flat: np.ndarray, barrier: np.ndarray, energy_norm: np.ndarray | None) -> dict:
+    energy, tangent_x, tangent_y = _energy_field(lab_flat, barrier, energy_norm)
+    markers = _markers(energy, barrier)
+    basins = watershed(energy.astype(np.float64), markers, compactness=0.0005)
+    basins = _fill_zeros(basins.astype(np.int32))
+    basins = _compact(basins)
+    links, dam_ratio = _oriented_links(basins, energy, barrier, tangent_x, tangent_y)
+    return {"labels": basins, "links": links, "dam_ratio": dam_ratio, "energy": energy}
+
+
+def _energy_field(lab_flat: np.ndarray, barrier: np.ndarray, energy_norm: np.ndarray | None, light: float = 0.42):
+    """分水岭能量（色度梯度为主、明度为辅、笔画堤坝抬高）与边切向。"""
     luma = lab_flat[..., 0]
     chroma_a = lab_flat[..., 1]
     chroma_b = lab_flat[..., 2]
@@ -90,7 +101,7 @@ def _watershed(lab_flat: np.ndarray, barrier: np.ndarray, energy_norm: np.ndarra
     gx_a, gy_a, mag_a = _slope(chroma_a)
     gx_b, gy_b, mag_b = _slope(chroma_b)
     grad_ab = np.hypot(mag_a, mag_b)
-    energy = (np.float32(1.65) * grad_ab + np.float32(0.42) * mag_l).astype(np.float32)
+    energy = (np.float32(1.65) * grad_ab + np.float32(light) * mag_l).astype(np.float32)
     if energy_norm is not None:
         extra = _resize_channel(energy_norm, energy.shape)
         peak = float(np.percentile(extra, 99)) + 1e-6
@@ -104,12 +115,7 @@ def _watershed(lab_flat: np.ndarray, barrier: np.ndarray, energy_norm: np.ndarra
     mag = np.hypot(gx, gy) + np.float32(1e-6)
     tangent_x = (-gy / mag).astype(np.float32)
     tangent_y = (gx / mag).astype(np.float32)
-    markers = _markers(energy, barrier)
-    basins = watershed(energy.astype(np.float64), markers, compactness=0.0005)
-    basins = _fill_zeros(basins.astype(np.int32))
-    basins = _compact(basins)
-    links, dam_ratio = _oriented_links(basins, energy, barrier, tangent_x, tangent_y)
-    return {"labels": basins, "links": links, "dam_ratio": dam_ratio, "energy": energy}
+    return energy, tangent_x, tangent_y
 
 
 def _slope(channel: np.ndarray):

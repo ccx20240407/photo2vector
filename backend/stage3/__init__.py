@@ -11,7 +11,9 @@ import numpy as np
 
 from stage3.edge_routing import dam_polylines, measure, select, stroke_hex
 from stage3.paperstack import assemble, build_shapes, rasterize
-from stage3.recursive_ucm import build as build_partition
+from stage3.rd_partition import RD_DEFAULTS
+from stage3.rd_partition import build as build_rd
+from stage3.recursive_ucm import build as build_legacy
 from stage3.saliency import compute as compute_saliency
 
 DEFAULTS = {
@@ -27,6 +29,9 @@ DEFAULTS = {
     "dust_scale": 1.0,
     "albedo_group": 0.40,
     "shade_threshold": 0.13,
+    # 分块后端："rd" 率失真合并；"legacy" 旧的主体分区 + 定额合并。
+    "partition_mode": "rd",
+    **RD_DEFAULTS,
 }
 
 _RANGES = {
@@ -38,6 +43,17 @@ _RANGES = {
     "dust_scale": (0.2, 2.8),
     "albedo_group": (0.10, 0.50),
     "shade_threshold": (0.06, 0.30),
+    "rd_regions": (2, 2000),
+    "rd_light": (0.0, 4.0),
+    "rd_edge": (0.0, 20.0),
+    "rd_dam": (0.0, 20.0),
+    "rd_sal_floor": (0.05, 100.0),
+    "rd_palette": (0, 40),
+    "rd_seeds": (100, 6000),
+    "rd_edge_light": (0.0, 4.0),
+    "rd_refine": (0, 20),
+    "rd_min_regions": (2, 2000),
+    "rd_stop_rms": (0.0, 0.5),
 }
 
 _LOCK = threading.Lock()
@@ -57,6 +73,8 @@ def parse_params(raw: dict | None) -> dict:
     if params["line_color_mode"] not in {"colored", "black", "none"}:
         params["line_color_mode"] = "colored"
     params["palette_k"] = int(round(params["palette_k"]))
+    if params["partition_mode"] not in {"rd", "legacy"}:
+        params["partition_mode"] = "rd"
     return params
 
 
@@ -225,6 +243,8 @@ def _routing(paths, lab, saliency, display_size, source_key: str, paths_key: str
 
 def _partition_key(params: dict) -> tuple:
     return (
+        params["partition_mode"],
+        *(round(float(params[key]), 4) for key in RD_DEFAULTS),
         round(float(params["bg_simplify"]), 4),
         round(float(params["fg_detail"]), 4),
         int(params["palette_k"]),
@@ -243,6 +263,7 @@ def _regions(lab, saliency, measured, params, source_key: str, paths_key: str, w
                 _REGION.move_to_end(key)
                 return found, True
     token = (source_key, paths_key, work_size, round(float(params["dust_scale"]), 4)) if source_key and paths_key else None
+    build_partition = build_rd if params["partition_mode"] == "rd" else build_legacy
     partition = build_partition(
         lab,
         saliency,
@@ -312,7 +333,10 @@ def _coerce(key: str, value, fallback):
         if key == "line_color_mode":
             text = str(value).strip().lower()
             return text if text in {"colored", "black", "none"} else fallback
-        if key == "palette_k":
+        if key == "partition_mode":
+            text = str(value).strip().lower()
+            return text if text in {"rd", "legacy"} else fallback
+        if key in {"palette_k", "rd_regions", "rd_palette", "rd_seeds", "rd_refine", "rd_min_regions"}:
             lo, hi = _RANGES[key]
             return int(min(hi, max(lo, round(float(value)))))
         lo, hi = _RANGES[key]
