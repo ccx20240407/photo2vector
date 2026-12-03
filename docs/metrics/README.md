@@ -134,3 +134,12 @@
   - 潮玩：最大壞塊是被黑髮吞掉的臉。
   - 騎士：`bad_frac` 0.22，但最大壞塊只有 2%（劍），因為深棕色塊與深色盔甲、背景的色差多在 0.05–0.10 之間，錯誤被切成碎片；整體塌陷主要體現在邊界召回只有 0.27（四張最低，只看色塊時 0.22）。
   - 階段二：四張的閉合率都只有 1–3%，懸空端點 247–483 個。
+
+## 外部基線（rustorizer、VTracer）
+
+`backend/run_baselines.py` 讓兩個傳統位圖描摹器在同樣的畫布尺寸（長邊 ≤ 1024）下掃一組複雜度設置，用上面同一套指標打分；結果見 `external-baselines-2026-12-03.{json,md}`。
+
+- VTracer：`.venv/bin/pip install vtracer`（Python 綁定，未安裝時腳本跳過它）。
+- rustorizer：在其倉庫裡 `cargo build --release`，二進制是 `target/release/vector-cli`。用 `--rustorizer-bin` 或環境變量 `RUSTORIZER_BIN` 指定；否則查 PATH，找不到就跳過。
+- 運行：`.venv/bin/python backend/run_baselines.py`（輸出在 `outputs/baselines/`，含聯絡表）；加 `--write-docs` 才會寫 `docs/metrics/` 的結果文件。全部約 3 分鐘。
+- 邊界參考仍是我們自己的階段一線稿，外部工具的邊界精確/召回只宜看大趨勢。

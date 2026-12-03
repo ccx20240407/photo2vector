@@ -1,0 +1,4017 @@
+{
+ "date": "2026-12-03",
+ "versions": {
+  "rustorizer": "git 7b5fccb",
+  "vtracer": "vtracer 1.0.0"
+ },
+ "renderer": "resvg_py",
+ "ours_baseline": "docs/metrics/baseline-2026-12-03.json",
+ "samples": {
+  "骑士": [
+   {
+    "tool": "rustorizer",
+    "setting": "默認",
+    "svg": "outputs/baselines/svg/骑士/rustorizer_default.svg",
+    "record": {
+     "canvas": [
+      683,
+      1024
+     ],
+     "color": {
+      "full": {
+       "mean": 0.03665,
+       "p90": 0.09468,
+       "bad_frac": 0.09201,
+       "largest_blob": 0.00036
+      },
+      "shapes": {
+       "mean": 0.03665,
+       "p90": 0.09468,
+       "bad_frac": 0.09201,
+       "largest_blob": 0.00036
+      }
+     },
+     "complexity": {
+      "shape_count": 13251,
+      "shape_count_bg": 0,
+      "shape_count_fg": 0,
+      "shape_count_other": 13251,
+      "shape_anchors": 77342,
+      "stroke_paths": 0,
+      "stroke_anchors": 0,
+      "ground_rects": 0,
+      "svg_bytes": 1388807
+     },
+     "boundary": {
+      "tau": 3.072,
+      "all": {
+       "recall": 0.97192,
+       "precision": 0.40224,
+       "f1": 0.569,
+       "ref_px": 28450,
+       "cand_px": 173331
+      },
+      "shapes": {
+       "recall": 0.97192,
+       "precision": 0.40224,
+       "f1": 0.569,
+       "ref_px": 28450,
+       "cand_px": 173331
+      },
+      "strokes": {
+       "recall": 0.0,
+       "precision": 0.0,
+       "f1": 0.0,
+       "ref_px": 28450,
+       "cand_px": 0
+      }
+     },
+     "timings_ms": {
+      "metrics": 3055.3
+     },
+     "score_s": 3.08,
+     "has_gradient": false,
+     "run_s": 1.77
+    }
+   },
+   {
+    "tool": "rustorizer",
+    "setting": "min-area 100",
+    "svg": "outputs/baselines/svg/骑士/rustorizer_min_area_100.svg",
+    "record": {
+     "canvas": [
+      683,
+      1024
+     ],
+     "color": {
+      "full": {
+       "mean": 0.04512,
+       "p90": 0.11891,
+       "bad_frac": 0.12452,
+       "largest_blob": 0.00341
+      },
+      "shapes": {
+       "mean": 0.04512,
+       "p90": 0.11891,
+       "bad_frac": 0.12452,
+       "largest_blob": 0.00341
+      }
+     },
+     "complexity": {
+      "shape_count": 1112,
+      "shape_count_bg": 0,
+      "shape_count_fg": 0,
+      "shape_count_other": 1112,
+      "shape_anchors": 16448,
+      "stroke_paths": 0,
+      "stroke_anchors": 0,
+      "ground_rects": 0,
+      "svg_bytes": 235841
+     },
+     "boundary": {
+      "tau": 3.072,
+      "all": {
+       "recall": 0.80988,
+       "precision": 0.40723,
+       "f1": 0.54195,
+       "ref_px": 28450,
+       "cand_px": 70656
+      },
+      "shapes": {
+       "recall": 0.80988,
+       "precision": 0.40723,
+       "f1": 0.54195,
+       "ref_px": 28450,
+       "cand_px": 70656
+      },
+      "strokes": {
+       "recall": 0.0,
+       "precision": 0.0,
+       "f1": 0.0,
+       "ref_px": 28450,
+       "cand_px": 0
+      }
+     },
+     "timings_ms": {
+      "metrics": 1275.2
+     },
+     "score_s": 1.29,
+     "has_gradient": false,
+     "run_s": 1.27
+    }
+   },
+   {
+    "tool": "rustorizer",
+    "setting": "min-area 400",
+    "svg": "outputs/baselines/svg/骑士/rustorizer_min_area_400.svg",
+    "record": {
+     "canvas": [
+      683,
+      1024
+     ],
+     "color": {
+      "full": {
+       "mean": 0.0578,
+       "p90": 0.16193,
+       "bad_frac": 0.17283,
+       "largest_blob": 0.00974
+      },
+      "shapes": {
+       "mean": 0.0578,
+       "p90": 0.16193,
+       "bad_frac": 0.17283,
+       "largest_blob": 0.00974
+      }
+     },
+     "complexity": {
+      "shape_count": 369,
+      "shape_count_bg": 0,
+      "shape_count_fg": 0,
+      "shape_count_other": 369,
+      "shape_anchors": 9904,
+      "stroke_paths": 0,
+      "stroke_anchors": 0,
+      "ground_rects": 0,
+      "svg_bytes": 138831
+     },
+     "boundary": {
+      "tau": 3.072,
+      "all": {
+       "recall": 0.60921,
+       "precision": 0.42867,
+       "f1": 0.50324,
+       "ref_px": 28450,
+       "cand_px": 45324
+      },
+      "shapes": {
+       "recall": 0.60921,
+       "precision": 0.42867,
+       "f1": 0.50324,
+       "ref_px": 28450,
+       "cand_px": 45324
+      },
+      "strokes": {
+       "recall": 0.0,
+       "precision": 0.0,
+       "f1": 0.0,
+       "ref_px": 28450,
+       "cand_px": 0
+      }
+     },
+     "timings_ms": {
+      "metrics": 1498.3
+     },
+     "score_s": 1.52,
+     "has_gradient": false,
+     "run_s": 1.4
+    }
+   },
+   {
+    "tool": "rustorizer",
+    "setting": "min-area 1500",
+    "svg": "outputs/baselines/svg/骑士/rustorizer_min_area_1500.svg",
+    "record": {
+     "canvas": [
+      683,
+      1024
+     ],
+     "color": {
+      "full": {
+       "mean": 0.08231,
+       "p90": 0.24619,
+       "bad_frac": 0.24545,
+       "largest_blob": 0.04401
+      },
+      "shapes": {
+       "mean": 0.08231,
+       "p90": 0.24619,
+       "bad_frac": 0.24545,
+       "largest_blob": 0.04401
+      }
+     },
+     "complexity": {
+      "shape_count": 137,
+      "shape_count_bg": 0,
+      "shape_count_fg": 0,
+      "shape_count_other": 137,
+      "shape_anchors": 6322,
+      "stroke_paths": 0,
+      "stroke_anchors": 0,
+      "ground_rects": 0,
+      "svg_bytes": 89705
+     },
+     "boundary": {
+      "tau": 3.072,
+      "all": {
+       "recall": 0.42622,
+       "precision": 0.44835,
+       "f1": 0.43701,
+       "ref_px": 28450,
+       "cand_px": 29283
+      },
+      "shapes": {
+       "recall": 0.42622,
+       "precision": 0.44835,
+       "f1": 0.43701,
+       "ref_px": 28450,
+       "cand_px": 29283
+      },
+      "strokes": {
+       "recall": 0.0,
+       "precision": 0.0,
+       "f1": 0.0,
+       "ref_px": 28450,
+       "cand_px": 0
+      }
+     },
+     "timings_ms": {
+      "metrics": 1189.6
+     },
+     "score_s": 1.2,
+     "has_gradient": false,
+     "run_s": 1.46
+    }
+   },
+   {
+    "tool": "rustorizer",
+    "setting": "min-area 3000",
+    "svg": "outputs/baselines/svg/骑士/rustorizer_min_area_3000.svg",
+    "record": {
+     "canvas": [
+      683,
+      1024
+     ],
+     "color": {
+      "full": {
+       "mean": 0.09615,
+       "p90": 0.29463,
+       "bad_frac": 0.28898,
+       "largest_blob": 0.03413
+      },
+      "shapes": {
+       "mean": 0.09615,
+       "p90": 0.29463,
+       "bad_frac": 0.28898,
+       "largest_blob": 0.03413
+      }
+     },
+     "complexity": {
+      "shape_count": 65,
+      "shape_count_bg": 0,
+      "shape_count_fg": 0,
+      "shape_count_other": 65,
+      "shape_anchors": 4597,
+      "stroke_paths": 0,
+      "stroke_anchors": 0,
+      "ground_rects": 0,
+      "svg_bytes": 62111
+     },
+     "boundary": {
+      "tau": 3.072,
+      "all": {
+       "recall": 0.31135,
+       "precision": 0.46773,
+       "f1": 0.37385,
+       "ref_px": 28450,
+       "cand_px": 20341
+      },
+      "shapes": {
+       "recall": 0.31135,
+       "precision": 0.46773,
+       "f1": 0.37385,
+       "ref_px": 28450,
+       "cand_px": 20341
+      },
+      "strokes": {
+       "recall": 0.0,
+       "precision": 0.0,
+       "f1": 0.0,
+       "ref_px": 28450,
+       "cand_px": 0
+      }
+     },
+     "timings_ms": {
+      "metrics": 1374.9
+     },
+     "score_s": 1.4,
+     "has_gradient": false,
+     "run_s": 1.15
+    }
+   },
+   {
+    "tool": "rustorizer",
+    "setting": "min-area 8000",
+    "svg": "outputs/baselines/svg/骑士/rustorizer_min_area_8000.svg",
+    "record": {
+     "canvas": [
+      683,
+      1024
+     ],
+     "color": {
+      "full": {
+       "mean": 0.12056,
+       "p90": 0.38982,
+       "bad_frac": 0.34115,
+       "largest_blob": 0.18299
+      },
+      "shapes": {
+       "mean": 0.12056,
+       "p90": 0.38982,
+       "bad_frac": 0.34115,
+       "largest_blob": 0.18299
+      }
+     },
+     "complexity": {
+      "shape_count": 30,
+      "shape_count_bg": 0,
+      "shape_count_fg": 0,
+      "shape_count_other": 30,
+      "shape_anchors": 2945,
+      "stroke_paths": 0,
+      "stroke_anchors": 0,
+      "ground_rects": 0,
+      "svg_bytes": 39178
+     },
+     "boundary": {
+      "tau": 3.072,
+      "all": {
+       "recall": 0.20879,
+       "precision": 0.45918,
+       "f1": 0.28705,
+       "ref_px": 28450,
+       "cand_px": 13461
+      },
+      "shapes": {
+       "recall": 0.20879,
+       "precision": 0.45918,
+       "f1": 0.28705,
+       "ref_px": 28450,
+       "cand_px": 13461
+      },
+      "strokes": {
+       "recall": 0.0,
+       "precision": 0.0,
+       "f1": 0.0,
+       "ref_px": 28450,
+       "cand_px": 0
+      }
+     },
+     "timings_ms": {
+      "metrics": 1241.0
+     },
+     "score_s": 1.27,
+     "has_gradient": false,
+     "run_s": 1.47
+    }
+   },
+   {
+    "tool": "rustorizer",
+    "setting": "min-area 20000",
+    "svg": "outputs/baselines/svg/骑士/rustorizer_min_area_20000.svg",
+    "record": {
+     "canvas": [
+      683,
+      1024
+     ],
+     "color": {
+      "full": {
+       "mean": 0.12863,
+       "p90": 0.41498,
+       "bad_frac": 0.36957,
+       "largest_blob": 0.20811
+      },
+      "shapes": {
+       "mean": 0.12863,
+       "p90": 0.41498,
+       "bad_frac": 0.36957,
+       "largest_blob": 0.20811
+      }
+     },
+     "complexity": {
+      "shape_count": 14,
+      "shape_count_bg": 0,
+      "shape_count_fg": 0,
+      "shape_count_other": 14,
+      "shape_anchors": 2059,
+      "stroke_paths": 0,
+      "stroke_anchors": 0,
+      "ground_rects": 0,
+      "svg_bytes": 26903
+     },
+     "boundary": {
+      "tau": 3.072,
+      "all": {
+       "recall": 0.14773,
+       "precision": 0.46785,
+       "f1": 0.22456,
+       "ref_px": 28450,
+       "cand_px": 9191
+      },
+      "shapes": {
+       "recall": 0.14773,
+       "precision": 0.46785,
+       "f1": 0.22456,
+       "ref_px": 28450,
+       "cand_px": 9191
+      },
+      "strokes": {
+       "recall": 0.0,
+       "precision": 0.0,
+       "f1": 0.0,
+       "ref_px": 28450,
+       "cand_px": 0
+      }
+     },
+     "timings_ms": {
+      "metrics": 1039.3
+     },
+     "score_s": 1.06,
+     "has_gradient": false,
+     "run_s": 1.3
+    }
+   },
+   {
+    "tool": "vtracer",
+    "setting": "默認",
+    "svg": "outputs/baselines/svg/骑士/vtracer_default.svg",
+    "record": {
+     "canvas": [
+      683,
+      1024
+     ],
+     "color": {
+      "full": {
+       "mean": 0.03555,
+       "p90": 0.07657,
+       "bad_frac": 0.05747,
+       "largest_blob": 0.00154
+      },
+      "shapes": {
+       "mean": 0.03555,
+       "p90": 0.07657,
+       "bad_frac": 0.05747,
+       "largest_blob": 0.00154
+      }
+     },
+     "complexity": {
+      "shape_count": 583,
+      "shape_count_bg": 0,
+      "shape_count_fg": 0,
+      "shape_count_other": 583,
+      "shape_anchors": 28801,
+      "stroke_paths": 0,
+      "stroke_anchors": 0,
+      "ground_rects": 0,
+      "svg_bytes": 718530
+     },
+     "boundary": {
+      "tau": 3.072,
+      "all": {
+       "recall": 0.74569,
+       "precision": 0.51423,
+       "f1": 0.6087,
+       "ref_px": 28450,
+       "cand_px": 60576
+      },
+      "shapes": {
+       "recall": 0.74569,
+       "precision": 0.51423,
+       "f1": 0.6087,
+       "ref_px": 28450,
+       "cand_px": 60576
+      },
+      "strokes": {
+       "recall": 0.0,
+       "precision": 0.0,
+       "f1": 0.0,
+       "ref_px": 28450,
+       "cand_px": 0
+      }
+     },
+     "timings_ms": {
+      "metrics": 1652.9
+     },
+     "score_s": 1.69,
+     "has_gradient": false,
+     "run_s": 2.83
+    }
+   },
+   {
+    "tool": "vtracer",
+    "setting": "speckle 30",
+    "svg": "outputs/baselines/svg/骑士/vtracer_speckle_30.svg",
+    "record": {
+     "canvas": [
+      683,
+      1024
+     ],
+     "color": {
+      "full": {
+       "mean": 0.04375,
+       "p90": 0.10067,
+       "bad_frac": 0.10129,
+       "largest_blob": 0.00252
+      },
+      "shapes": {
+       "mean": 0.04375,
+       "p90": 0.10067,
+       "bad_frac": 0.10129,
+       "largest_blob": 0.00252
+      }
+     },
+     "complexity": {
+      "shape_count": 124,
+      "shape_count_bg": 0,
+      "shape_count_fg": 0,
+      "shape_count_other": 124,
+      "shape_anchors": 18408,
+      "stroke_paths": 0,
+      "stroke_anchors": 0,
+      "ground_rects": 0,
+      "svg_bytes": 452574
+     },
+     "boundary": {
+      "tau": 3.072,
+      "all": {
+       "recall": 0.62749,
+       "precision": 0.53594,
+       "f1": 0.57811,
+       "ref_px": 28450,
+       "cand_px": 40693
+      },
+      "shapes": {
+       "recall": 0.62749,
+       "precision": 0.53594,
+       "f1": 0.57811,
+       "ref_px": 28450,
+       "cand_px": 40693
+      },
+      "strokes": {
+       "recall": 0.0,
+       "precision": 0.0,
+       "f1": 0.0,
+       "ref_px": 28450,
+       "cand_px": 0
+      }
+     },
+     "timings_ms": {
+      "metrics": 1650.6
+     },
+     "score_s": 1.68,
+     "has_gradient": false,
+     "run_s": 3.16
+    }
+   },
+   {
+    "tool": "vtracer",
+    "setting": "speckle 60",
+    "svg": "outputs/baselines/svg/骑士/vtracer_speckle_60.svg",
+    "record": {
+     "canvas": [
+      683,
+      1024
+     ],
+     "color": {
+      "full": {
+       "mean": 0.05286,
+       "p90": 0.1258,
+       "bad_frac": 0.14216,
+       "largest_blob": 0.00634
+      },
+      "shapes": {
+       "mean": 0.05286,
+       "p90": 0.1258,
+       "bad_frac": 0.14216,
+       "largest_blob": 0.00634
+      }
+     },
+     "complexity": {
+      "shape_count": 53,
+      "shape_count_bg": 0,
+      "shape_count_fg": 0,
+      "shape_count_other": 53,
+      "shape_anchors": 13900,
+      "stroke_paths": 0,
+      "stroke_anchors": 0,
+      "ground_rects": 0,
+      "svg_bytes": 340391
+     },
+     "boundary": {
+      "tau": 3.072,
+      "all": {
+       "recall": 0.52383,
+       "precision": 0.54813,
+       "f1": 0.5357,
+       "ref_px": 28450,
+       "cand_px": 32062
+      },
+      "shapes": {
+       "recall": 0.52383,
+       "precision": 0.54813,
+       "f1": 0.5357,
+       "ref_px": 28450,
+       "cand_px": 32062
+      },
+      "strokes": {
+       "recall": 0.0,
+       "precision": 0.0,
+       "f1": 0.0,
+       "ref_px": 28450,
+       "cand_px": 0
+      }
+     },
+     "timings_ms": {
+      "metrics": 1566.0
+     },
+     "score_s": 1.58,
+     "has_gradient": false,
+     "run_s": 2.67
+    }
+   },
+   {
+    "tool": "vtracer",
+    "setting": "speckle 100",
+    "svg": "outputs/baselines/svg/骑士/vtracer_speckle_100.svg",
+    "record": {
+     "canvas": [
+      683,
+      1024
+     ],
+     "color": {
+      "full": {
+       "mean": 0.07462,
+       "p90": 0.18549,
+       "bad_frac": 0.25235,
+       "largest_blob": 0.0219
+      },
+      "shapes": {
+       "mean": 0.07462,
+       "p90": 0.18549,
+       "bad_frac": 0.25235,
+       "largest_blob": 0.0219
+      }
+     },
+     "complexity": {
+      "shape_count": 20,
+      "shape_count_bg": 0,
+      "shape_count_fg": 0,
+      "shape_count_other": 20,
+      "shape_anchors": 8886,
+      "stroke_paths": 0,
+      "stroke_anchors": 0,
+      "ground_rects": 0,
+      "svg_bytes": 217287
+     },
+     "boundary": {
+      "tau": 3.072,
+      "all": {
+       "recall": 0.3839,
+       "precision": 0.53278,
+       "f1": 0.44625,
+       "ref_px": 28450,
+       "cand_px": 23736
+      },
+      "shapes": {
+       "recall": 0.3839,
+       "precision": 0.53278,
+       "f1": 0.44625,
+       "ref_px": 28450,
+       "cand_px": 23736
+      },
+      "strokes": {
+       "recall": 0.0,
+       "precision": 0.0,
+       "f1": 0.0,
+       "ref_px": 28450,
+       "cand_px": 0
+      }
+     },
+     "timings_ms": {
+      "metrics": 1248.2
+     },
+     "score_s": 1.27,
+     "has_gradient": false,
+     "run_s": 2.88
+    }
+   },
+   {
+    "tool": "vtracer",
+    "setting": "speckle 200",
+    "svg": "outputs/baselines/svg/骑士/vtracer_speckle_200.svg",
+    "record": {
+     "canvas": [
+      683,
+      1024
+     ],
+     "color": {
+      "full": {
+       "mean": 0.09716,
+       "p90": 0.23502,
+       "bad_frac": 0.32308,
+       "largest_blob": 0.04138
+      },
+      "shapes": {
+       "mean": 0.09716,
+       "p90": 0.23502,
+       "bad_frac": 0.32308,
+       "largest_blob": 0.04138
+      }
+     },
+     "complexity": {
+      "shape_count": 7,
+      "shape_count_bg": 0,
+      "shape_count_fg": 0,
+      "shape_count_other": 7,
+      "shape_anchors": 4729,
+      "stroke_paths": 0,
+      "stroke_anchors": 0,
+      "ground_rects": 0,
+      "svg_bytes": 116728
+     },
+     "boundary": {
+      "tau": 3.072,
+      "all": {
+       "recall": 0.22081,
+       "precision": 0.56681,
+       "f1": 0.31781,
+       "ref_px": 28450,
+       "cand_px": 12865
+      },
+      "shapes": {
+       "recall": 0.22081,
+       "precision": 0.56681,
+       "f1": 0.31781,
+       "ref_px": 28450,
+       "cand_px": 12865
+      },
+      "strokes": {
+       "recall": 0.0,
+       "precision": 0.0,
+       "f1": 0.0,
+       "ref_px": 28450,
+       "cand_px": 0
+      }
+     },
+     "timings_ms": {
+      "metrics": 1313.8
+     },
+     "score_s": 1.33,
+     "has_gradient": false,
+     "run_s": 2.42
+    }
+   },
+   {
+    "tool": "vtracer",
+    "setting": "speckle 400",
+    "svg": "outputs/baselines/svg/骑士/vtracer_speckle_400.svg",
+    "record": {
+     "canvas": [
+      683,
+      1024
+     ],
+     "color": {
+      "full": {
+       "mean": 0.1063,
+       "p90": 0.22948,
+       "bad_frac": 0.35269,
+       "largest_blob": 0.07151
+      },
+      "shapes": {
+       "mean": 0.1063,
+       "p90": 0.22948,
+       "bad_frac": 0.35269,
+       "largest_blob": 0.07151
+      }
+     },
+     "complexity": {
+      "shape_count": 3,
+      "shape_count_bg": 0,
+      "shape_count_fg": 0,
+      "shape_count_other": 3,
+      "shape_anchors": 2162,
+      "stroke_paths": 0,
+      "stroke_anchors": 0,
+      "ground_rects": 0,
+      "svg_bytes": 53566
+     },
+     "boundary": {
+      "tau": 3.072,
+      "all": {
+       "recall": 0.17357,
+       "precision": 0.58788,
+       "f1": 0.26801,
+       "ref_px": 28450,
+       "cand_px": 9706
+      },
+      "shapes": {
+       "recall": 0.17357,
+       "precision": 0.58788,
+       "f1": 0.26801,
+       "ref_px": 28450,
+       "cand_px": 9706
+      },
+      "strokes": {
+       "recall": 0.0,
+       "precision": 0.0,
+       "f1": 0.0,
+       "ref_px": 28450,
+       "cand_px": 0
+      }
+     },
+     "timings_ms": {
+      "metrics": 1097.0
+     },
+     "score_s": 1.11,
+     "has_gradient": false,
+     "run_s": 2.54
+    }
+   }
+  ],
+  "蓝砖": [
+   {
+    "tool": "rustorizer",
+    "setting": "默認",
+    "svg": "outputs/baselines/svg/蓝砖/rustorizer_default.svg",
+    "record": {
+     "canvas": [
+      617,
+      1024
+     ],
+     "color": {
+      "full": {
+       "mean": 0.03424,
+       "p90": 0.0832,
+       "bad_frac": 0.07625,
+       "largest_blob": 0.0004
+      },
+      "shapes": {
+       "mean": 0.03424,
+       "p90": 0.0832,
+       "bad_frac": 0.07625,
+       "largest_blob": 0.0004
+      }
+     },
+     "complexity": {
+      "shape_count": 8196,
+      "shape_count_bg": 0,
+      "shape_count_fg": 0,
+      "shape_count_other": 8196,
+      "shape_anchors": 61103,
+      "stroke_paths": 0,
+      "stroke_anchors": 0,
+      "ground_rects": 0,
+      "svg_bytes": 1015123
+     },
+     "boundary": {
+      "tau": 3.072,
+      "all": {
+       "recall": 0.99008,
+       "precision": 0.31019,
+       "f1": 0.47239,
+       "ref_px": 19259,
+       "cand_px": 157406
+      },
+      "shapes": {
+       "recall": 0.99008,
+       "precision": 0.31019,
+       "f1": 0.47239,
+       "ref_px": 19259,
+       "cand_px": 157406
+      },
+      "strokes": {
+       "recall": 0.0,
+       "precision": 0.0,
+       "f1": 0.0,
+       "ref_px": 19259,
+       "cand_px": 0
+      }
+     },
+     "timings_ms": {
+      "metrics": 2704.7
+     },
+     "score_s": 2.72,
+     "has_gradient": false,
+     "run_s": 1.58
+    }
+   },
+   {
+    "tool": "rustorizer",
+    "setting": "min-area 100",
+    "svg": "outputs/baselines/svg/蓝砖/rustorizer_min_area_100.svg",
+    "record": {
+     "canvas": [
+      617,
+      1024
+     ],
+     "color": {
+      "full": {
+       "mean": 0.04003,
+       "p90": 0.10164,
+       "bad_frac": 0.10199,
+       "largest_blob": 0.01137
+      },
+      "shapes": {
+       "mean": 0.04003,
+       "p90": 0.10164,
+       "bad_frac": 0.10199,
+       "largest_blob": 0.01137
+      }
+     },
+     "complexity": {
+      "shape_count": 764,
+      "shape_count_bg": 0,
+      "shape_count_fg": 0,
+      "shape_count_other": 764,
+      "shape_anchors": 15736,
+      "stroke_paths": 0,
+      "stroke_anchors": 0,
+      "ground_rects": 0,
+      "svg_bytes": 215434
+     },
+     "boundary": {
+      "tau": 3.072,
+      "all": {
+       "recall": 0.81432,
+       "precision": 0.32186,
+       "f1": 0.46137,
+       "ref_px": 19259,
+       "cand_px": 66239
+      },
+      "shapes": {
+       "recall": 0.81432,
+       "precision": 0.32186,
+       "f1": 0.46137,
+       "ref_px": 19259,
+       "cand_px": 66239
+      },
+      "strokes": {
+       "recall": 0.0,
+       "precision": 0.0,
+       "f1": 0.0,
+       "ref_px": 19259,
+       "cand_px": 0
+      }
+     },
+     "timings_ms": {
+      "metrics": 1214.0
+     },
+     "score_s": 1.23,
+     "has_gradient": false,
+     "run_s": 1.21
+    }
+   },
+   {
+    "tool": "rustorizer",
+    "setting": "min-area 400",
+    "svg": "outputs/baselines/svg/蓝砖/rustorizer_min_area_400.svg",
+    "record": {
+     "canvas": [
+      617,
+      1024
+     ],
+     "color": {
+      "full": {
+       "mean": 0.05104,
+       "p90": 0.14038,
+       "bad_frac": 0.13814,
+       "largest_blob": 0.01973
+      },
+      "shapes": {
+       "mean": 0.05104,
+       "p90": 0.14038,
+       "bad_frac": 0.13814,
+       "largest_blob": 0.01973
+      }
+     },
+     "complexity": {
+      "shape_count": 250,
+      "shape_count_bg": 0,
+      "shape_count_fg": 0,
+      "shape_count_other": 250,
+      "shape_anchors": 9654,
+      "stroke_paths": 0,
+      "stroke_anchors": 0,
+      "ground_rects": 0,
+      "svg_bytes": 128787
+     },
+     "boundary": {
+      "tau": 3.072,
+      "all": {
+       "recall": 0.57942,
+       "precision": 0.3187,
+       "f1": 0.41122,
+       "ref_px": 19259,
+       "cand_px": 41076
+      },
+      "shapes": {
+       "recall": 0.57942,
+       "precision": 0.3187,
+       "f1": 0.41122,
+       "ref_px": 19259,
+       "cand_px": 41076
+      },
+      "strokes": {
+       "recall": 0.0,
+       "precision": 0.0,
+       "f1": 0.0,
+       "ref_px": 19259,
+       "cand_px": 0
+      }
+     },
+     "timings_ms": {
+      "metrics": 1227.1
+     },
+     "score_s": 1.25,
+     "has_gradient": false,
+     "run_s": 1.03
+    }
+   },
+   {
+    "tool": "rustorizer",
+    "setting": "min-area 1500",
+    "svg": "outputs/baselines/svg/蓝砖/rustorizer_min_area_1500.svg",
+    "record": {
+     "canvas": [
+      617,
+      1024
+     ],
+     "color": {
+      "full": {
+       "mean": 0.06598,
+       "p90": 0.19384,
+       "bad_frac": 0.18625,
+       "largest_blob": 0.03626
+      },
+      "shapes": {
+       "mean": 0.06598,
+       "p90": 0.19384,
+       "bad_frac": 0.18625,
+       "largest_blob": 0.03626
+      }
+     },
+     "complexity": {
+      "shape_count": 102,
+      "shape_count_bg": 0,
+      "shape_count_fg": 0,
+      "shape_count_other": 102,
+      "shape_anchors": 6150,
+      "stroke_paths": 0,
+      "stroke_anchors": 0,
+      "ground_rects": 0,
+      "svg_bytes": 81485
+     },
+     "boundary": {
+      "tau": 3.072,
+      "all": {
+       "recall": 0.42863,
+       "precision": 0.35409,
+       "f1": 0.38781,
+       "ref_px": 19259,
+       "cand_px": 26157
+      },
+      "shapes": {
+       "recall": 0.42863,
+       "precision": 0.35409,
+       "f1": 0.38781,
+       "ref_px": 19259,
+       "cand_px": 26157
+      },
+      "strokes": {
+       "recall": 0.0,
+       "precision": 0.0,
+       "f1": 0.0,
+       "ref_px": 19259,
+       "cand_px": 0
+      }
+     },
+     "timings_ms": {
+      "metrics": 1112.1
+     },
+     "score_s": 1.13,
+     "has_gradient": false,
+     "run_s": 1.26
+    }
+   },
+   {
+    "tool": "rustorizer",
+    "setting": "min-area 3000",
+    "svg": "outputs/baselines/svg/蓝砖/rustorizer_min_area_3000.svg",
+    "record": {
+     "canvas": [
+      617,
+      1024
+     ],
+     "color": {
+      "full": {
+       "mean": 0.08146,
+       "p90": 0.26372,
+       "bad_frac": 0.23178,
+       "largest_blob": 0.06182
+      },
+      "shapes": {
+       "mean": 0.08146,
+       "p90": 0.26372,
+       "bad_frac": 0.23178,
+       "largest_blob": 0.06182
+      }
+     },
+     "complexity": {
+      "shape_count": 59,
+      "shape_count_bg": 0,
+      "shape_count_fg": 0,
+      "shape_count_other": 59,
+      "shape_anchors": 5000,
+      "stroke_paths": 0,
+      "stroke_anchors": 0,
+      "ground_rects": 0,
+      "svg_bytes": 65964
+     },
+     "boundary": {
+      "tau": 3.072,
+      "all": {
+       "recall": 0.34264,
+       "precision": 0.34162,
+       "f1": 0.34213,
+       "ref_px": 19259,
+       "cand_px": 21404
+      },
+      "shapes": {
+       "recall": 0.34264,
+       "precision": 0.34162,
+       "f1": 0.34213,
+       "ref_px": 19259,
+       "cand_px": 21404
+      },
+      "strokes": {
+       "recall": 0.0,
+       "precision": 0.0,
+       "f1": 0.0,
+       "ref_px": 19259,
+       "cand_px": 0
+      }
+     },
+     "timings_ms": {
+      "metrics": 943.8
+     },
+     "score_s": 0.96,
+     "has_gradient": false,
+     "run_s": 0.96
+    }
+   },
+   {
+    "tool": "rustorizer",
+    "setting": "min-area 8000",
+    "svg": "outputs/baselines/svg/蓝砖/rustorizer_min_area_8000.svg",
+    "record": {
+     "canvas": [
+      617,
+      1024
+     ],
+     "color": {
+      "full": {
+       "mean": 0.09934,
+       "p90": 0.30141,
+       "bad_frac": 0.29629,
+       "largest_blob": 0.19204
+      },
+      "shapes": {
+       "mean": 0.09934,
+       "p90": 0.30141,
+       "bad_frac": 0.29629,
+       "largest_blob": 0.19204
+      }
+     },
+     "complexity": {
+      "shape_count": 27,
+      "shape_count_bg": 0,
+      "shape_count_fg": 0,
+      "shape_count_other": 27,
+      "shape_anchors": 3559,
+      "stroke_paths": 0,
+      "stroke_anchors": 0,
+      "ground_rects": 0,
+      "svg_bytes": 44719
+     },
+     "boundary": {
+      "tau": 3.072,
+      "all": {
+       "recall": 0.22654,
+       "precision": 0.33007,
+       "f1": 0.26868,
+       "ref_px": 19259,
+       "cand_px": 14618
+      },
+      "shapes": {
+       "recall": 0.22654,
+       "precision": 0.33007,
+       "f1": 0.26868,
+       "ref_px": 19259,
+       "cand_px": 14618
+      },
+      "strokes": {
+       "recall": 0.0,
+       "precision": 0.0,
+       "f1": 0.0,
+       "ref_px": 19259,
+       "cand_px": 0
+      }
+     },
+     "timings_ms": {
+      "metrics": 998.0
+     },
+     "score_s": 1.01,
+     "has_gradient": false,
+     "run_s": 1.1
+    }
+   },
+   {
+    "tool": "rustorizer",
+    "setting": "min-area 20000",
+    "svg": "outputs/baselines/svg/蓝砖/rustorizer_min_area_20000.svg",
+    "record": {
+     "canvas": [
+      617,
+      1024
+     ],
+     "color": {
+      "full": {
+       "mean": 0.13228,
+       "p90": 0.40375,
+       "bad_frac": 0.38973,
+       "largest_blob": 0.30598
+      },
+      "shapes": {
+       "mean": 0.13228,
+       "p90": 0.40375,
+       "bad_frac": 0.38973,
+       "largest_blob": 0.30598
+      }
+     },
+     "complexity": {
+      "shape_count": 11,
+      "shape_count_bg": 0,
+      "shape_count_fg": 0,
+      "shape_count_other": 11,
+      "shape_anchors": 1519,
+      "stroke_paths": 0,
+      "stroke_anchors": 0,
+      "ground_rects": 0,
+      "svg_bytes": 20454
+     },
+     "boundary": {
+      "tau": 3.072,
+      "all": {
+       "recall": 0.14668,
+       "precision": 0.43889,
+       "f1": 0.21988,
+       "ref_px": 19259,
+       "cand_px": 7020
+      },
+      "shapes": {
+       "recall": 0.14668,
+       "precision": 0.43889,
+       "f1": 0.21988,
+       "ref_px": 19259,
+       "cand_px": 7020
+      },
+      "strokes": {
+       "recall": 0.0,
+       "precision": 0.0,
+       "f1": 0.0,
+       "ref_px": 19259,
+       "cand_px": 0
+      }
+     },
+     "timings_ms": {
+      "metrics": 732.9
+     },
+     "score_s": 0.75,
+     "has_gradient": false,
+     "run_s": 1.07
+    }
+   },
+   {
+    "tool": "vtracer",
+    "setting": "默認",
+    "svg": "outputs/baselines/svg/蓝砖/vtracer_default.svg",
+    "record": {
+     "canvas": [
+      617,
+      1024
+     ],
+     "color": {
+      "full": {
+       "mean": 0.03381,
+       "p90": 0.07266,
+       "bad_frac": 0.04582,
+       "largest_blob": 0.00101
+      },
+      "shapes": {
+       "mean": 0.03381,
+       "p90": 0.07266,
+       "bad_frac": 0.04582,
+       "largest_blob": 0.00101
+      }
+     },
+     "complexity": {
+      "shape_count": 446,
+      "shape_count_bg": 0,
+      "shape_count_fg": 0,
+      "shape_count_other": 446,
+      "shape_anchors": 27258,
+      "stroke_paths": 0,
+      "stroke_anchors": 0,
+      "ground_rects": 0,
+      "svg_bytes": 658515
+     },
+     "boundary": {
+      "tau": 3.072,
+      "all": {
+       "recall": 0.86074,
+       "precision": 0.51443,
+       "f1": 0.64398,
+       "ref_px": 19259,
+       "cand_px": 52501
+      },
+      "shapes": {
+       "recall": 0.86074,
+       "precision": 0.51443,
+       "f1": 0.64398,
+       "ref_px": 19259,
+       "cand_px": 52501
+      },
+      "strokes": {
+       "recall": 0.0,
+       "precision": 0.0,
+       "f1": 0.0,
+       "ref_px": 19259,
+       "cand_px": 0
+      }
+     },
+     "timings_ms": {
+      "metrics": 1552.1
+     },
+     "score_s": 1.58,
+     "has_gradient": false,
+     "run_s": 4.19
+    }
+   },
+   {
+    "tool": "vtracer",
+    "setting": "speckle 30",
+    "svg": "outputs/baselines/svg/蓝砖/vtracer_speckle_30.svg",
+    "record": {
+     "canvas": [
+      617,
+      1024
+     ],
+     "color": {
+      "full": {
+       "mean": 0.03955,
+       "p90": 0.08555,
+       "bad_frac": 0.07207,
+       "largest_blob": 0.00171
+      },
+      "shapes": {
+       "mean": 0.03955,
+       "p90": 0.08555,
+       "bad_frac": 0.07207,
+       "largest_blob": 0.00171
+      }
+     },
+     "complexity": {
+      "shape_count": 113,
+      "shape_count_bg": 0,
+      "shape_count_fg": 0,
+      "shape_count_other": 113,
+      "shape_anchors": 18464,
+      "stroke_paths": 0,
+      "stroke_anchors": 0,
+      "ground_rects": 0,
+      "svg_bytes": 440309
+     },
+     "boundary": {
+      "tau": 3.072,
+      "all": {
+       "recall": 0.7194,
+       "precision": 0.53338,
+       "f1": 0.61258,
+       "ref_px": 19259,
+       "cand_px": 35071
+      },
+      "shapes": {
+       "recall": 0.7194,
+       "precision": 0.53338,
+       "f1": 0.61258,
+       "ref_px": 19259,
+       "cand_px": 35071
+      },
+      "strokes": {
+       "recall": 0.0,
+       "precision": 0.0,
+       "f1": 0.0,
+       "ref_px": 19259,
+       "cand_px": 0
+      }
+     },
+     "timings_ms": {
+      "metrics": 908.9
+     },
+     "score_s": 0.92,
+     "has_gradient": false,
+     "run_s": 3.56
+    }
+   },
+   {
+    "tool": "vtracer",
+    "setting": "speckle 60",
+    "svg": "outputs/baselines/svg/蓝砖/vtracer_speckle_60.svg",
+    "record": {
+     "canvas": [
+      617,
+      1024
+     ],
+     "color": {
+      "full": {
+       "mean": 0.04985,
+       "p90": 0.11332,
+       "bad_frac": 0.12613,
+       "largest_blob": 0.00514
+      },
+      "shapes": {
+       "mean": 0.04985,
+       "p90": 0.11332,
+       "bad_frac": 0.12613,
+       "largest_blob": 0.00514
+      }
+     },
+     "complexity": {
+      "shape_count": 39,
+      "shape_count_bg": 0,
+      "shape_count_fg": 0,
+      "shape_count_other": 39,
+      "shape_anchors": 12585,
+      "stroke_paths": 0,
+      "stroke_anchors": 0,
+      "ground_rects": 0,
+      "svg_bytes": 298220
+     },
+     "boundary": {
+      "tau": 3.072,
+      "all": {
+       "recall": 0.59323,
+       "precision": 0.55902,
+       "f1": 0.57562,
+       "ref_px": 19259,
+       "cand_px": 26067
+      },
+      "shapes": {
+       "recall": 0.59323,
+       "precision": 0.55902,
+       "f1": 0.57562,
+       "ref_px": 19259,
+       "cand_px": 26067
+      },
+      "strokes": {
+       "recall": 0.0,
+       "precision": 0.0,
+       "f1": 0.0,
+       "ref_px": 19259,
+       "cand_px": 0
+      }
+     },
+     "timings_ms": {
+      "metrics": 1005.4
+     },
+     "score_s": 1.02,
+     "has_gradient": false,
+     "run_s": 3.36
+    }
+   },
+   {
+    "tool": "vtracer",
+    "setting": "speckle 100",
+    "svg": "outputs/baselines/svg/蓝砖/vtracer_speckle_100.svg",
+    "record": {
+     "canvas": [
+      617,
+      1024
+     ],
+     "color": {
+      "full": {
+       "mean": 0.06047,
+       "p90": 0.1386,
+       "bad_frac": 0.18592,
+       "largest_blob": 0.01598
+      },
+      "shapes": {
+       "mean": 0.06047,
+       "p90": 0.1386,
+       "bad_frac": 0.18592,
+       "largest_blob": 0.01598
+      }
+     },
+     "complexity": {
+      "shape_count": 19,
+      "shape_count_bg": 0,
+      "shape_count_fg": 0,
+      "shape_count_other": 19,
+      "shape_anchors": 9393,
+      "stroke_paths": 0,
+      "stroke_anchors": 0,
+      "ground_rects": 0,
+      "svg_bytes": 222409
+     },
+     "boundary": {
+      "tau": 3.072,
+      "all": {
+       "recall": 0.49665,
+       "precision": 0.58517,
+       "f1": 0.53729,
+       "ref_px": 19259,
+       "cand_px": 20225
+      },
+      "shapes": {
+       "recall": 0.49665,
+       "precision": 0.58517,
+       "f1": 0.53729,
+       "ref_px": 19259,
+       "cand_px": 20225
+      },
+      "strokes": {
+       "recall": 0.0,
+       "precision": 0.0,
+       "f1": 0.0,
+       "ref_px": 19259,
+       "cand_px": 0
+      }
+     },
+     "timings_ms": {
+      "metrics": 1013.0
+     },
+     "score_s": 1.03,
+     "has_gradient": false,
+     "run_s": 3.32
+    }
+   },
+   {
+    "tool": "vtracer",
+    "setting": "speckle 200",
+    "svg": "outputs/baselines/svg/蓝砖/vtracer_speckle_200.svg",
+    "record": {
+     "canvas": [
+      617,
+      1024
+     ],
+     "color": {
+      "full": {
+       "mean": 0.07903,
+       "p90": 0.16398,
+       "bad_frac": 0.2887,
+       "largest_blob": 0.04752
+      },
+      "shapes": {
+       "mean": 0.07903,
+       "p90": 0.16398,
+       "bad_frac": 0.2887,
+       "largest_blob": 0.04752
+      }
+     },
+     "complexity": {
+      "shape_count": 6,
+      "shape_count_bg": 0,
+      "shape_count_fg": 0,
+      "shape_count_other": 6,
+      "shape_anchors": 4881,
+      "stroke_paths": 0,
+      "stroke_anchors": 0,
+      "ground_rects": 0,
+      "svg_bytes": 114417
+     },
+     "boundary": {
+      "tau": 3.072,
+      "all": {
+       "recall": 0.32785,
+       "precision": 0.50093,
+       "f1": 0.39631,
+       "ref_px": 19259,
+       "cand_px": 15112
+      },
+      "shapes": {
+       "recall": 0.32785,
+       "precision": 0.50093,
+       "f1": 0.39631,
+       "ref_px": 19259,
+       "cand_px": 15112
+      },
+      "strokes": {
+       "recall": 0.0,
+       "precision": 0.0,
+       "f1": 0.0,
+       "ref_px": 19259,
+       "cand_px": 0
+      }
+     },
+     "timings_ms": {
+      "metrics": 849.8
+     },
+     "score_s": 0.86,
+     "has_gradient": false,
+     "run_s": 2.99
+    }
+   },
+   {
+    "tool": "vtracer",
+    "setting": "speckle 400",
+    "svg": "outputs/baselines/svg/蓝砖/vtracer_speckle_400.svg",
+    "record": {
+     "canvas": [
+      617,
+      1024
+     ],
+     "color": {
+      "full": {
+       "mean": 0.10543,
+       "p90": 0.23486,
+       "bad_frac": 0.42277,
+       "largest_blob": 0.14826
+      },
+      "shapes": {
+       "mean": 0.10543,
+       "p90": 0.23486,
+       "bad_frac": 0.42277,
+       "largest_blob": 0.14826
+      }
+     },
+     "complexity": {
+      "shape_count": 3,
+      "shape_count_bg": 0,
+      "shape_count_fg": 0,
+      "shape_count_other": 3,
+      "shape_anchors": 1936,
+      "stroke_paths": 0,
+      "stroke_anchors": 0,
+      "ground_rects": 0,
+      "svg_bytes": 45116
+     },
+     "boundary": {
+      "tau": 3.072,
+      "all": {
+       "recall": 0.2213,
+       "precision": 0.55229,
+       "f1": 0.31599,
+       "ref_px": 19259,
+       "cand_px": 8720
+      },
+      "shapes": {
+       "recall": 0.2213,
+       "precision": 0.55229,
+       "f1": 0.31599,
+       "ref_px": 19259,
+       "cand_px": 8720
+      },
+      "strokes": {
+       "recall": 0.0,
+       "precision": 0.0,
+       "f1": 0.0,
+       "ref_px": 19259,
+       "cand_px": 0
+      }
+     },
+     "timings_ms": {
+      "metrics": 907.4
+     },
+     "score_s": 0.93,
+     "has_gradient": false,
+     "run_s": 3.01
+    }
+   }
+  ],
+  "海滩": [
+   {
+    "tool": "rustorizer",
+    "setting": "默認",
+    "svg": "outputs/baselines/svg/海滩/rustorizer_default.svg",
+    "record": {
+     "canvas": [
+      735,
+      979
+     ],
+     "color": {
+      "full": {
+       "mean": 0.02839,
+       "p90": 0.05905,
+       "bad_frac": 0.04749,
+       "largest_blob": 0.0005
+      },
+      "shapes": {
+       "mean": 0.02839,
+       "p90": 0.05905,
+       "bad_frac": 0.04749,
+       "largest_blob": 0.0005
+      }
+     },
+     "complexity": {
+      "shape_count": 6966,
+      "shape_count_bg": 0,
+      "shape_count_fg": 0,
+      "shape_count_other": 6966,
+      "shape_anchors": 55160,
+      "stroke_paths": 0,
+      "stroke_anchors": 0,
+      "ground_rects": 0,
+      "svg_bytes": 905556
+     },
+     "boundary": {
+      "tau": 2.937,
+      "all": {
+       "recall": 0.97204,
+       "precision": 0.27456,
+       "f1": 0.42818,
+       "ref_px": 17133,
+       "cand_px": 136858
+      },
+      "shapes": {
+       "recall": 0.97204,
+       "precision": 0.27456,
+       "f1": 0.42818,
+       "ref_px": 17133,
+       "cand_px": 136858
+      },
+      "strokes": {
+       "recall": 0.0,
+       "precision": 0.0,
+       "f1": 0.0,
+       "ref_px": 17133,
+       "cand_px": 0
+      }
+     },
+     "timings_ms": {
+      "metrics": 2462.3
+     },
+     "score_s": 2.49,
+     "has_gradient": false,
+     "run_s": 0.78
+    }
+   },
+   {
+    "tool": "rustorizer",
+    "setting": "min-area 100",
+    "svg": "outputs/baselines/svg/海滩/rustorizer_min_area_100.svg",
+    "record": {
+     "canvas": [
+      735,
+      979
+     ],
+     "color": {
+      "full": {
+       "mean": 0.03201,
+       "p90": 0.06519,
+       "bad_frac": 0.0589,
+       "largest_blob": 0.0043
+      },
+      "shapes": {
+       "mean": 0.03201,
+       "p90": 0.06519,
+       "bad_frac": 0.0589,
+       "largest_blob": 0.0043
+      }
+     },
+     "complexity": {
+      "shape_count": 567,
+      "shape_count_bg": 0,
+      "shape_count_fg": 0,
+      "shape_count_other": 567,
+      "shape_anchors": 12626,
+      "stroke_paths": 0,
+      "stroke_anchors": 0,
+      "ground_rects": 0,
+      "svg_bytes": 174380
+     },
+     "boundary": {
+      "tau": 2.937,
+      "all": {
+       "recall": 0.79682,
+       "precision": 0.31522,
+       "f1": 0.45174,
+       "ref_px": 17133,
+       "cand_px": 53642
+      },
+      "shapes": {
+       "recall": 0.79682,
+       "precision": 0.31522,
+       "f1": 0.45174,
+       "ref_px": 17133,
+       "cand_px": 53642
+      },
+      "strokes": {
+       "recall": 0.0,
+       "precision": 0.0,
+       "f1": 0.0,
+       "ref_px": 17133,
+       "cand_px": 0
+      }
+     },
+     "timings_ms": {
+      "metrics": 1093.2
+     },
+     "score_s": 1.11,
+     "has_gradient": false,
+     "run_s": 0.67
+    }
+   },
+   {
+    "tool": "rustorizer",
+    "setting": "min-area 400",
+    "svg": "outputs/baselines/svg/海滩/rustorizer_min_area_400.svg",
+    "record": {
+     "canvas": [
+      735,
+      979
+     ],
+     "color": {
+      "full": {
+       "mean": 0.03541,
+       "p90": 0.07644,
+       "bad_frac": 0.07282,
+       "largest_blob": 0.00757
+      },
+      "shapes": {
+       "mean": 0.03541,
+       "p90": 0.07644,
+       "bad_frac": 0.07282,
+       "largest_blob": 0.00757
+      }
+     },
+     "complexity": {
+      "shape_count": 234,
+      "shape_count_bg": 0,
+      "shape_count_fg": 0,
+      "shape_count_other": 234,
+      "shape_anchors": 8082,
+      "stroke_paths": 0,
+      "stroke_anchors": 0,
+      "ground_rects": 0,
+      "svg_bytes": 112038
+     },
+     "boundary": {
+      "tau": 2.937,
+      "all": {
+       "recall": 0.669,
+       "precision": 0.35898,
+       "f1": 0.46724,
+       "ref_px": 17133,
+       "cand_px": 36164
+      },
+      "shapes": {
+       "recall": 0.669,
+       "precision": 0.35898,
+       "f1": 0.46724,
+       "ref_px": 17133,
+       "cand_px": 36164
+      },
+      "strokes": {
+       "recall": 0.0,
+       "precision": 0.0,
+       "f1": 0.0,
+       "ref_px": 17133,
+       "cand_px": 0
+      }
+     },
+     "timings_ms": {
+      "metrics": 1065.4
+     },
+     "score_s": 1.08,
+     "has_gradient": false,
+     "run_s": 0.78
+    }
+   },
+   {
+    "tool": "rustorizer",
+    "setting": "min-area 1500",
+    "svg": "outputs/baselines/svg/海滩/rustorizer_min_area_1500.svg",
+    "record": {
+     "canvas": [
+      735,
+      979
+     ],
+     "color": {
+      "full": {
+       "mean": 0.04581,
+       "p90": 0.10703,
+       "bad_frac": 0.10583,
+       "largest_blob": 0.01292
+      },
+      "shapes": {
+       "mean": 0.04581,
+       "p90": 0.10703,
+       "bad_frac": 0.10583,
+       "largest_blob": 0.01292
+      }
+     },
+     "complexity": {
+      "shape_count": 86,
+      "shape_count_bg": 0,
+      "shape_count_fg": 0,
+      "shape_count_other": 86,
+      "shape_anchors": 4961,
+      "stroke_paths": 0,
+      "stroke_anchors": 0,
+      "ground_rects": 0,
+      "svg_bytes": 69140
+     },
+     "boundary": {
+      "tau": 2.937,
+      "all": {
+       "recall": 0.50102,
+       "precision": 0.40341,
+       "f1": 0.44695,
+       "ref_px": 17133,
+       "cand_px": 23021
+      },
+      "shapes": {
+       "recall": 0.50102,
+       "precision": 0.40341,
+       "f1": 0.44695,
+       "ref_px": 17133,
+       "cand_px": 23021
+      },
+      "strokes": {
+       "recall": 0.0,
+       "precision": 0.0,
+       "f1": 0.0,
+       "ref_px": 17133,
+       "cand_px": 0
+      }
+     },
+     "timings_ms": {
+      "metrics": 895.9
+     },
+     "score_s": 0.91,
+     "has_gradient": false,
+     "run_s": 0.75
+    }
+   },
+   {
+    "tool": "rustorizer",
+    "setting": "min-area 3000",
+    "svg": "outputs/baselines/svg/海滩/rustorizer_min_area_3000.svg",
+    "record": {
+     "canvas": [
+      735,
+      979
+     ],
+     "color": {
+      "full": {
+       "mean": 0.05199,
+       "p90": 0.1362,
+       "bad_frac": 0.13351,
+       "largest_blob": 0.01832
+      },
+      "shapes": {
+       "mean": 0.05199,
+       "p90": 0.1362,
+       "bad_frac": 0.13351,
+       "largest_blob": 0.01832
+      }
+     },
+     "complexity": {
+      "shape_count": 61,
+      "shape_count_bg": 0,
+      "shape_count_fg": 0,
+      "shape_count_other": 61,
+      "shape_anchors": 4191,
+      "stroke_paths": 0,
+      "stroke_anchors": 0,
+      "ground_rects": 0,
+      "svg_bytes": 58533
+     },
+     "boundary": {
+      "tau": 2.937,
+      "all": {
+       "recall": 0.41808,
+       "precision": 0.40061,
+       "f1": 0.40916,
+       "ref_px": 17133,
+       "cand_px": 19323
+      },
+      "shapes": {
+       "recall": 0.41808,
+       "precision": 0.40061,
+       "f1": 0.40916,
+       "ref_px": 17133,
+       "cand_px": 19323
+      },
+      "strokes": {
+       "recall": 0.0,
+       "precision": 0.0,
+       "f1": 0.0,
+       "ref_px": 17133,
+       "cand_px": 0
+      }
+     },
+     "timings_ms": {
+      "metrics": 873.9
+     },
+     "score_s": 0.89,
+     "has_gradient": false,
+     "run_s": 0.66
+    }
+   },
+   {
+    "tool": "rustorizer",
+    "setting": "min-area 8000",
+    "svg": "outputs/baselines/svg/海滩/rustorizer_min_area_8000.svg",
+    "record": {
+     "canvas": [
+      735,
+      979
+     ],
+     "color": {
+      "full": {
+       "mean": 0.06512,
+       "p90": 0.18367,
+       "bad_frac": 0.17847,
+       "largest_blob": 0.02793
+      },
+      "shapes": {
+       "mean": 0.06512,
+       "p90": 0.18367,
+       "bad_frac": 0.17847,
+       "largest_blob": 0.02793
+      }
+     },
+     "complexity": {
+      "shape_count": 35,
+      "shape_count_bg": 0,
+      "shape_count_fg": 0,
+      "shape_count_other": 35,
+      "shape_anchors": 3358,
+      "stroke_paths": 0,
+      "stroke_anchors": 0,
+      "ground_rects": 0,
+      "svg_bytes": 45656
+     },
+     "boundary": {
+      "tau": 2.937,
+      "all": {
+       "recall": 0.32837,
+       "precision": 0.38641,
+       "f1": 0.35504,
+       "ref_px": 17133,
+       "cand_px": 15292
+      },
+      "shapes": {
+       "recall": 0.32837,
+       "precision": 0.38641,
+       "f1": 0.35504,
+       "ref_px": 17133,
+       "cand_px": 15292
+      },
+      "strokes": {
+       "recall": 0.0,
+       "precision": 0.0,
+       "f1": 0.0,
+       "ref_px": 17133,
+       "cand_px": 0
+      }
+     },
+     "timings_ms": {
+      "metrics": 1048.0
+     },
+     "score_s": 1.06,
+     "has_gradient": false,
+     "run_s": 0.76
+    }
+   },
+   {
+    "tool": "rustorizer",
+    "setting": "min-area 20000",
+    "svg": "outputs/baselines/svg/海滩/rustorizer_min_area_20000.svg",
+    "record": {
+     "canvas": [
+      735,
+      979
+     ],
+     "color": {
+      "full": {
+       "mean": 0.08894,
+       "p90": 0.22754,
+       "bad_frac": 0.29058,
+       "largest_blob": 0.05749
+      },
+      "shapes": {
+       "mean": 0.08894,
+       "p90": 0.22754,
+       "bad_frac": 0.29058,
+       "largest_blob": 0.05749
+      }
+     },
+     "complexity": {
+      "shape_count": 19,
+      "shape_count_bg": 0,
+      "shape_count_fg": 0,
+      "shape_count_other": 19,
+      "shape_anchors": 2091,
+      "stroke_paths": 0,
+      "stroke_anchors": 0,
+      "ground_rects": 0,
+      "svg_bytes": 28225
+     },
+     "boundary": {
+      "tau": 2.937,
+      "all": {
+       "recall": 0.23154,
+       "precision": 0.43471,
+       "f1": 0.30215,
+       "ref_px": 17133,
+       "cand_px": 9512
+      },
+      "shapes": {
+       "recall": 0.23154,
+       "precision": 0.43471,
+       "f1": 0.30215,
+       "ref_px": 17133,
+       "cand_px": 9512
+      },
+      "strokes": {
+       "recall": 0.0,
+       "precision": 0.0,
+       "f1": 0.0,
+       "ref_px": 17133,
+       "cand_px": 0
+      }
+     },
+     "timings_ms": {
+      "metrics": 843.0
+     },
+     "score_s": 0.85,
+     "has_gradient": false,
+     "run_s": 0.83
+    }
+   },
+   {
+    "tool": "vtracer",
+    "setting": "默認",
+    "svg": "outputs/baselines/svg/海滩/vtracer_default.svg",
+    "record": {
+     "canvas": [
+      735,
+      979
+     ],
+     "color": {
+      "full": {
+       "mean": 0.03088,
+       "p90": 0.06436,
+       "bad_frac": 0.02689,
+       "largest_blob": 0.00135
+      },
+      "shapes": {
+       "mean": 0.03088,
+       "p90": 0.06436,
+       "bad_frac": 0.02689,
+       "largest_blob": 0.00135
+      }
+     },
+     "complexity": {
+      "shape_count": 381,
+      "shape_count_bg": 0,
+      "shape_count_fg": 0,
+      "shape_count_other": 381,
+      "shape_anchors": 22131,
+      "stroke_paths": 0,
+      "stroke_anchors": 0,
+      "ground_rects": 0,
+      "svg_bytes": 543833
+     },
+     "boundary": {
+      "tau": 2.937,
+      "all": {
+       "recall": 0.83015,
+       "precision": 0.43645,
+       "f1": 0.57211,
+       "ref_px": 17133,
+       "cand_px": 48388
+      },
+      "shapes": {
+       "recall": 0.83015,
+       "precision": 0.43645,
+       "f1": 0.57211,
+       "ref_px": 17133,
+       "cand_px": 48388
+      },
+      "strokes": {
+       "recall": 0.0,
+       "precision": 0.0,
+       "f1": 0.0,
+       "ref_px": 17133,
+       "cand_px": 0
+      }
+     },
+     "timings_ms": {
+      "metrics": 1041.6
+     },
+     "score_s": 1.05,
+     "has_gradient": false,
+     "run_s": 2.16
+    }
+   },
+   {
+    "tool": "vtracer",
+    "setting": "speckle 30",
+    "svg": "outputs/baselines/svg/海滩/vtracer_speckle_30.svg",
+    "record": {
+     "canvas": [
+      735,
+      979
+     ],
+     "color": {
+      "full": {
+       "mean": 0.03487,
+       "p90": 0.07348,
+       "bad_frac": 0.04574,
+       "largest_blob": 0.00135
+      },
+      "shapes": {
+       "mean": 0.03487,
+       "p90": 0.07348,
+       "bad_frac": 0.04574,
+       "largest_blob": 0.00135
+      }
+     },
+     "complexity": {
+      "shape_count": 96,
+      "shape_count_bg": 0,
+      "shape_count_fg": 0,
+      "shape_count_other": 96,
+      "shape_anchors": 14716,
+      "stroke_paths": 0,
+      "stroke_anchors": 0,
+      "ground_rects": 0,
+      "svg_bytes": 358825
+     },
+     "boundary": {
+      "tau": 2.937,
+      "all": {
+       "recall": 0.69392,
+       "precision": 0.44699,
+       "f1": 0.54373,
+       "ref_px": 17133,
+       "cand_px": 33303
+      },
+      "shapes": {
+       "recall": 0.69392,
+       "precision": 0.44699,
+       "f1": 0.54373,
+       "ref_px": 17133,
+       "cand_px": 33303
+      },
+      "strokes": {
+       "recall": 0.0,
+       "precision": 0.0,
+       "f1": 0.0,
+       "ref_px": 17133,
+       "cand_px": 0
+      }
+     },
+     "timings_ms": {
+      "metrics": 1180.0
+     },
+     "score_s": 1.19,
+     "has_gradient": false,
+     "run_s": 2.11
+    }
+   },
+   {
+    "tool": "vtracer",
+    "setting": "speckle 60",
+    "svg": "outputs/baselines/svg/海滩/vtracer_speckle_60.svg",
+    "record": {
+     "canvas": [
+      735,
+      979
+     ],
+     "color": {
+      "full": {
+       "mean": 0.04258,
+       "p90": 0.08958,
+       "bad_frac": 0.07771,
+       "largest_blob": 0.00588
+      },
+      "shapes": {
+       "mean": 0.04258,
+       "p90": 0.08958,
+       "bad_frac": 0.07771,
+       "largest_blob": 0.00588
+      }
+     },
+     "complexity": {
+      "shape_count": 42,
+      "shape_count_bg": 0,
+      "shape_count_fg": 0,
+      "shape_count_other": 42,
+      "shape_anchors": 10780,
+      "stroke_paths": 0,
+      "stroke_anchors": 0,
+      "ground_rects": 0,
+      "svg_bytes": 262153
+     },
+     "boundary": {
+      "tau": 2.937,
+      "all": {
+       "recall": 0.54871,
+       "precision": 0.45606,
+       "f1": 0.49811,
+       "ref_px": 17133,
+       "cand_px": 24271
+      },
+      "shapes": {
+       "recall": 0.54871,
+       "precision": 0.45606,
+       "f1": 0.49811,
+       "ref_px": 17133,
+       "cand_px": 24271
+      },
+      "strokes": {
+       "recall": 0.0,
+       "precision": 0.0,
+       "f1": 0.0,
+       "ref_px": 17133,
+       "cand_px": 0
+      }
+     },
+     "timings_ms": {
+      "metrics": 856.6
+     },
+     "score_s": 0.87,
+     "has_gradient": false,
+     "run_s": 2.17
+    }
+   },
+   {
+    "tool": "vtracer",
+    "setting": "speckle 100",
+    "svg": "outputs/baselines/svg/海滩/vtracer_speckle_100.svg",
+    "record": {
+     "canvas": [
+      735,
+      979
+     ],
+     "color": {
+      "full": {
+       "mean": 0.04997,
+       "p90": 0.10167,
+       "bad_frac": 0.10355,
+       "largest_blob": 0.00808
+      },
+      "shapes": {
+       "mean": 0.04997,
+       "p90": 0.10167,
+       "bad_frac": 0.10355,
+       "largest_blob": 0.00808
+      }
+     },
+     "complexity": {
+      "shape_count": 22,
+      "shape_count_bg": 0,
+      "shape_count_fg": 0,
+      "shape_count_other": 22,
+      "shape_anchors": 7958,
+      "stroke_paths": 0,
+      "stroke_anchors": 0,
+      "ground_rects": 0,
+      "svg_bytes": 193299
+     },
+     "boundary": {
+      "tau": 2.937,
+      "all": {
+       "recall": 0.4698,
+       "precision": 0.48042,
+       "f1": 0.47505,
+       "ref_px": 17133,
+       "cand_px": 19437
+      },
+      "shapes": {
+       "recall": 0.4698,
+       "precision": 0.48042,
+       "f1": 0.47505,
+       "ref_px": 17133,
+       "cand_px": 19437
+      },
+      "strokes": {
+       "recall": 0.0,
+       "precision": 0.0,
+       "f1": 0.0,
+       "ref_px": 17133,
+       "cand_px": 0
+      }
+     },
+     "timings_ms": {
+      "metrics": 883.4
+     },
+     "score_s": 0.9,
+     "has_gradient": false,
+     "run_s": 2.19
+    }
+   },
+   {
+    "tool": "vtracer",
+    "setting": "speckle 200",
+    "svg": "outputs/baselines/svg/海滩/vtracer_speckle_200.svg",
+    "record": {
+     "canvas": [
+      735,
+      979
+     ],
+     "color": {
+      "full": {
+       "mean": 0.07456,
+       "p90": 0.16621,
+       "bad_frac": 0.23393,
+       "largest_blob": 0.05724
+      },
+      "shapes": {
+       "mean": 0.07456,
+       "p90": 0.16621,
+       "bad_frac": 0.23393,
+       "largest_blob": 0.05724
+      }
+     },
+     "complexity": {
+      "shape_count": 8,
+      "shape_count_bg": 0,
+      "shape_count_fg": 0,
+      "shape_count_other": 8,
+      "shape_anchors": 4193,
+      "stroke_paths": 0,
+      "stroke_anchors": 0,
+      "ground_rects": 0,
+      "svg_bytes": 103514
+     },
+     "boundary": {
+      "tau": 2.937,
+      "all": {
+       "recall": 0.39975,
+       "precision": 0.62172,
+       "f1": 0.48662,
+       "ref_px": 17133,
+       "cand_px": 12636
+      },
+      "shapes": {
+       "recall": 0.39975,
+       "precision": 0.62172,
+       "f1": 0.48662,
+       "ref_px": 17133,
+       "cand_px": 12636
+      },
+      "strokes": {
+       "recall": 0.0,
+       "precision": 0.0,
+       "f1": 0.0,
+       "ref_px": 17133,
+       "cand_px": 0
+      }
+     },
+     "timings_ms": {
+      "metrics": 743.7
+     },
+     "score_s": 0.76,
+     "has_gradient": false,
+     "run_s": 2.15
+    }
+   },
+   {
+    "tool": "vtracer",
+    "setting": "speckle 400",
+    "svg": "outputs/baselines/svg/海滩/vtracer_speckle_400.svg",
+    "record": {
+     "canvas": [
+      735,
+      979
+     ],
+     "color": {
+      "full": {
+       "mean": 0.12427,
+       "p90": 0.24033,
+       "bad_frac": 0.50825,
+       "largest_blob": 0.41509
+      },
+      "shapes": {
+       "mean": 0.12427,
+       "p90": 0.24033,
+       "bad_frac": 0.50825,
+       "largest_blob": 0.41509
+      }
+     },
+     "complexity": {
+      "shape_count": 2,
+      "shape_count_bg": 0,
+      "shape_count_fg": 0,
+      "shape_count_other": 2,
+      "shape_anchors": 689,
+      "stroke_paths": 0,
+      "stroke_anchors": 0,
+      "ground_rects": 0,
+      "svg_bytes": 17441
+     },
+     "boundary": {
+      "tau": 2.937,
+      "all": {
+       "recall": 0.14043,
+       "precision": 0.63873,
+       "f1": 0.23024,
+       "ref_px": 17133,
+       "cand_px": 4581
+      },
+      "shapes": {
+       "recall": 0.14043,
+       "precision": 0.63873,
+       "f1": 0.23024,
+       "ref_px": 17133,
+       "cand_px": 4581
+      },
+      "strokes": {
+       "recall": 0.0,
+       "precision": 0.0,
+       "f1": 0.0,
+       "ref_px": 17133,
+       "cand_px": 0
+      }
+     },
+     "timings_ms": {
+      "metrics": 712.7
+     },
+     "score_s": 0.72,
+     "has_gradient": false,
+     "run_s": 2.18
+    }
+   }
+  ],
+  "潮玩": [
+   {
+    "tool": "rustorizer",
+    "setting": "默認",
+    "svg": "outputs/baselines/svg/潮玩/rustorizer_default.svg",
+    "record": {
+     "canvas": [
+      736,
+      981
+     ],
+     "color": {
+      "full": {
+       "mean": 0.02905,
+       "p90": 0.06701,
+       "bad_frac": 0.05663,
+       "largest_blob": 0.00016
+      },
+      "shapes": {
+       "mean": 0.02905,
+       "p90": 0.06701,
+       "bad_frac": 0.05663,
+       "largest_blob": 0.00016
+      }
+     },
+     "complexity": {
+      "shape_count": 3798,
+      "shape_count_bg": 0,
+      "shape_count_fg": 0,
+      "shape_count_other": 3798,
+      "shape_anchors": 26517,
+      "stroke_paths": 0,
+      "stroke_anchors": 0,
+      "ground_rects": 0,
+      "svg_bytes": 457797
+     },
+     "boundary": {
+      "tau": 2.943,
+      "all": {
+       "recall": 0.96926,
+       "precision": 0.46529,
+       "f1": 0.62875,
+       "ref_px": 19098,
+       "cand_px": 81150
+      },
+      "shapes": {
+       "recall": 0.96926,
+       "precision": 0.46529,
+       "f1": 0.62875,
+       "ref_px": 19098,
+       "cand_px": 81150
+      },
+      "strokes": {
+       "recall": 0.0,
+       "precision": 0.0,
+       "f1": 0.0,
+       "ref_px": 19098,
+       "cand_px": 0
+      }
+     },
+     "timings_ms": {
+      "metrics": 1270.5
+     },
+     "score_s": 1.29,
+     "has_gradient": false,
+     "run_s": 0.69
+    }
+   },
+   {
+    "tool": "rustorizer",
+    "setting": "min-area 100",
+    "svg": "outputs/baselines/svg/潮玩/rustorizer_min_area_100.svg",
+    "record": {
+     "canvas": [
+      736,
+      981
+     ],
+     "color": {
+      "full": {
+       "mean": 0.03124,
+       "p90": 0.07316,
+       "bad_frac": 0.06638,
+       "largest_blob": 0.0014
+      },
+      "shapes": {
+       "mean": 0.03124,
+       "p90": 0.07316,
+       "bad_frac": 0.06638,
+       "largest_blob": 0.0014
+      }
+     },
+     "complexity": {
+      "shape_count": 457,
+      "shape_count_bg": 0,
+      "shape_count_fg": 0,
+      "shape_count_other": 457,
+      "shape_anchors": 8051,
+      "stroke_paths": 0,
+      "stroke_anchors": 0,
+      "ground_rects": 0,
+      "svg_bytes": 119882
+     },
+     "boundary": {
+      "tau": 2.943,
+      "all": {
+       "recall": 0.88533,
+       "precision": 0.49486,
+       "f1": 0.63486,
+       "ref_px": 19098,
+       "cand_px": 44091
+      },
+      "shapes": {
+       "recall": 0.88533,
+       "precision": 0.49486,
+       "f1": 0.63486,
+       "ref_px": 19098,
+       "cand_px": 44091
+      },
+      "strokes": {
+       "recall": 0.0,
+       "precision": 0.0,
+       "f1": 0.0,
+       "ref_px": 19098,
+       "cand_px": 0
+      }
+     },
+     "timings_ms": {
+      "metrics": 1081.1
+     },
+     "score_s": 1.1,
+     "has_gradient": false,
+     "run_s": 0.77
+    }
+   },
+   {
+    "tool": "rustorizer",
+    "setting": "min-area 400",
+    "svg": "outputs/baselines/svg/潮玩/rustorizer_min_area_400.svg",
+    "record": {
+     "canvas": [
+      736,
+      981
+     ],
+     "color": {
+      "full": {
+       "mean": 0.03723,
+       "p90": 0.08813,
+       "bad_frac": 0.08731,
+       "largest_blob": 0.00354
+      },
+      "shapes": {
+       "mean": 0.03723,
+       "p90": 0.08813,
+       "bad_frac": 0.08731,
+       "largest_blob": 0.00354
+      }
+     },
+     "complexity": {
+      "shape_count": 197,
+      "shape_count_bg": 0,
+      "shape_count_fg": 0,
+      "shape_count_other": 197,
+      "shape_anchors": 5312,
+      "stroke_paths": 0,
+      "stroke_anchors": 0,
+      "ground_rects": 0,
+      "svg_bytes": 80838
+     },
+     "boundary": {
+      "tau": 2.943,
+      "all": {
+       "recall": 0.76532,
+       "precision": 0.52459,
+       "f1": 0.62249,
+       "ref_px": 19098,
+       "cand_px": 32837
+      },
+      "shapes": {
+       "recall": 0.76532,
+       "precision": 0.52459,
+       "f1": 0.62249,
+       "ref_px": 19098,
+       "cand_px": 32837
+      },
+      "strokes": {
+       "recall": 0.0,
+       "precision": 0.0,
+       "f1": 0.0,
+       "ref_px": 19098,
+       "cand_px": 0
+      }
+     },
+     "timings_ms": {
+      "metrics": 999.6
+     },
+     "score_s": 1.01,
+     "has_gradient": false,
+     "run_s": 0.68
+    }
+   },
+   {
+    "tool": "rustorizer",
+    "setting": "min-area 1500",
+    "svg": "outputs/baselines/svg/潮玩/rustorizer_min_area_1500.svg",
+    "record": {
+     "canvas": [
+      736,
+      981
+     ],
+     "color": {
+      "full": {
+       "mean": 0.05467,
+       "p90": 0.15037,
+       "bad_frac": 0.13715,
+       "largest_blob": 0.03012
+      },
+      "shapes": {
+       "mean": 0.05467,
+       "p90": 0.15037,
+       "bad_frac": 0.13715,
+       "largest_blob": 0.03012
+      }
+     },
+     "complexity": {
+      "shape_count": 77,
+      "shape_count_bg": 0,
+      "shape_count_fg": 0,
+      "shape_count_other": 77,
+      "shape_anchors": 3371,
+      "stroke_paths": 0,
+      "stroke_anchors": 0,
+      "ground_rects": 0,
+      "svg_bytes": 51882
+     },
+     "boundary": {
+      "tau": 2.943,
+      "all": {
+       "recall": 0.59854,
+       "precision": 0.56742,
+       "f1": 0.58257,
+       "ref_px": 19098,
+       "cand_px": 22782
+      },
+      "shapes": {
+       "recall": 0.59854,
+       "precision": 0.56742,
+       "f1": 0.58257,
+       "ref_px": 19098,
+       "cand_px": 22782
+      },
+      "strokes": {
+       "recall": 0.0,
+       "precision": 0.0,
+       "f1": 0.0,
+       "ref_px": 19098,
+       "cand_px": 0
+      }
+     },
+     "timings_ms": {
+      "metrics": 998.4
+     },
+     "score_s": 1.02,
+     "has_gradient": false,
+     "run_s": 0.74
+    }
+   },
+   {
+    "tool": "rustorizer",
+    "setting": "min-area 3000",
+    "svg": "outputs/baselines/svg/潮玩/rustorizer_min_area_3000.svg",
+    "record": {
+     "canvas": [
+      736,
+      981
+     ],
+     "color": {
+      "full": {
+       "mean": 0.07543,
+       "p90": 0.23804,
+       "bad_frac": 0.20035,
+       "largest_blob": 0.11384
+      },
+      "shapes": {
+       "mean": 0.07543,
+       "p90": 0.23804,
+       "bad_frac": 0.20035,
+       "largest_blob": 0.11384
+      }
+     },
+     "complexity": {
+      "shape_count": 49,
+      "shape_count_bg": 0,
+      "shape_count_fg": 0,
+      "shape_count_other": 49,
+      "shape_anchors": 2601,
+      "stroke_paths": 0,
+      "stroke_anchors": 0,
+      "ground_rects": 0,
+      "svg_bytes": 39859
+     },
+     "boundary": {
+      "tau": 2.943,
+      "all": {
+       "recall": 0.5056,
+       "precision": 0.57417,
+       "f1": 0.53771,
+       "ref_px": 19098,
+       "cand_px": 18329
+      },
+      "shapes": {
+       "recall": 0.5056,
+       "precision": 0.57417,
+       "f1": 0.53771,
+       "ref_px": 19098,
+       "cand_px": 18329
+      },
+      "strokes": {
+       "recall": 0.0,
+       "precision": 0.0,
+       "f1": 0.0,
+       "ref_px": 19098,
+       "cand_px": 0
+      }
+     },
+     "timings_ms": {
+      "metrics": 856.8
+     },
+     "score_s": 0.87,
+     "has_gradient": false,
+     "run_s": 0.7
+    }
+   },
+   {
+    "tool": "rustorizer",
+    "setting": "min-area 8000",
+    "svg": "outputs/baselines/svg/潮玩/rustorizer_min_area_8000.svg",
+    "record": {
+     "canvas": [
+      736,
+      981
+     ],
+     "color": {
+      "full": {
+       "mean": 0.09289,
+       "p90": 0.3104,
+       "bad_frac": 0.25776,
+       "largest_blob": 0.16512
+      },
+      "shapes": {
+       "mean": 0.09289,
+       "p90": 0.3104,
+       "bad_frac": 0.25776,
+       "largest_blob": 0.16512
+      }
+     },
+     "complexity": {
+      "shape_count": 27,
+      "shape_count_bg": 0,
+      "shape_count_fg": 0,
+      "shape_count_other": 27,
+      "shape_anchors": 1837,
+      "stroke_paths": 0,
+      "stroke_anchors": 0,
+      "ground_rects": 0,
+      "svg_bytes": 28365
+     },
+     "boundary": {
+      "tau": 2.943,
+      "all": {
+       "recall": 0.41784,
+       "precision": 0.6383,
+       "f1": 0.50506,
+       "ref_px": 19098,
+       "cand_px": 13442
+      },
+      "shapes": {
+       "recall": 0.41784,
+       "precision": 0.6383,
+       "f1": 0.50506,
+       "ref_px": 19098,
+       "cand_px": 13442
+      },
+      "strokes": {
+       "recall": 0.0,
+       "precision": 0.0,
+       "f1": 0.0,
+       "ref_px": 19098,
+       "cand_px": 0
+      }
+     },
+     "timings_ms": {
+      "metrics": 787.3
+     },
+     "score_s": 0.8,
+     "has_gradient": false,
+     "run_s": 0.72
+    }
+   },
+   {
+    "tool": "rustorizer",
+    "setting": "min-area 20000",
+    "svg": "outputs/baselines/svg/潮玩/rustorizer_min_area_20000.svg",
+    "record": {
+     "canvas": [
+      736,
+      981
+     ],
+     "color": {
+      "full": {
+       "mean": 0.12312,
+       "p90": 0.38009,
+       "bad_frac": 0.3654,
+       "largest_blob": 0.26382
+      },
+      "shapes": {
+       "mean": 0.12312,
+       "p90": 0.38009,
+       "bad_frac": 0.3654,
+       "largest_blob": 0.26382
+      }
+     },
+     "complexity": {
+      "shape_count": 11,
+      "shape_count_bg": 0,
+      "shape_count_fg": 0,
+      "shape_count_other": 11,
+      "shape_anchors": 1182,
+      "stroke_paths": 0,
+      "stroke_anchors": 0,
+      "ground_rects": 0,
+      "svg_bytes": 18149
+     },
+     "boundary": {
+      "tau": 2.943,
+      "all": {
+       "recall": 0.32396,
+       "precision": 0.68799,
+       "f1": 0.4405,
+       "ref_px": 19098,
+       "cand_px": 9660
+      },
+      "shapes": {
+       "recall": 0.32396,
+       "precision": 0.68799,
+       "f1": 0.4405,
+       "ref_px": 19098,
+       "cand_px": 9660
+      },
+      "strokes": {
+       "recall": 0.0,
+       "precision": 0.0,
+       "f1": 0.0,
+       "ref_px": 19098,
+       "cand_px": 0
+      }
+     },
+     "timings_ms": {
+      "metrics": 1002.3
+     },
+     "score_s": 1.02,
+     "has_gradient": false,
+     "run_s": 0.74
+    }
+   },
+   {
+    "tool": "vtracer",
+    "setting": "默認",
+    "svg": "outputs/baselines/svg/潮玩/vtracer_default.svg",
+    "record": {
+     "canvas": [
+      736,
+      981
+     ],
+     "color": {
+      "full": {
+       "mean": 0.02604,
+       "p90": 0.05827,
+       "bad_frac": 0.03675,
+       "largest_blob": 0.0015
+      },
+      "shapes": {
+       "mean": 0.02604,
+       "p90": 0.05827,
+       "bad_frac": 0.03675,
+       "largest_blob": 0.0015
+      }
+     },
+     "complexity": {
+      "shape_count": 482,
+      "shape_count_bg": 0,
+      "shape_count_fg": 0,
+      "shape_count_other": 482,
+      "shape_anchors": 25161,
+      "stroke_paths": 0,
+      "stroke_anchors": 0,
+      "ground_rects": 0,
+      "svg_bytes": 616564
+     },
+     "boundary": {
+      "tau": 2.943,
+      "all": {
+       "recall": 0.93696,
+       "precision": 0.50453,
+       "f1": 0.65588,
+       "ref_px": 19098,
+       "cand_px": 55002
+      },
+      "shapes": {
+       "recall": 0.93696,
+       "precision": 0.50453,
+       "f1": 0.65588,
+       "ref_px": 19098,
+       "cand_px": 55002
+      },
+      "strokes": {
+       "recall": 0.0,
+       "precision": 0.0,
+       "f1": 0.0,
+       "ref_px": 19098,
+       "cand_px": 0
+      }
+     },
+     "timings_ms": {
+      "metrics": 1519.4
+     },
+     "score_s": 1.53,
+     "has_gradient": false,
+     "run_s": 2.51
+    }
+   },
+   {
+    "tool": "vtracer",
+    "setting": "speckle 30",
+    "svg": "outputs/baselines/svg/潮玩/vtracer_speckle_30.svg",
+    "record": {
+     "canvas": [
+      736,
+      981
+     ],
+     "color": {
+      "full": {
+       "mean": 0.03244,
+       "p90": 0.07726,
+       "bad_frac": 0.06422,
+       "largest_blob": 0.00201
+      },
+      "shapes": {
+       "mean": 0.03244,
+       "p90": 0.07726,
+       "bad_frac": 0.06422,
+       "largest_blob": 0.00201
+      }
+     },
+     "complexity": {
+      "shape_count": 125,
+      "shape_count_bg": 0,
+      "shape_count_fg": 0,
+      "shape_count_other": 125,
+      "shape_anchors": 15799,
+      "stroke_paths": 0,
+      "stroke_anchors": 0,
+      "ground_rects": 0,
+      "svg_bytes": 384875
+     },
+     "boundary": {
+      "tau": 2.943,
+      "all": {
+       "recall": 0.8426,
+       "precision": 0.54492,
+       "f1": 0.66183,
+       "ref_px": 19098,
+       "cand_px": 37576
+      },
+      "shapes": {
+       "recall": 0.8426,
+       "precision": 0.54492,
+       "f1": 0.66183,
+       "ref_px": 19098,
+       "cand_px": 37576
+      },
+      "strokes": {
+       "recall": 0.0,
+       "precision": 0.0,
+       "f1": 0.0,
+       "ref_px": 19098,
+       "cand_px": 0
+      }
+     },
+     "timings_ms": {
+      "metrics": 1041.2
+     },
+     "score_s": 1.06,
+     "has_gradient": false,
+     "run_s": 2.09
+    }
+   },
+   {
+    "tool": "vtracer",
+    "setting": "speckle 60",
+    "svg": "outputs/baselines/svg/潮玩/vtracer_speckle_60.svg",
+    "record": {
+     "canvas": [
+      736,
+      981
+     ],
+     "color": {
+      "full": {
+       "mean": 0.04428,
+       "p90": 0.11415,
+       "bad_frac": 0.12093,
+       "largest_blob": 0.0058
+      },
+      "shapes": {
+       "mean": 0.04428,
+       "p90": 0.11415,
+       "bad_frac": 0.12093,
+       "largest_blob": 0.0058
+      }
+     },
+     "complexity": {
+      "shape_count": 51,
+      "shape_count_bg": 0,
+      "shape_count_fg": 0,
+      "shape_count_other": 51,
+      "shape_anchors": 11326,
+      "stroke_paths": 0,
+      "stroke_anchors": 0,
+      "ground_rects": 0,
+      "svg_bytes": 275796
+     },
+     "boundary": {
+      "tau": 2.943,
+      "all": {
+       "recall": 0.70693,
+       "precision": 0.57973,
+       "f1": 0.63704,
+       "ref_px": 19098,
+       "cand_px": 27594
+      },
+      "shapes": {
+       "recall": 0.70693,
+       "precision": 0.57973,
+       "f1": 0.63704,
+       "ref_px": 19098,
+       "cand_px": 27594
+      },
+      "strokes": {
+       "recall": 0.0,
+       "precision": 0.0,
+       "f1": 0.0,
+       "ref_px": 19098,
+       "cand_px": 0
+      }
+     },
+     "timings_ms": {
+      "metrics": 1147.9
+     },
+     "score_s": 1.16,
+     "has_gradient": false,
+     "run_s": 2.21
+    }
+   },
+   {
+    "tool": "vtracer",
+    "setting": "speckle 100",
+    "svg": "outputs/baselines/svg/潮玩/vtracer_speckle_100.svg",
+    "record": {
+     "canvas": [
+      736,
+      981
+     ],
+     "color": {
+      "full": {
+       "mean": 0.05447,
+       "p90": 0.13779,
+       "bad_frac": 0.16885,
+       "largest_blob": 0.01355
+      },
+      "shapes": {
+       "mean": 0.05447,
+       "p90": 0.13779,
+       "bad_frac": 0.16885,
+       "largest_blob": 0.01355
+      }
+     },
+     "complexity": {
+      "shape_count": 24,
+      "shape_count_bg": 0,
+      "shape_count_fg": 0,
+      "shape_count_other": 24,
+      "shape_anchors": 7220,
+      "stroke_paths": 0,
+      "stroke_anchors": 0,
+      "ground_rects": 0,
+      "svg_bytes": 178367
+     },
+     "boundary": {
+      "tau": 2.943,
+      "all": {
+       "recall": 0.57153,
+       "precision": 0.64089,
+       "f1": 0.60423,
+       "ref_px": 19098,
+       "cand_px": 19504
+      },
+      "shapes": {
+       "recall": 0.57153,
+       "precision": 0.64089,
+       "f1": 0.60423,
+       "ref_px": 19098,
+       "cand_px": 19504
+      },
+      "strokes": {
+       "recall": 0.0,
+       "precision": 0.0,
+       "f1": 0.0,
+       "ref_px": 19098,
+       "cand_px": 0
+      }
+     },
+     "timings_ms": {
+      "metrics": 864.0
+     },
+     "score_s": 0.88,
+     "has_gradient": false,
+     "run_s": 2.16
+    }
+   },
+   {
+    "tool": "vtracer",
+    "setting": "speckle 200",
+    "svg": "outputs/baselines/svg/潮玩/vtracer_speckle_200.svg",
+    "record": {
+     "canvas": [
+      736,
+      981
+     ],
+     "color": {
+      "full": {
+       "mean": 0.09307,
+       "p90": 0.26785,
+       "bad_frac": 0.33987,
+       "largest_blob": 0.2002
+      },
+      "shapes": {
+       "mean": 0.09307,
+       "p90": 0.26785,
+       "bad_frac": 0.33987,
+       "largest_blob": 0.2002
+      }
+     },
+     "complexity": {
+      "shape_count": 9,
+      "shape_count_bg": 0,
+      "shape_count_fg": 0,
+      "shape_count_other": 9,
+      "shape_anchors": 3495,
+      "stroke_paths": 0,
+      "stroke_anchors": 0,
+      "ground_rects": 0,
+      "svg_bytes": 88140
+     },
+     "boundary": {
+      "tau": 2.943,
+      "all": {
+       "recall": 0.40161,
+       "precision": 0.76662,
+       "f1": 0.52709,
+       "ref_px": 19098,
+       "cand_px": 11149
+      },
+      "shapes": {
+       "recall": 0.40161,
+       "precision": 0.76662,
+       "f1": 0.52709,
+       "ref_px": 19098,
+       "cand_px": 11149
+      },
+      "strokes": {
+       "recall": 0.0,
+       "precision": 0.0,
+       "f1": 0.0,
+       "ref_px": 19098,
+       "cand_px": 0
+      }
+     },
+     "timings_ms": {
+      "metrics": 1020.1
+     },
+     "score_s": 1.03,
+     "has_gradient": false,
+     "run_s": 2.14
+    }
+   },
+   {
+    "tool": "vtracer",
+    "setting": "speckle 400",
+    "svg": "outputs/baselines/svg/潮玩/vtracer_speckle_400.svg",
+    "record": {
+     "canvas": [
+      736,
+      981
+     ],
+     "color": {
+      "full": {
+       "mean": 0.11897,
+       "p90": 0.27874,
+       "bad_frac": 0.48586,
+       "largest_blob": 0.38993
+      },
+      "shapes": {
+       "mean": 0.11897,
+       "p90": 0.27874,
+       "bad_frac": 0.48586,
+       "largest_blob": 0.38993
+      }
+     },
+     "complexity": {
+      "shape_count": 2,
+      "shape_count_bg": 0,
+      "shape_count_fg": 0,
+      "shape_count_other": 2,
+      "shape_anchors": 560,
+      "stroke_paths": 0,
+      "stroke_anchors": 0,
+      "ground_rects": 0,
+      "svg_bytes": 14684
+     },
+     "boundary": {
+      "tau": 2.943,
+      "all": {
+       "recall": 0.16871,
+       "precision": 0.83273,
+       "f1": 0.28057,
+       "ref_px": 19098,
+       "cand_px": 4149
+      },
+      "shapes": {
+       "recall": 0.16871,
+       "precision": 0.83273,
+       "f1": 0.28057,
+       "ref_px": 19098,
+       "cand_px": 4149
+      },
+      "strokes": {
+       "recall": 0.0,
+       "precision": 0.0,
+       "f1": 0.0,
+       "ref_px": 19098,
+       "cand_px": 0
+      }
+     },
+     "timings_ms": {
+      "metrics": 780.0
+     },
+     "score_s": 0.8,
+     "has_gradient": false,
+     "run_s": 1.74
+    }
+   }
+  ]
+ },
+ "matched": {
+  "骑士": {
+   "ours_shape_count": 38,
+   "tools": {
+    "rustorizer": {
+     "matched_setting": "min-area 8000",
+     "matched": {
+      "canvas": [
+       683,
+       1024
+      ],
+      "color": {
+       "full": {
+        "mean": 0.12056,
+        "p90": 0.38982,
+        "bad_frac": 0.34115,
+        "largest_blob": 0.18299
+       },
+       "shapes": {
+        "mean": 0.12056,
+        "p90": 0.38982,
+        "bad_frac": 0.34115,
+        "largest_blob": 0.18299
+       }
+      },
+      "complexity": {
+       "shape_count": 30,
+       "shape_count_bg": 0,
+       "shape_count_fg": 0,
+       "shape_count_other": 30,
+       "shape_anchors": 2945,
+       "stroke_paths": 0,
+       "stroke_anchors": 0,
+       "ground_rects": 0,
+       "svg_bytes": 39178
+      },
+      "boundary": {
+       "tau": 3.072,
+       "all": {
+        "recall": 0.20879,
+        "precision": 0.45918,
+        "f1": 0.28705,
+        "ref_px": 28450,
+        "cand_px": 13461
+       },
+       "shapes": {
+        "recall": 0.20879,
+        "precision": 0.45918,
+        "f1": 0.28705,
+        "ref_px": 28450,
+        "cand_px": 13461
+       },
+       "strokes": {
+        "recall": 0.0,
+        "precision": 0.0,
+        "f1": 0.0,
+        "ref_px": 28450,
+        "cand_px": 0
+       }
+      },
+      "timings_ms": {
+       "metrics": 1241.0
+      },
+      "score_s": 1.27,
+      "has_gradient": false,
+      "run_s": 1.47
+     },
+     "need_shapes": {
+      "10%": 13251,
+      "5%": null
+     }
+    },
+    "vtracer": {
+     "matched_setting": "speckle 60",
+     "matched": {
+      "canvas": [
+       683,
+       1024
+      ],
+      "color": {
+       "full": {
+        "mean": 0.05286,
+        "p90": 0.1258,
+        "bad_frac": 0.14216,
+        "largest_blob": 0.00634
+       },
+       "shapes": {
+        "mean": 0.05286,
+        "p90": 0.1258,
+        "bad_frac": 0.14216,
+        "largest_blob": 0.00634
+       }
+      },
+      "complexity": {
+       "shape_count": 53,
+       "shape_count_bg": 0,
+       "shape_count_fg": 0,
+       "shape_count_other": 53,
+       "shape_anchors": 13900,
+       "stroke_paths": 0,
+       "stroke_anchors": 0,
+       "ground_rects": 0,
+       "svg_bytes": 340391
+      },
+      "boundary": {
+       "tau": 3.072,
+       "all": {
+        "recall": 0.52383,
+        "precision": 0.54813,
+        "f1": 0.5357,
+        "ref_px": 28450,
+        "cand_px": 32062
+       },
+       "shapes": {
+        "recall": 0.52383,
+        "precision": 0.54813,
+        "f1": 0.5357,
+        "ref_px": 28450,
+        "cand_px": 32062
+       },
+       "strokes": {
+        "recall": 0.0,
+        "precision": 0.0,
+        "f1": 0.0,
+        "ref_px": 28450,
+        "cand_px": 0
+       }
+      },
+      "timings_ms": {
+       "metrics": 1566.0
+      },
+      "score_s": 1.58,
+      "has_gradient": false,
+      "run_s": 2.67
+     },
+     "need_shapes": {
+      "10%": 583,
+      "5%": null
+     }
+    }
+   }
+  },
+  "蓝砖": {
+   "ours_shape_count": 42,
+   "tools": {
+    "rustorizer": {
+     "matched_setting": "min-area 3000",
+     "matched": {
+      "canvas": [
+       617,
+       1024
+      ],
+      "color": {
+       "full": {
+        "mean": 0.08146,
+        "p90": 0.26372,
+        "bad_frac": 0.23178,
+        "largest_blob": 0.06182
+       },
+       "shapes": {
+        "mean": 0.08146,
+        "p90": 0.26372,
+        "bad_frac": 0.23178,
+        "largest_blob": 0.06182
+       }
+      },
+      "complexity": {
+       "shape_count": 59,
+       "shape_count_bg": 0,
+       "shape_count_fg": 0,
+       "shape_count_other": 59,
+       "shape_anchors": 5000,
+       "stroke_paths": 0,
+       "stroke_anchors": 0,
+       "ground_rects": 0,
+       "svg_bytes": 65964
+      },
+      "boundary": {
+       "tau": 3.072,
+       "all": {
+        "recall": 0.34264,
+        "precision": 0.34162,
+        "f1": 0.34213,
+        "ref_px": 19259,
+        "cand_px": 21404
+       },
+       "shapes": {
+        "recall": 0.34264,
+        "precision": 0.34162,
+        "f1": 0.34213,
+        "ref_px": 19259,
+        "cand_px": 21404
+       },
+       "strokes": {
+        "recall": 0.0,
+        "precision": 0.0,
+        "f1": 0.0,
+        "ref_px": 19259,
+        "cand_px": 0
+       }
+      },
+      "timings_ms": {
+       "metrics": 943.8
+      },
+      "score_s": 0.96,
+      "has_gradient": false,
+      "run_s": 0.96
+     },
+     "need_shapes": {
+      "10%": 8196,
+      "5%": null
+     }
+    },
+    "vtracer": {
+     "matched_setting": "speckle 60",
+     "matched": {
+      "canvas": [
+       617,
+       1024
+      ],
+      "color": {
+       "full": {
+        "mean": 0.04985,
+        "p90": 0.11332,
+        "bad_frac": 0.12613,
+        "largest_blob": 0.00514
+       },
+       "shapes": {
+        "mean": 0.04985,
+        "p90": 0.11332,
+        "bad_frac": 0.12613,
+        "largest_blob": 0.00514
+       }
+      },
+      "complexity": {
+       "shape_count": 39,
+       "shape_count_bg": 0,
+       "shape_count_fg": 0,
+       "shape_count_other": 39,
+       "shape_anchors": 12585,
+       "stroke_paths": 0,
+       "stroke_anchors": 0,
+       "ground_rects": 0,
+       "svg_bytes": 298220
+      },
+      "boundary": {
+       "tau": 3.072,
+       "all": {
+        "recall": 0.59323,
+        "precision": 0.55902,
+        "f1": 0.57562,
+        "ref_px": 19259,
+        "cand_px": 26067
+       },
+       "shapes": {
+        "recall": 0.59323,
+        "precision": 0.55902,
+        "f1": 0.57562,
+        "ref_px": 19259,
+        "cand_px": 26067
+       },
+       "strokes": {
+        "recall": 0.0,
+        "precision": 0.0,
+        "f1": 0.0,
+        "ref_px": 19259,
+        "cand_px": 0
+       }
+      },
+      "timings_ms": {
+       "metrics": 1005.4
+      },
+      "score_s": 1.02,
+      "has_gradient": false,
+      "run_s": 3.36
+     },
+     "need_shapes": {
+      "10%": 113,
+      "5%": 446
+     }
+    }
+   }
+  },
+  "海滩": {
+   "ours_shape_count": 33,
+   "tools": {
+    "rustorizer": {
+     "matched_setting": "min-area 8000",
+     "matched": {
+      "canvas": [
+       735,
+       979
+      ],
+      "color": {
+       "full": {
+        "mean": 0.06512,
+        "p90": 0.18367,
+        "bad_frac": 0.17847,
+        "largest_blob": 0.02793
+       },
+       "shapes": {
+        "mean": 0.06512,
+        "p90": 0.18367,
+        "bad_frac": 0.17847,
+        "largest_blob": 0.02793
+       }
+      },
+      "complexity": {
+       "shape_count": 35,
+       "shape_count_bg": 0,
+       "shape_count_fg": 0,
+       "shape_count_other": 35,
+       "shape_anchors": 3358,
+       "stroke_paths": 0,
+       "stroke_anchors": 0,
+       "ground_rects": 0,
+       "svg_bytes": 45656
+      },
+      "boundary": {
+       "tau": 2.937,
+       "all": {
+        "recall": 0.32837,
+        "precision": 0.38641,
+        "f1": 0.35504,
+        "ref_px": 17133,
+        "cand_px": 15292
+       },
+       "shapes": {
+        "recall": 0.32837,
+        "precision": 0.38641,
+        "f1": 0.35504,
+        "ref_px": 17133,
+        "cand_px": 15292
+       },
+       "strokes": {
+        "recall": 0.0,
+        "precision": 0.0,
+        "f1": 0.0,
+        "ref_px": 17133,
+        "cand_px": 0
+       }
+      },
+      "timings_ms": {
+       "metrics": 1048.0
+      },
+      "score_s": 1.06,
+      "has_gradient": false,
+      "run_s": 0.76
+     },
+     "need_shapes": {
+      "10%": 234,
+      "5%": 6966
+     }
+    },
+    "vtracer": {
+     "matched_setting": "speckle 60",
+     "matched": {
+      "canvas": [
+       735,
+       979
+      ],
+      "color": {
+       "full": {
+        "mean": 0.04258,
+        "p90": 0.08958,
+        "bad_frac": 0.07771,
+        "largest_blob": 0.00588
+       },
+       "shapes": {
+        "mean": 0.04258,
+        "p90": 0.08958,
+        "bad_frac": 0.07771,
+        "largest_blob": 0.00588
+       }
+      },
+      "complexity": {
+       "shape_count": 42,
+       "shape_count_bg": 0,
+       "shape_count_fg": 0,
+       "shape_count_other": 42,
+       "shape_anchors": 10780,
+       "stroke_paths": 0,
+       "stroke_anchors": 0,
+       "ground_rects": 0,
+       "svg_bytes": 262153
+      },
+      "boundary": {
+       "tau": 2.937,
+       "all": {
+        "recall": 0.54871,
+        "precision": 0.45606,
+        "f1": 0.49811,
+        "ref_px": 17133,
+        "cand_px": 24271
+       },
+       "shapes": {
+        "recall": 0.54871,
+        "precision": 0.45606,
+        "f1": 0.49811,
+        "ref_px": 17133,
+        "cand_px": 24271
+       },
+       "strokes": {
+        "recall": 0.0,
+        "precision": 0.0,
+        "f1": 0.0,
+        "ref_px": 17133,
+        "cand_px": 0
+       }
+      },
+      "timings_ms": {
+       "metrics": 856.6
+      },
+      "score_s": 0.87,
+      "has_gradient": false,
+      "run_s": 2.17
+     },
+     "need_shapes": {
+      "10%": 42,
+      "5%": 96
+     }
+    }
+   }
+  },
+  "潮玩": {
+   "ours_shape_count": 47,
+   "tools": {
+    "rustorizer": {
+     "matched_setting": "min-area 3000",
+     "matched": {
+      "canvas": [
+       736,
+       981
+      ],
+      "color": {
+       "full": {
+        "mean": 0.07543,
+        "p90": 0.23804,
+        "bad_frac": 0.20035,
+        "largest_blob": 0.11384
+       },
+       "shapes": {
+        "mean": 0.07543,
+        "p90": 0.23804,
+        "bad_frac": 0.20035,
+        "largest_blob": 0.11384
+       }
+      },
+      "complexity": {
+       "shape_count": 49,
+       "shape_count_bg": 0,
+       "shape_count_fg": 0,
+       "shape_count_other": 49,
+       "shape_anchors": 2601,
+       "stroke_paths": 0,
+       "stroke_anchors": 0,
+       "ground_rects": 0,
+       "svg_bytes": 39859
+      },
+      "boundary": {
+       "tau": 2.943,
+       "all": {
+        "recall": 0.5056,
+        "precision": 0.57417,
+        "f1": 0.53771,
+        "ref_px": 19098,
+        "cand_px": 18329
+       },
+       "shapes": {
+        "recall": 0.5056,
+        "precision": 0.57417,
+        "f1": 0.53771,
+        "ref_px": 19098,
+        "cand_px": 18329
+       },
+       "strokes": {
+        "recall": 0.0,
+        "precision": 0.0,
+        "f1": 0.0,
+        "ref_px": 19098,
+        "cand_px": 0
+       }
+      },
+      "timings_ms": {
+       "metrics": 856.8
+      },
+      "score_s": 0.87,
+      "has_gradient": false,
+      "run_s": 0.7
+     },
+     "need_shapes": {
+      "10%": 197,
+      "5%": null
+     }
+    },
+    "vtracer": {
+     "matched_setting": "speckle 60",
+     "matched": {
+      "canvas": [
+       736,
+       981
+      ],
+      "color": {
+       "full": {
+        "mean": 0.04428,
+        "p90": 0.11415,
+        "bad_frac": 0.12093,
+        "largest_blob": 0.0058
+       },
+       "shapes": {
+        "mean": 0.04428,
+        "p90": 0.11415,
+        "bad_frac": 0.12093,
+        "largest_blob": 0.0058
+       }
+      },
+      "complexity": {
+       "shape_count": 51,
+       "shape_count_bg": 0,
+       "shape_count_fg": 0,
+       "shape_count_other": 51,
+       "shape_anchors": 11326,
+       "stroke_paths": 0,
+       "stroke_anchors": 0,
+       "ground_rects": 0,
+       "svg_bytes": 275796
+      },
+      "boundary": {
+       "tau": 2.943,
+       "all": {
+        "recall": 0.70693,
+        "precision": 0.57973,
+        "f1": 0.63704,
+        "ref_px": 19098,
+        "cand_px": 27594
+       },
+       "shapes": {
+        "recall": 0.70693,
+        "precision": 0.57973,
+        "f1": 0.63704,
+        "ref_px": 19098,
+        "cand_px": 27594
+       },
+       "strokes": {
+        "recall": 0.0,
+        "precision": 0.0,
+        "f1": 0.0,
+        "ref_px": 19098,
+        "cand_px": 0
+       }
+      },
+      "timings_ms": {
+       "metrics": 1147.9
+      },
+      "score_s": 1.16,
+      "has_gradient": false,
+      "run_s": 2.21
+     },
+     "need_shapes": {
+      "10%": 125,
+      "5%": 482
+     }
+    }
+   }
+  }
+ }
+}
