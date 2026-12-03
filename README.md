@@ -57,6 +57,28 @@ npm run build    # 產出 web/dist
 
 兩者都使用共享邊界弧和幾何規整。已知限制：以暗色為主、靠明暗立形的畫面（如騎士樣張）在 `illustration` 下主體會塌，原因和計劃見 `docs/ROADMAP.md`。
 
+## 提取與繪製兩層
+
+階段三分成兩個入口：
+
+- 提取（`stage3.extract`）：從照片取出與風格無關的畫面信息，即顯著度、階段二筆畫的測量、固有色分區（區域類型、所屬材質、邊界類型）。分區的參數（`partition_mode`、`rd_*`、`mt_*`、`shade_levels` 等）屬於這一層。
+- 繪製（`stage3.draw`）：按風格把畫面信息畫成 SVG，包括配色（`palette_mode`、`pal_*`）、幾何規整（`geometry_mode`、`geo_*`、`shape_fit_tol`）、描線（`line_mode`、`line_*`、`solid_line_gate`、`line_color_mode`）和顯示開關（`show_*`）。
+
+`stage3.illustrate` 仍然可用，等於 `draw(extract(...))`，輸出與拆分前逐位相同。同一個提取結果（scene）可以用不同的繪製參數反復重畫，不必重算提取；重畫約為完整運行的三分之一時間。`stage3.EXTRACT_KEYS` 與 `stage3.DRAW_KEYS` 列出兩層各自的參數；`draw` 收到提取層參數（包括 `preset`）會報錯。
+
+scene 可以用 `stage3.save_scene(scene, path)` 存成單個壓縮的 `.npz` 文件，`stage3.load_scene(path)` 讀回：數組各存一項，其餘內容是一份 JSON（含 `scene_version`），不含 pickle，打開不可信的文件不會執行代碼。格式見 `backend/stage3/scene.py`。
+
+命令行工具 `backend/run_draw.py`：
+
+```bash
+# 圖片 → 場景文件（階段一、二、提取；--stage3 可給任何階段三參數，例如 preset）
+.venv/bin/python backend/run_draw.py extract d8f5338163ae2544623ba480c39f80b1.jpg --out scene.npz --stage3 preset=illustration
+# 場景文件 → SVG（只收繪製層參數；--png 用獨立渲染器另出 PNG）
+.venv/bin/python backend/run_draw.py draw scene.npz --out out.svg --stage3 geo_scale=0 line_mode=strokes --png out.png
+# 摘要：尺寸、分區模式、各類區域和邊界的數量、筆畫數
+.venv/bin/python backend/run_draw.py show scene.npz
+```
+
 ## 基準與測試
 
 三個基準腳本，圖與 SVG 寫入 `outputs/`（階段一、二各約 15–40 秒，階段三約 80 秒）：
@@ -97,6 +119,7 @@ backend/        後端與算法（flat import，backend/ 需在 sys.path 上）
   run_*benchmark.py  基準腳本
   bench_common.py    基準腳本共用的字體回退與耗時門檻
   run_metrics.py     保真度指標運行腳本
+  run_draw.py        提取與繪製分開跑（場景文件）
   metrics/           保真度指標模塊
 web/            React 工作台
 tests/          pytest 冒煙測試與指標單元測試

@@ -1,0 +1,144 @@
+"""提取与绘制分开跑：把提取层的画面信息存成场景文件，再用不同的绘制参数反复重画。
+
+  python backend/run_draw.py extract IMAGE --out scene.npz [--stage3 KEY=VALUE ...]
+  python backend/run_draw.py draw scene.npz --out out.svg [--stage3 KEY=VALUE ...] [--png out.png]
+  python backend/run_draw.py show scene.npz
+
+extract 与 run_metrics.py 用同一串管线调用（阶段一、阶段二、stage3.extract）；--stage3 可给任何阶段三参数
+（含 preset），其中绘制层的部分成为这份场景的默认绘制参数。
+draw 只接受绘制层参数（配色、几何、描线、显示开关），给提取层参数会报错；没给的绘制参数沿用场景里存的。
+场景文件格式见 backend/stage3/scene.py。"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+import time
+from collections import Counter
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+
+def _kv(items: list[str] | None) -> dict:
+    from run_metrics import parse_kv
+
+    return parse_kv(items)
+
+
+def cmd_extract(args) -> int:
+    import stage3
+    from pipeline import get_diagnosis, load_rgb, run_phase1
+    from stage2 import vectorize
+
+    params = _kv(args.stage3)
+    unknown = [key for key in params if key not in stage3.DEFAULTS]
+    if unknown:
+        print(f"--stage3 没有这些参数：{', '.join(unknown)}", file=sys.stderr)
+        return 2
+    image = Path(args.image)
+    started = time.perf_counter()
+    rgb = load_rgb(image)
+    token = "stage3:" + image.stem
+    diag = get_diagnosis(rgb, token)
+    result = run_phase1(rgb, diag["recommended_params"], token=token, diagnosis=diag)
+    if result.ink is None or result.oklab is None:
+        print(f"{image} 阶段一没有墨线或 OKLab", file=sys.stderr)
+        return 1
+    size = (result.stats["width"], result.stats["height"])
+    vector = vectorize(result.ink, result.oklab, None, source_key="bench:" + image.stem, display_size=size)
+    scene = stage3.extract(
+        result.oklab,
+        vector["vector_data"]["paths"],
+        params or None,
+        display_size=size,
+        source_key="bench:" + image.stem,
+        paths_key="default",
+        w_tex=diag.get("w_tex_256"),
+        energy_norm=result.energy_norm,
+        source_rgb=rgb,
+    )
+    Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+    stage3.save_scene(scene, args.out)
+    print(f"场景已存 {args.out}（{Path(args.out).stat().st_size / 1e6:.1f} MB），全程 {time.perf_counter() - started:.1f} 秒，"
+          f"其中提取 {scene['timings_ms']['extract'] / 1000.0:.1f} 秒")
+    return 0
+
+
+def cmd_draw(args) -> int:
+    import stage3
+
+    params = _kv(args.stage3)
+    scene = stage3.load_scene(args.scene)
+    bad = sorted(key for key in params if key in stage3.EXTRACT_KEYS or key == "preset")
+    if bad:
+        print(f"draw 只接受绘制层参数；这些是提取层参数：{', '.join(bad)}。要改它们请重新 extract。", file=sys.stderr)
+        return 2
+    unknown = [key for key in params if key not in stage3.DEFAULTS]
+    if unknown:
+        print(f"--stage3 没有这些参数：{', '.join(unknown)}", file=sys.stderr)
+        return 2
+    started = time.perf_counter()
+    out = stage3.draw(scene, params or None)
+    elapsed = time.perf_counter() - started
+    Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+    Path(args.out).write_text(out["svg_text"], encoding="utf-8")
+    print(f"SVG 已写 {args.out}（{len(out['svg_text']) / 1000:.0f} KB），绘制 {elapsed:.2f} 秒")
+    if args.png:
+        from metrics import render
+        from PIL import Image
+
+        size = (out["size"]["width"], out["size"]["height"])
+        Image.fromarray(render.render(out["svg_text"], size)).save(args.png)
+        print(f"PNG 已写 {args.png}")
+    return 0
+
+
+def cmd_show(args) -> int:
+    import stage3
+
+    scene = stage3.load_scene(args.scene)
+    partition = scene["partition"]
+    extraction = partition.get("extraction")
+    print(f"scene_version  {scene['scene_version']}")
+    print(f"画布           {scene['size']['width']} x {scene['size']['height']}，工作尺寸 {scene['work_size']['width']} x {scene['work_size']['height']}")
+    print(f"分区模式       {scene['params']['partition_mode']}（预设 {scene['params']['preset']}），区域 {partition['region_count']}，原图统计颜色 {'是' if scene['raw'] else '否'}")
+    if extraction is not None:
+        kinds = Counter(item["kind"] for item in extraction["regions"] if item["area"] > 0)
+        print("区域类型       " + "，".join(f"{kind} {count}" for kind, count in sorted(kinds.items())))
+        types = Counter(item["type"] for item in extraction["boundaries"])
+        print(f"边界类型       共 {len(extraction['boundaries'])}：" + "，".join(f"{kind} {count}" for kind, count in sorted(types.items())))
+    else:
+        print("区域类型       （该分区模式没有提取信息）")
+    print(f"笔画           {len(scene['measured'])}")
+    print("提取参数       " + ", ".join(f"{k}={v}" for k, v in scene["extract_params"].items() if k in ("preset", "partition_mode", "shade_levels")))
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="command", required=True)
+    p_extract = sub.add_parser("extract", help="图片 → 场景文件")
+    p_extract.add_argument("image")
+    p_extract.add_argument("--out", required=True, type=Path)
+    p_extract.add_argument("--stage3", nargs="+", metavar="KEY=VALUE", help="阶段三参数（值按 JSON 解析，否则当字符串）")
+    p_extract.set_defaults(func=cmd_extract)
+    p_draw = sub.add_parser("draw", help="场景文件 → SVG（可选 PNG）")
+    p_draw.add_argument("scene")
+    p_draw.add_argument("--out", required=True, type=Path)
+    p_draw.add_argument("--stage3", nargs="+", metavar="KEY=VALUE", help="绘制层参数")
+    p_draw.add_argument("--png", type=Path, help="另用独立渲染器（metrics.render）输出 PNG")
+    p_draw.set_defaults(func=cmd_draw)
+    p_show = sub.add_parser("show", help="打印场景摘要")
+    p_show.add_argument("scene")
+    p_show.set_defaults(func=cmd_show)
+    args = parser.parse_args(argv)
+    try:
+        return args.func(args)
+    except ValueError as error:
+        print(f"错误：{error}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

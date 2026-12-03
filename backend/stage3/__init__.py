@@ -24,6 +24,7 @@ from stage3.rd_partition import RD_DEFAULTS
 from stage3.rd_partition import build as build_rd
 from stage3.recursive_ucm import build as build_legacy
 from stage3.saliency import compute as compute_saliency
+from stage3.scene import SCENE_VERSION, check_scene, load_scene, save_scene  # noqa: F401
 
 DEFAULTS = {
     "palette_k": 14,
@@ -183,7 +184,61 @@ def illustrate(
     source_rgb: np.ndarray | None = None,
 ) -> dict:
     """source_rgb：可选的原图（未去纹理，uint8 或 [0,1] 浮点 RGB，任意尺寸）。只有 material 分区用它
-    统计区域颜色（去纹理会把暗部里低对比的结构抹平）；不给时行为不变。"""
+    统计区域颜色（去纹理会把暗部里低对比的结构抹平）；不给时行为不变。
+
+    等于 draw(extract(...))：extract 已按完整参数（含预设）解析，scene["params"] 就是解析后的全部参数，
+    draw 不带参数时沿用它，所以结果与拆分前逐位相同。"""
+    started = time.perf_counter()
+    scene = extract(
+        oklab,
+        paths,
+        params,
+        display_size=display_size,
+        source_key=source_key,
+        paths_key=paths_key,
+        w_tex=w_tex,
+        energy_norm=energy_norm,
+        source_rgb=source_rgb,
+    )
+    out = draw(scene)
+    elapsed = (time.perf_counter() - started) * 1000.0
+    out["illustration_stats"]["stage3_ms"] = round(elapsed, 2)
+    out["timings_ms"]["stage3"] = round(elapsed, 2)
+    return out
+
+
+# 提取层 / 绘制层的参数分类：DEFAULTS 里除 preset 外的每个键恰好属于其中一个。
+# 判据：只改这个参数，提取的结果会不会变。分区（含旧分区的 palette_k、bg_simplify 等）是提取；
+# 配色、几何、描线、显示开关是绘制。preset 是两层参数的成套组合，两边都不算。
+EXTRACT_KEYS = frozenset(
+    {"partition_mode", "palette_k", "bg_simplify", "fg_detail", "dust_scale", "albedo_group", "shade_threshold"}
+    | set(RD_DEFAULTS)
+    | set(MT_DEFAULTS)
+)
+DRAW_KEYS = frozenset(
+    {
+        "shape_fit_tol", "solid_line_gate", "line_color_mode", "show_bg_shapes", "show_fg_shapes", "show_strokes",
+        "geometry_mode", "geo_scale", "geo_align",
+    }
+    | set(PAL_DEFAULTS)
+    | set(OUTLINE_DEFAULTS)
+)
+
+
+def extract(
+    oklab: np.ndarray,
+    paths: list[dict],
+    params: dict | None = None,
+    *,
+    display_size: tuple[int, int] | None = None,
+    source_key: str = "",
+    paths_key: str = "",
+    w_tex: np.ndarray | None = None,
+    energy_norm: np.ndarray | None = None,
+    source_rgb: np.ndarray | None = None,
+) -> dict:
+    """提取层：显著度、笔画测量、分区（及其提取信息），不依赖任何绘制参数。返回 scene（普通 dict，可 save_scene）。
+    scene["params"] 是解析后的全部参数（含预设展开），其中绘制层的部分是 draw 不带参数时的默认值。"""
     started = time.perf_counter()
     user = parse_params(params)
     lab_src = np.nan_to_num(np.asarray(oklab, dtype=np.float32), nan=0.0)
@@ -197,7 +252,7 @@ def illustrate(
         lab = cv2.resize(lab_src, (work_w, work_h), interpolation=cv2.INTER_AREA)
     else:
         lab = lab_src
-    hits = {"saliency": False, "routing": False, "regions": False, "geometry": False}
+    hits = {"saliency": False, "routing": False, "regions": False}
     t0 = time.perf_counter()
     saliency, hits["saliency"] = _saliency(lab, w_tex, energy_norm, source_key, (work_w, work_h))
     saliency_ms = (time.perf_counter() - t0) * 1000.0
@@ -209,12 +264,64 @@ def illustrate(
         lab, saliency, measured, user, source_key, paths_key, (work_w, work_h), energy_norm, source_rgb
     )
     region_ms = (time.perf_counter() - t0) * 1000.0
+    heat = _heatmap(saliency, (disp_w, disp_h))
+    return {
+        "scene_version": SCENE_VERSION,
+        "size": {"width": disp_w, "height": disp_h},
+        "work_size": {"width": work_w, "height": work_h},
+        # 解析后的全部参数；extract_params 是其中提取层的部分（实际用到的），其余是绘制层的默认值
+        "params": user,
+        "extract_params": {key: user[key] for key in user if key in EXTRACT_KEYS or key == "preset"},
+        # 是否给了原图（material 分区用它统计区域颜色，也是几何缓存键的一部分）
+        "raw": source_rgb is not None,
+        # 缓存键；load_scene 后清空（磁盘上的场景不与进程内缓存挂钩）
+        "source_key": source_key,
+        "paths_key": paths_key,
+        # 工作尺寸的去纹理 OKLab（描线取样用）、显著度场、笔画测量（含 solidity 等）
+        "lab": lab,
+        "saliency": saliency,
+        "measured": measured,
+        # 分区：labels、各区域的 fill/mean/area/saliency/chroma/hex/palette、previews，以及 extraction（material 分区才有）
+        "partition": partition,
+        # 属于提取层的预览：显著度热图（显示尺寸）；分区自带的 p0、l0、l1、level_*、materials、boundaries 在 partition["previews"]
+        "previews": {"saliency": heat},
+        # 提取阶段的缓存命中；draw 的 cache 在此基础上加 geometry
+        "cache": hits,
+        "timings_ms": {
+            "saliency": round(saliency_ms, 2),
+            "routing": round(routing_ms, 2),
+            "palette": round(region_ms, 2),
+            "extract": round((time.perf_counter() - started) * 1000.0, 2),
+        },
+    }
+
+
+def draw_params(scene: dict, params: dict | None = None) -> dict:
+    """绘制参数：scene 里解析好的参数上叠加 params。params 只能含绘制层的键；
+    提取层的键（含 preset，它会连带改分区）抛 ValueError，要换就重新 extract。未知键忽略，与 parse_params 一致。"""
+    given = dict(params or {})
+    bad = sorted(key for key in given if key in EXTRACT_KEYS or key == "preset")
+    if bad:
+        raise ValueError("draw 只接受绘制层参数，这些是提取层参数（要改请重新 extract）：" + ", ".join(bad))
+    return parse_params({**scene["params"], **given})
+
+
+def draw(scene: dict, params: dict | None = None) -> dict:
+    """绘制层：scene + 绘制参数 → 与 illustrate 相同的返回值。不重算显著度、笔画测量和分区。"""
+    started = time.perf_counter()
+    check_scene(scene)
+    user = draw_params(scene, params)
+    disp_w, disp_h = scene["size"]["width"], scene["size"]["height"]
+    work_size = (scene["work_size"]["width"], scene["work_size"]["height"])
+    lab, saliency, measured = scene["lab"], scene["saliency"], scene["measured"]
+    source_key, paths_key = scene["source_key"], scene["paths_key"]
+    hits = {**scene["cache"], "geometry": False}
     t0 = time.perf_counter()
-    partition, palette_design = design_palette(partition, user)
+    partition, palette_design = design_palette(scene["partition"], user)
     palette_ms = (time.perf_counter() - t0) * 1000.0
     t0 = time.perf_counter()
     shapes, ground, shape_stats, arc_data, hits["geometry"] = _geometry(
-        partition, user, (disp_w, disp_h), source_key, paths_key, (work_w, work_h), source_rgb is not None
+        partition, user, (disp_w, disp_h), source_key, paths_key, work_size, scene["raw"]
     )
     geometry_ms = (time.perf_counter() - t0) * 1000.0
     kept = select(measured, float(user["solid_line_gate"]), (disp_w, disp_h))
@@ -253,7 +360,6 @@ def illustrate(
     if not paint_shapes and not user["show_bg_shapes"]:
         final_rgb, _covered = rasterize([], visible, (disp_w, disp_h), ground, draw_shapes=False, draw_strokes=bool(visible), paper=True)
     stroke_rgb, _ignored = rasterize([], visible, (disp_w, disp_h), ground, draw_shapes=False, draw_strokes=True, paper=True)
-    heat = _heatmap(saliency, (disp_w, disp_h))
     p0 = _fit_preview(partition["previews"]["p0"], (disp_w, disp_h), nearest=False)
     l0 = _fit_preview(partition["previews"]["l0"], (disp_w, disp_h), nearest=True)
     l1 = _fit_preview(partition["previews"]["l1"], (disp_w, disp_h), nearest=True)
@@ -290,7 +396,7 @@ def illustrate(
         # 以及 "primitives"：整形图元、穿过交汇点和退回旧拟合的计数
         "arcs": arc_data,
         "previews": {
-            "saliency": heat,
+            "saliency": scene["previews"]["saliency"],
             "p0": p0,
             "l0": l0,
             "l1": l1,
@@ -313,9 +419,9 @@ def illustrate(
         "params": user,
         "cache": hits,
         "timings_ms": {
-            "saliency": round(saliency_ms, 2),
-            "routing": round(routing_ms, 2),
-            "palette": round(region_ms, 2),
+            "saliency": scene["timings_ms"]["saliency"],
+            "routing": scene["timings_ms"]["routing"],
+            "palette": scene["timings_ms"]["palette"],
             "palette_design": round(palette_ms, 2),
             "geometry": round(geometry_ms, 2),
             "outline": round(outline_ms, 2),
