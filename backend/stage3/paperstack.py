@@ -275,6 +275,26 @@ def _parents(labels: np.ndarray, area: np.ndarray):
                 parent[other] = -1
             else:
                 parent[index] = -1
+    # 洞内孤儿认父：_tucked_contours 会把洞填实，落在 a 的洞里却没被认作子区域的区域，
+    # 一旦 a 排在它后面画就会被整块盖掉；边界环投票被洞里的邻居分票时会漏掉它们。
+    enclosers: dict[int, int] = {}
+    for a in range(count):
+        if a >= len(area) or area[a] <= 0 or maxx[a] < 0:
+            continue
+        crop = labels[miny[a] : maxy[a] + 1, minx[a] : maxx[a] + 1]
+        solid = crop == a
+        holes = _fill_holes(solid) & ~solid
+        if not holes.any():
+            continue
+        inside = np.bincount(crop[holes], minlength=count)
+        for b in np.flatnonzero(inside):
+            b = int(b)
+            if b == a or b >= len(area) or area[b] <= 0 or parent[b] >= 0:
+                continue
+            if inside[b] >= 0.98 * area[b] and (b not in enclosers or area[a] < area[enclosers[b]]):
+                enclosers[b] = a
+    for b, a in enclosers.items():
+        parent[b] = a
     return parent, minx, miny, maxx, maxy
 
 
@@ -505,8 +525,12 @@ def _polygon_cusps(approx: np.ndarray, angle: float = 52.0) -> np.ndarray:
 
 def _nearest_forward(pts: np.ndarray, approx: np.ndarray) -> list[int]:
     indices = []
-    start = 0
     count = len(pts)
+    if len(approx) == 0:
+        return indices
+    # approxPolyDP 的首顶点不一定靠近 pts[0]；先全局找到它，再往前扫，
+    # 否则提前退出会把它钉在起点附近，首尾相接那段会斜切掉真实拐角（索引可环绕，_slice_closed 已处理）。
+    start = int(np.argmin(np.hypot(pts[:, 0] - approx[0][0], pts[:, 1] - approx[0][1])))
     for vertex in approx:
         best = start
         best_d = 1.0e18
