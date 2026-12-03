@@ -77,6 +77,7 @@ class IllustrateBody(BaseModel):
 _STAGE3_PRESET_META = {
     "faithful": ("写实", "忠于照片的色块，阶段二笔画描线。"),
     "illustration": ("勾线平涂", "固有色分区 + 重新设计配色 + 轮廓线，扁平插画。"),
+    "flat": ("无线平涂", "与勾线平涂同一套分区和配色，不描线。适合主体干净、颜色分明的图。"),
 }
 _STAGE3_CONTROLS = [
     {

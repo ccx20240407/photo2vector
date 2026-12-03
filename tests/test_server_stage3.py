@@ -108,3 +108,13 @@ def test_preset_switch_changes_partition(runs):
     assert faithful["params"]["partition_mode"] == "rd"
     assert faithful["layers"]["extract"]["ran"] is True
     assert faithful["svg_text"] != runs[0]["svg_text"]
+
+
+def test_flat_preset_redraws_from_the_illustration_scene(runs):
+    # 无线平涂与勾线平涂的提取层参数相同：切过去只重画，不重新提取，画出来没有线
+    _illustrate({"preset": "illustration"})
+    flat = _illustrate({"preset": "flat"})
+    assert flat["params"]["preset"] == "flat"
+    assert flat["layers"]["extract"]["ran"] is False
+    assert flat["illustration_stats"]["stroke_paths"] == 0
+    assert flat["svg_text"] != runs[0]["svg_text"]

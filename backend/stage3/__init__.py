@@ -66,12 +66,15 @@ DEFAULTS = {
 }
 
 # faithful：忠于照片的色块（当前默认）。illustration：固有色分区 + 配色设计 + 共享弧描线，扁平插画（勾线平涂）的整套配置。
+# flat：无线平涂。提取层与 illustration 完全相同（同一份场景可以在两者之间直接重画），绘制层不描线。
+_ILLUSTRATION = {"partition_mode": "material", "palette_mode": "design", "line_mode": "outline", "line_color": "auto",
+                 # 按证据整理边界（D-3′）：无支持的边界放宽规整，隐藏段拉直。标签图上的阈值动力学（tidy_scale）
+                 # 可选、默认不开：调参集上它在虚焦背景里把头形拉成尖角，边界召回又多掉 0.01
+                 "tidy_boost": 0.6, "tidy_hidden": 1}
 PRESETS = {
     "faithful": {},
-    "illustration": {"partition_mode": "material", "palette_mode": "design", "line_mode": "outline", "line_color": "auto",
-                     # 按证据整理边界（D-3′）：无支持的边界放宽规整，隐藏段拉直。标签图上的阈值动力学（tidy_scale）
-                     # 可选、默认不开：调参集上它在虚焦背景里把头形拉成尖角，边界召回又多掉 0.01
-                     "tidy_boost": 0.6, "tidy_hidden": 1},
+    "illustration": dict(_ILLUSTRATION),
+    "flat": {**_ILLUSTRATION, "line_mode": "strokes", "line_color_mode": "none"},
 }
 
 _MODES = {"material", "rd", "legacy"}

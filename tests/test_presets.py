@@ -1,6 +1,6 @@
 """预设：成套参数的展开，显式参数优先。"""
 
-from stage3 import DEFAULTS, PRESETS, parse_params
+from stage3 import DEFAULTS, EXTRACT_KEYS, PRESETS, parse_params
 
 
 def test_default_preset_is_faithful_and_changes_nothing():
@@ -30,3 +30,15 @@ def test_unknown_preset_falls_back():
     params = parse_params({"preset": "no-such-preset"})
     assert params["preset"] == "faithful"
     assert params["partition_mode"] == DEFAULTS["partition_mode"]
+
+
+def test_flat_preset_shares_extraction_with_illustration_and_draws_no_lines():
+    flat = parse_params({"preset": "flat"})
+    illustration = parse_params({"preset": "illustration"})
+    assert flat["preset"] == "flat"
+    # 提取层参数完全相同：同一份场景可以在两个预设之间直接重画
+    for key in EXTRACT_KEYS:
+        assert flat[key] == illustration[key], key
+    assert flat["palette_mode"] == "design"
+    assert flat["line_mode"] == "strokes"
+    assert flat["line_color_mode"] == "none"
