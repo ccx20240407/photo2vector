@@ -21,10 +21,15 @@ from vectorize.geom import (
     turn_through,
     unit,
 )
-from vectorize.skeleton import Edge, SkeletonGraph, _orient_from
+from vectorize.skeleton import Edge, SkeletonGraph, _dissolve_degree_two, _orient_from
 
 _PRIMARY = 0.50
 _COS36 = float(np.cos(np.deg2rad(36.0)))
+_CORNER_TURN = 110.0
+_LOOP_ROUNDNESS = 0.30
+_TEE_REACH = 0.8
+_TEE_INK = 0.20
+_WELD_INK = 0.25
 
 
 @dataclass
@@ -39,19 +44,23 @@ class Stroke:
 
 
 def trace_strokes(graph: SkeletonGraph, max_turn_deg: float) -> list[Stroke]:
+    strokes: list[Stroke] = _extract_loops(graph, max_turn_deg)
     pairs = _pair_junctions(graph, max_turn_deg)
     consumed: set[int] = set()
-    strokes: list[Stroke] = []
 
-    def walk(edge_id: int, start_node: int) -> Stroke | None:
+    def walk(edge_id: int, start_node: int) -> list[Stroke]:
         chunks_p: list[np.ndarray] = []
         chunks_r: list[np.ndarray] = []
         chunks_c: list[np.ndarray] = []
         first_edge = edge_id
         first_node = start_node
         closed = False
+        # 经过的交点 → 当时已有的点数；笔画最后回到走过的交点时，把那一圈拆成闭合笔画。
+        marks: dict[int, int] = {}
+        end_node = None
         if start_node in graph.junctions:
             _push_point(chunks_p, chunks_r, chunks_c, graph.junctions[start_node].xy, graph.junctions[start_node].radius, start_node in graph.cusp_nodes)
+            marks[start_node] = 0
         guard = 0
         while guard < 8000:
             guard += 1
@@ -81,6 +90,8 @@ def trace_strokes(graph: SkeletonGraph, max_turn_deg: float) -> list[Stroke]:
                 break
             if chunks_p:
                 _bridge_junction(chunks_p, chunks_r, chunks_c, start_node, graph, seq[0])
+                if start_node in graph.junctions and start_node not in marks:
+                    marks[start_node] = sum(len(chunk) for chunk in chunks_p) - 1
             chunks_p.append(np.ascontiguousarray(seq, dtype=np.float32))
             chunks_r.append(np.ascontiguousarray(rad, dtype=np.float32))
             chunks_c.append(np.zeros(len(seq), dtype=bool))
@@ -97,51 +108,246 @@ def trace_strokes(graph: SkeletonGraph, max_turn_deg: float) -> list[Stroke]:
                     )
                 if partner == first_edge and nxt == first_node:
                     closed = True
+                end_node = nxt
                 break
             edge_id = int(partner)
             start_node = nxt
         if not chunks_p:
-            return None
+            return []
         pts = np.vstack(chunks_p).astype(np.float32)
         radii = np.concatenate(chunks_r).astype(np.float32)
         cusp = np.concatenate(chunks_c).astype(bool)
-        if closed and len(pts) >= 4 and float(np.hypot(*(pts[0] - pts[-1]))) < 1.6:
-            pts = pts[:-1]
-            radii = radii[:-1]
-            cusp = cusp[:-1]
-        return Stroke(pts, radii, cusp, closed=closed)
+        if not closed and end_node in marks:
+            cut = marks[end_node]
+            if cut == 0:
+                closed = True
+            elif arc_length(pts[cut:]) >= 10.0:
+                tail = Stroke(pts[: cut + 1].copy(), radii[: cut + 1].copy(), cusp[: cut + 1].copy())
+                loop = Stroke(pts[cut:].copy(), radii[cut:].copy(), cusp[cut:].copy(), closed=True)
+                _trim_loop(loop)
+                return [item for item in (tail, loop) if len(item.pts) >= 2]
+        stroke = Stroke(pts, radii, cusp, closed=closed)
+        if closed:
+            _trim_loop(stroke)
+        return [stroke]
+
+    def chain_start(edge_id: int, node: int) -> tuple[int, int]:
+        """沿配对往回走到链的起点（未配对的一端）；整条是环就原地返回。"""
+        cur_edge, cur_node = edge_id, node
+        guard = 0
+        while guard < 8000:
+            guard += 1
+            partner = pairs.get((cur_edge, cur_node))
+            if partner is None or partner in consumed or partner not in graph.edges or partner == edge_id:
+                return cur_edge, cur_node
+            other = graph.edges[partner]
+            far = other.v if other.u == cur_node else other.u
+            cur_edge, cur_node = int(partner), int(far)
+        return edge_id, node
 
     for node in list(graph.adj):
         if graph.degree(node) > 1:
             continue
         for edge_id in list(graph.adj.get(node, ())):
             if edge_id not in consumed:
-                stroke = walk(edge_id, node)
-                if stroke is not None and len(stroke.pts) >= 2:
-                    strokes.append(stroke)
+                strokes.extend(item for item in walk(edge_id, node) if len(item.pts) >= 2)
     for edge_id, edge in list(graph.edges.items()):
         if edge_id in consumed:
             continue
-        start = edge.u
-        if (edge_id, edge.u) in pairs and (edge_id, edge.v) not in pairs:
-            start = edge.v
-        elif (edge_id, edge.v) in pairs and (edge_id, edge.u) not in pairs:
-            start = edge.u
-        stroke = walk(edge_id, start)
-        if stroke is not None and len(stroke.pts) >= 2:
-            strokes.append(stroke)
+        if edge.u == edge.v:
+            strokes.extend(item for item in walk(edge_id, edge.u) if len(item.pts) >= 2)
+            continue
+        start_edge, start = chain_start(edge_id, edge.u)
+        strokes.extend(item for item in walk(start_edge, start) if len(item.pts) >= 2)
     return strokes
 
 
-def weld_gaps(strokes: list[Stroke], oklab: np.ndarray, gap_max: float) -> tuple[list[Stroke], int]:
+def _extract_loops(graph: SkeletonGraph, max_turn: float) -> list[Stroke]:
+    """骨架图的面（平面嵌入里的最小环）先整条取成闭合笔画。
+
+    环要够“胖”（排除平行双线之间的细缝和交点内的小圈），而且不能在十字交叉处
+    拐弯——两条环边在交点外都有能直线接走的分支，说明它是网格的一格，不是轮廓。
+    候选环按周长从大到小贪心取边不重叠的；取走的边从图里删掉，剩下的照常追踪。
+    """
+    rotation = _rotation_system(graph)
+    if not rotation:
+        return []
+    seen: set[tuple[int, int]] = set()
+    candidates = []
+    for start in list(rotation.keys()):
+        for edge_id in rotation[start]:
+            if (edge_id, start) in seen:
+                continue
+            walk = _face_walk(graph, rotation, edge_id, start, seen)
+            cycle = _face_cycle(walk)
+            if cycle is None:
+                continue
+            stroke = _loop_stroke(graph, cycle)
+            perimeter = arc_length(np.vstack((stroke.pts, stroke.pts[:1])))
+            radius = float(np.median(stroke.radii))
+            if perimeter < max(24.0, 12.0 * radius):
+                continue
+            area = abs(_polygon_area(stroke.pts))
+            if 4.0 * np.pi * area / max(perimeter * perimeter, 1e-6) < _LOOP_ROUNDNESS:
+                continue
+            if _crosses_grid(graph, cycle, max_turn):
+                continue
+            candidates.append((perimeter, cycle, stroke))
+    candidates.sort(key=lambda item: item[0])
+    taken: set[int] = set()
+    loops: list[Stroke] = []
+    for _perimeter, cycle, stroke in candidates:
+        edges = {edge_id for edge_id, _node in cycle}
+        if edges & taken:
+            continue
+        taken |= edges
+        loops.append(stroke)
+    if taken:
+        for edge_id in taken:
+            graph.remove_edge(edge_id)
+        _dissolve_degree_two(graph)
+    return loops
+
+
+def _rotation_system(graph: SkeletonGraph) -> dict[int, list[int]]:
+    """每个结点按离开方向的极角排好的关联边（自环不参与）。"""
+    rotation: dict[int, list[int]] = {}
+    for node, edge_ids in graph.adj.items():
+        items = []
+        for edge_id in edge_ids:
+            edge = graph.edges[edge_id]
+            if edge.u == edge.v:
+                continue
+            direction = _leaving(graph, edge, node)
+            items.append((float(np.arctan2(direction[1], direction[0])), edge_id))
+        if items:
+            items.sort()
+            rotation[node] = [edge_id for _angle, edge_id in items]
+    return rotation
+
+
+def _leaving(graph: SkeletonGraph, edge: Edge, node: int) -> np.ndarray:
+    """离开结点的方向，只看紧挨结点的一小段，保证极角序与平面嵌入一致。"""
+    pts, _rad = _orient_from(edge, node)
+    if len(pts) == 0:
+        return np.array([1.0, 0.0], np.float32)
+    origin = graph.junctions[node].xy if node in graph.junctions else pts[0]
+    reach = (graph.junctions[node].radius + 1.5) if node in graph.junctions else 3.0
+    dist = np.hypot(pts[:, 0] - origin[0], pts[:, 1] - origin[1])
+    beyond = np.flatnonzero(dist >= reach)
+    target = pts[beyond[0]] if len(beyond) else pts[-1]
+    direction = unit(target - origin)
+    if float(np.linalg.norm(direction)) < 0.5 and len(pts) >= 2:
+        direction = unit(pts[-1] - pts[0])
+    return direction
+
+
+def _face_walk(graph: SkeletonGraph, rotation, edge_id: int, start: int, seen: set) -> list[tuple[int, int]]:
+    """沿半边走一圈：到达结点后取反向半边在极角序里的下一条。"""
+    walk: list[tuple[int, int]] = []
+    edge_id, node = int(edge_id), int(start)
+    guard = 0
+    while (edge_id, node) not in seen and guard < 20000:
+        guard += 1
+        seen.add((edge_id, node))
+        walk.append((edge_id, node))
+        edge = graph.edges[edge_id]
+        nxt = edge.v if edge.u == node else edge.u
+        ring = rotation.get(nxt)
+        if not ring or edge_id not in ring:
+            return []
+        index = ring.index(edge_id)
+        edge_id, node = ring[(index + 1) % len(ring)], nxt
+    if not walk or (edge_id, node) != walk[0]:
+        return []
+    return walk
+
+
+def _face_cycle(walk: list[tuple[int, int]]) -> list[tuple[int, int]] | None:
+    """去掉面边界上来回各走一次的树枝，剩下的必须是只过每个交点一次的简单环。"""
+    count: dict[int, int] = {}
+    for edge_id, _node in walk:
+        count[edge_id] = count.get(edge_id, 0) + 1
+    cycle = [(edge_id, node) for edge_id, node in walk if count[edge_id] == 1]
+    if len(cycle) < 2:
+        return None
+    nodes = [node for _edge, node in cycle]
+    if len(set(nodes)) != len(nodes):
+        return None
+    return cycle
+
+
+def _crosses_grid(graph: SkeletonGraph, cycle, max_turn: float) -> bool:
+    for index, (edge_id, node) in enumerate(cycle):
+        prev_edge = cycle[index - 1][0]
+        if node not in graph.junctions:
+            return True
+        t_in = _inward_tangent(graph, graph.edges[prev_edge], node)
+        t_out = _inward_tangent(graph, graph.edges[edge_id], node)
+        if turn_through(t_in, t_out) < max_turn:
+            continue
+        straight_in = straight_out = False
+        for other in graph.adj.get(node, ()):
+            if other in (edge_id, prev_edge) or graph.edges[other].u == graph.edges[other].v:
+                continue
+            t_other = _inward_tangent(graph, graph.edges[other], node)
+            straight_in = straight_in or turn_through(t_in, t_other) < max_turn
+            straight_out = straight_out or turn_through(t_out, t_other) < max_turn
+        if straight_in and straight_out:
+            return True
+    return False
+
+
+def _loop_stroke(graph: SkeletonGraph, cycle) -> Stroke:
+    chunks_p: list[np.ndarray] = []
+    chunks_r: list[np.ndarray] = []
+    chunks_c: list[np.ndarray] = []
+    oriented = [_orient_from(graph.edges[edge_id], node) for edge_id, node in cycle]
+    for index, (edge_id, node) in enumerate(cycle):
+        pts, rad = oriented[index]
+        prev_end = oriented[index - 1][0][-1]
+        if node in graph.junctions and len(pts):
+            # 顺滑穿过交点时直接连两端，交点中心只在拐角处保留，免得在圆弧上压出折角。
+            junction = graph.junctions[node]
+            gap = angle_between(prev_end - junction.xy, pts[0] - junction.xy)
+            if gap < 135.0:
+                _push_point(chunks_p, chunks_r, chunks_c, junction.xy, junction.radius, False)
+        chunks_p.append(np.ascontiguousarray(pts, dtype=np.float32))
+        chunks_r.append(np.ascontiguousarray(rad, dtype=np.float32))
+        chunks_c.append(np.zeros(len(pts), dtype=bool))
+    return Stroke(
+        np.vstack(chunks_p).astype(np.float32),
+        np.concatenate(chunks_r).astype(np.float32),
+        np.concatenate(chunks_c).astype(bool),
+        closed=True,
+    )
+
+
+def _polygon_area(pts: np.ndarray) -> float:
+    x = pts[:, 0].astype(np.float64)
+    y = pts[:, 1].astype(np.float64)
+    return 0.5 * float(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1)))
+
+
+def _trim_loop(stroke: Stroke) -> None:
+    pts = stroke.pts
+    if len(pts) >= 4 and float(np.hypot(*(pts[0] - pts[-1]))) < 1.6:
+        stroke.pts = pts[:-1]
+        stroke.radii = stroke.radii[:-1]
+        stroke.cusp = stroke.cusp[:-1]
+
+
+def weld_gaps(
+    strokes: list[Stroke], oklab: np.ndarray, gap_max: float, ink: np.ndarray | None = None
+) -> tuple[list[Stroke], int]:
     if gap_max < 2.0 or len(strokes) < 1:
         return strokes, 0
     ends = _open_ends(strokes, min_len=10.0)
-    matches = _match_ends(ends, strokes, oklab, gap_max)
+    matches = _match_ends(ends, strokes, oklab, gap_max, ink)
     merged, used = _merge_matches(strokes, matches)
     leftovers = [strokes[index] for index in range(len(strokes)) if index not in used]
     merged.extend(leftovers)
-    extra = _snap_tees(merged, gap_max)
+    extra = _snap_tees(merged, gap_max, oklab, ink)
     return merged, len(matches) + extra
 
 
@@ -233,6 +439,25 @@ def _pair_junctions(graph: SkeletonGraph, max_turn: float) -> dict[tuple[int, in
             right = incident[k][0]
             pairs[(left, node)] = right
             pairs[(right, node)] = left
+        # 直线贯通配完后，剩下的分支两两按拐角接上（拟合时成为尖角锚点），不在交点各自断开。
+        corners = []
+        for i in range(len(incident)):
+            for k in range(i + 1, len(incident)):
+                if i in used or k in used:
+                    continue
+                angle = turn_through(incident[i][1], incident[k][1])
+                if angle < _CORNER_TURN:
+                    corners.append((angle, i, k))
+        corners.sort()
+        for _angle, i, k in corners:
+            if i in used or k in used:
+                continue
+            used.add(i)
+            used.add(k)
+            left = incident[i][0]
+            right = incident[k][0]
+            pairs[(left, node)] = right
+            pairs[(right, node)] = left
     return pairs
 
 
@@ -313,7 +538,9 @@ def _outward(pts: np.ndarray, at_start: bool) -> np.ndarray:
     return unit(window[0] - window[-1] if at_start else window[-1] - window[0])
 
 
-def _match_ends(ends: list[dict], strokes: list[Stroke], oklab: np.ndarray, gap_max: float) -> list[dict]:
+def _match_ends(
+    ends: list[dict], strokes: list[Stroke], oklab: np.ndarray, gap_max: float, ink: np.ndarray | None = None
+) -> list[dict]:
     count = len(ends)
     if count < 2:
         return []
@@ -333,7 +560,7 @@ def _match_ends(ends: list[dict], strokes: list[Stroke], oklab: np.ndarray, gap_
                     if other <= index or (index, other) in seen:
                         continue
                     seen.add((index, other))
-                    cost = _pair_cost(ends[index], ends[other], strokes, oklab, gap_max)
+                    cost = _pair_cost(ends[index], ends[other], strokes, oklab, gap_max, ink)
                     if cost is None:
                         continue
                     candidates.append((index, other, cost))
@@ -384,7 +611,9 @@ def _match_ends(ends: list[dict], strokes: list[Stroke], oklab: np.ndarray, gap_
     return matches
 
 
-def _pair_cost(a: dict, b: dict, strokes: list[Stroke], oklab: np.ndarray, gap_max: float) -> float | None:
+def _pair_cost(
+    a: dict, b: dict, strokes: list[Stroke], oklab: np.ndarray, gap_max: float, ink: np.ndarray | None = None
+) -> float | None:
     if a["stroke"] == b["stroke"] and a["end"] == b["end"]:
         return None
     delta = b["p"] - a["p"]
@@ -392,10 +621,14 @@ def _pair_cost(a: dict, b: dict, strokes: list[Stroke], oklab: np.ndarray, gap_m
     if dist < 2.0 or dist > gap_max:
         return None
     direction = delta / dist
-    if not _axial(delta, a["t"]) or not _axial(-delta, b["t"]):
-        return None
-    if dot(a["t"], direction) <= _COS36 or dot(b["t"], -direction) <= _COS36:
-        return None
+    strict = _axial(delta, a["t"]) and _axial(-delta, b["t"])
+    strict = strict and dot(a["t"], direction) > _COS36 and dot(b["t"], -direction) > _COS36
+    if not strict:
+        # 缺口处有弱墨线时放宽到 ±60°：阶段一把一条弯线断开，两端切向常对不齐。
+        if ink is None or min(dot(a["t"], direction), dot(b["t"], -direction)) <= 0.5:
+            return None
+        if _ink_support(ink, a["p"], b["p"]) < _WELD_INK:
+            return None
     radius_gap = abs(a["r"] - b["r"]) / max(a["r"], b["r"], 0.6)
     if radius_gap >= 0.60:
         return None
@@ -406,7 +639,7 @@ def _pair_cost(a: dict, b: dict, strokes: list[Stroke], oklab: np.ndarray, gap_m
         mid = stroke.pts[len(stroke.pts) // 2]
         if float(point_segment_distance(mid.reshape(1, 2), a["p"], b["p"])[0]) > 0.55 * dist:
             return None
-    penalty = _barrier(oklab, a["p"], b["p"])
+    penalty = _barrier(oklab, a["p"], b["p"], 2.0 * max(a["r"], b["r"]) + 2.0)
     if penalty is None:
         return None
     average = max(0.6, 0.5 * (a["r"] + b["r"]))
@@ -423,8 +656,12 @@ def _axial(delta, tangent) -> bool:
     return parallel > 0.0 and parallel > 1.75 * lateral
 
 
-def _barrier(oklab: np.ndarray, start: np.ndarray, end: np.ndarray) -> float | None:
-    samples = np.stack([start * (1.0 - t) + end * t for t in (0.0, 0.5, 1.0)], axis=0).astype(np.float32)
+def _barrier(oklab: np.ndarray, start: np.ndarray, end: np.ndarray, inset_px: float = 0.0) -> float | None:
+    # 骨架端点落在墨线里（线稿类图片里是深色），往缺口内侧让出一个线宽再比，免得把墨线自身当成硬边。
+    dist = float(np.hypot(*(end - start)))
+    inset = min(0.4, inset_px / dist) if dist > 1e-3 else 0.0
+    ts = (inset, 0.5, 1.0 - inset)
+    samples = np.stack([start * (1.0 - t) + end * t for t in ts], axis=0).astype(np.float32)
     colors = sample_bilinear(oklab, samples)
     de_left = float(np.linalg.norm(colors[1] - colors[0]))
     de_right = float(np.linalg.norm(colors[1] - colors[2]))
@@ -568,8 +805,10 @@ def _append_bridge(parts_p, parts_r, parts_c, records, match: dict) -> None:
     records.append(record)
 
 
-def _snap_tees(strokes: list[Stroke], gap_max: float) -> int:
-    reach = 0.55 * gap_max
+def _snap_tees(
+    strokes: list[Stroke], gap_max: float, oklab: np.ndarray | None = None, ink: np.ndarray | None = None
+) -> int:
+    reach = _TEE_REACH * gap_max
     if reach < 2.0:
         return 0
     probes = []
@@ -602,6 +841,10 @@ def _snap_tees(strokes: list[Stroke], gap_max: float) -> int:
             if hit is None:
                 continue
             target, point, dist = hit
+            if oklab is not None and _barrier(oklab, origin, point, 2.0 * float(np.median(stroke.radii)) + 2.0) is None:
+                continue
+            if ink is not None and dist > 4.0 and _ink_support(ink, origin, point) < _TEE_INK:
+                continue
             _extend_to(stroke, at_start, origin, tangent, point, dist)
             _insert_on(strokes[target], point)
             count += 1
@@ -624,15 +867,24 @@ def _first_hit(probes, buckets, cell, owner, origin, tangent, reach, radius):
                     if index == owner or (index, choice) in seen:
                         continue
                     seen.add((index, choice))
-                    point = probes[index]["pts"][choice]
+                    pts = probes[index]["pts"]
+                    rough = pts[choice] - origin
+                    rough_ahead = float(rough[0] * tangent[0] + rough[1] * tangent[1])
+                    if rough_ahead < -3.5 or rough_ahead > best_dist + 3.5:
+                        continue
+                    if abs(float(rough[0] * tangent[1] - rough[1] * tangent[0])) > lateral_max + 0.14 * reach + 3.5:
+                        continue
+                    point = _ray_hit(origin, tangent, pts, choice)
+                    if point is None:
+                        point = pts[choice]
                     rel = point - origin
                     ahead = float(rel[0] * tangent[0] + rel[1] * tangent[1])
                     if ahead < 2.0 or ahead > reach or ahead >= best_dist:
                         continue
                     lateral = abs(float(rel[0] * tangent[1] - rel[1] * tangent[0]))
-                    if lateral > lateral_max:
+                    # 越远允许的横向偏差越大（约 ±8° 的锥），但始终是朝前方向。
+                    if lateral > lateral_max + 0.14 * ahead:
                         continue
-                    pts = probes[index]["pts"]
                     prev_i = max(0, choice - 1)
                     next_i = min(len(pts) - 1, choice + 1)
                     seg = pts[next_i] - pts[prev_i]
@@ -643,6 +895,36 @@ def _first_hit(probes, buckets, cell, owner, origin, tangent, reach, radius):
                     best_dist = ahead
                     best = (index, point.copy(), ahead)
     return best
+
+
+def _ink_support(ink: np.ndarray, start: np.ndarray, end: np.ndarray) -> float:
+    """补线沿途软墨线强度的中位数：阶段一在缺口处常有低于二值化门槛的弱响应。"""
+    dist = float(np.hypot(*(end - start)))
+    count = max(3, int(dist))
+    ts = np.linspace(0.0, 1.0, count + 2, dtype=np.float32)[1:-1, None]
+    samples = (start[None, :] * (1.0 - ts) + end[None, :] * ts).astype(np.float32)
+    return float(np.median(sample_bilinear(ink[..., None], samples)[:, 0]))
+
+
+def _ray_hit(origin, tangent, pts, choice: int):
+    """射线与探针折线在 choice 前后两段上的交点；没有就返回 None。"""
+    best = None
+    for k in (choice - 1, choice):
+        if k < 0 or k + 1 >= len(pts):
+            continue
+        a = pts[k]
+        b = pts[k + 1]
+        seg = b - a
+        denom = float(tangent[0] * seg[1] - tangent[1] * seg[0])
+        if abs(denom) < 1e-6:
+            continue
+        rel = a - origin
+        s = float(rel[0] * seg[1] - rel[1] * seg[0]) / denom
+        u = float(rel[0] * tangent[1] - rel[1] * tangent[0]) / denom
+        if s >= 0.0 and -0.05 <= u <= 1.05:
+            if best is None or s < best[0]:
+                best = (s, (a + seg * np.float32(np.clip(u, 0.0, 1.0))).astype(np.float32))
+    return None if best is None else best[1]
 
 
 def _extend_to(stroke: Stroke, at_start: bool, origin, tangent, point, dist: float) -> None:

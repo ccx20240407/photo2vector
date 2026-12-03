@@ -73,6 +73,7 @@ def fit_stroke(stroke: Stroke, params: dict) -> dict | None:
             return fast
     cusp = _detect_cusps(pts, radii, cusp, closed, float(params["cusp_angle_deg"]))
     smoothed = _smooth(pts, cusp, closed)
+    smoothed = _sharpen_corners(smoothed, cusp, closed, median_radius)
     if closed:
         commands, anchors = _fit_closed(smoothed, cusp, params)
     else:
@@ -113,7 +114,7 @@ def _short_commands(pts, params, locked: bool, depth: int):
     p1 = pts[-1]
     dev = max_deviation(pts, p0, p1)
     line_tol = max(0.85, 0.42 * float(params.get("r_med", 1.2))) * float(params["line_snap_scale"])
-    if len(pts) <= 3 or dev <= line_tol * 1.15:
+    if len(pts) <= 2 or dev <= line_tol * 1.15:
         return [{"op": "M", "p": _xy(p0)}, {"op": "L", "p": _xy(p1)}], [
             _anchor(p0, "endpoint", None, None),
             _anchor(p1, "endpoint", None, None),
@@ -122,15 +123,17 @@ def _short_commands(pts, params, locked: bool, depth: int):
         cubic = _fit_cubic(pts, 1)
         if cubic is not None and cubic["dev"] <= float(params["fit_tol"]) * 1.35:
             seg = _seg_from_fit(0, len(pts) - 1, {**cubic, "kind": "C", "p0": p0, "p1": p1}, False)
-            return _commands([seg], False)
-    if depth >= 2 or len(pts) < 8:
+            if _seg_error(seg, pts, False) <= float(params["fit_tol"]) * 1.35:
+                return _commands([seg], False)
+    if depth >= 3:
         anchors = [_anchor(p0, "endpoint", None, None), _anchor(p1, "endpoint", None, None)]
         return [{"op": "M", "p": _xy(p0)}, {"op": "L", "p": _xy(p1)}], anchors
     rel = pts - p0
     chord = p1 - p0
     length = float(np.hypot(chord[0], chord[1]))
     dist = np.hypot(rel[:, 0], rel[:, 1]) if length < 1e-6 else np.abs(rel[:, 0] * chord[1] - rel[:, 1] * chord[0]) / max(length, 1e-6)
-    pivot = int(np.clip(int(np.argmax(dist)), 2, len(pts) - 3))
+    # 短笔画放不进一段时在最远点折一次（RDP），宁可多一个锚点也不把弯线拉直。
+    pivot = int(np.clip(int(np.argmax(dist)), 1, len(pts) - 2))
     left_c, left_a = _short_commands(pts[: pivot + 1], params, False, depth + 1)
     right_c, right_a = _short_commands(pts[pivot:], params, locked, depth + 1)
     commands = [left_c[0]]
@@ -140,9 +143,8 @@ def _short_commands(pts, params, locked: bool, depth: int):
     if len(left_a) > 2:
         anchors.extend(left_a[1:-1])
     joint = dict(left_a[-1])
-    joint["kind"] = "cusp" if float(dist[pivot]) > 0.55 * float(params["cusp_angle_deg"]) else "smooth"
-    if right_a[-1].get("h_in") and joint["kind"] == "smooth":
-        pass
+    turn = angle_between(pts[pivot] - pts[max(0, pivot - 3)], pts[min(len(pts) - 1, pivot + 3)] - pts[pivot])
+    joint["kind"] = "cusp" if turn > float(params["cusp_angle_deg"]) else "smooth"
     if len(right_a) > 1 and "h_out" in right_a[0]:
         joint["h_out"] = right_a[0]["h_out"]
     if "h_in" in left_a[-1]:
@@ -188,6 +190,49 @@ def _detect_cusps(pts, radii, cusp, closed: bool, angle_deg: float) -> np.ndarra
         cusp[0] = False
         cusp[-1] = False
     return cusp
+
+
+def _sharpen_corners(pts: np.ndarray, cusp: np.ndarray, closed: bool, radius: float) -> np.ndarray:
+    """骨架在拐角处被细化成小圆角，尖角锚点落在圆角上。两侧各取一段直的，用交点替换锚点。"""
+    out = pts.copy()
+    count = len(pts)
+    skip = int(np.clip(round(radius + 2.0), 2, 6))
+    span = 10
+    for index in np.flatnonzero(cusp):
+        if not closed and (index - skip - span < 0 or index + skip + span >= count):
+            continue
+        if count < 2 * (skip + span) + 2:
+            continue
+        before = pts[[(index - skip - k) % count for k in range(span, -1, -1)]]
+        after = pts[[(index + skip + k) % count for k in range(span + 1)]]
+        line_a = _line_fit(before)
+        line_b = _line_fit(after)
+        if line_a is None or line_b is None:
+            continue
+        corner = _intersect(line_a, line_b)
+        if corner is None or float(np.hypot(*(corner - pts[index]))) > 1.5 * radius + 2.5:
+            continue
+        out[index] = corner
+    return out
+
+
+def _line_fit(pts: np.ndarray):
+    center = pts.mean(axis=0)
+    direction = principal_axis(pts, pts[-1] - pts[0])
+    rel = pts - center
+    if float(np.abs(rel[:, 0] * direction[1] - rel[:, 1] * direction[0]).max()) > 0.9:
+        return None
+    return center, direction
+
+
+def _intersect(line_a, line_b):
+    (pa, da), (pb, db) = line_a, line_b
+    denom = float(da[0] * db[1] - da[1] * db[0])
+    if abs(denom) < 0.35:
+        return None
+    rel = pb - pa
+    t = float(rel[0] * db[1] - rel[1] * db[0]) / denom
+    return (pa + da * t).astype(np.float32)
 
 
 def _suppress(indices: list[int], turn: np.ndarray, gap: int, count: int, closed: bool) -> list[int]:
@@ -258,7 +303,7 @@ def _fit_open(pts: np.ndarray, cusp: np.ndarray, params: dict):
     for left, right in zip(cuts[:-1], cuts[1:]):
         segs.extend(_segments_along(pts, left, right, params, bool(cusp[right]) and right != len(pts) - 1))
     segs = _merge(segs, pts, params)
-    _g1(segs, closed=False)
+    _g1(segs, closed=False, pts=pts, tol=float(params["fit_tol"]))
     return _commands(segs, closed=False)
 
 
@@ -281,7 +326,7 @@ def _fit_closed(pts: np.ndarray, cusp: np.ndarray, params: dict):
     segs = _merge(segs, work, params)
     if len(segs) >= 2 and not segs[-1].lock_end:
         segs = _merge_wrap(segs, work, params)
-    _g1(segs, closed=True)
+    _g1(segs, closed=True, pts=work, tol=float(params["fit_tol"]))
     return _commands(segs, closed=True)
 
 
@@ -480,16 +525,51 @@ def _merge_wrap(segs: list[Seg], work: np.ndarray, params: dict) -> list[Seg]:
     return middle + [joined]
 
 
-def _g1(segs: list[Seg], closed: bool) -> None:
+def _g1(segs: list[Seg], closed: bool, pts: np.ndarray | None = None, tol: float = 0.0) -> None:
     if len(segs) < 2 and not (closed and len(segs) == 1):
         return
     pairs = [(segs[index], segs[index + 1]) for index in range(len(segs) - 1) if not segs[index].lock_end]
     if closed and segs and not segs[-1].lock_end and len(segs) >= 2:
         pairs.append((segs[-1], segs[0]))
     for prev, nxt in pairs:
+        saved = (prev.h2, nxt.p0, nxt.h1)
         _align(prev, nxt)
+        if pts is None or tol <= 0.0:
+            continue
+        # 强行 G1 会把真实的钝角拉成鼓包：拉偏超出容差就退回，记为尖角锚点。
+        limit = tol * 1.15 + 0.25
+        if _seg_error(prev, pts, closed) > max(limit, prev.dev) or _seg_error(nxt, pts, closed) > max(limit, nxt.dev):
+            prev.h2, nxt.p0, nxt.h1 = saved
+            nxt.p0 = prev.p1.astype(np.float32)
+            prev.lock_end = True
     if closed and len(segs) == 1 and segs[0].kind == "C" and not segs[0].lock_end:
         _align_loop(segs[0])
+
+
+def _seg_points(seg: Seg, pts: np.ndarray, closed: bool) -> np.ndarray:
+    if seg.i1 > seg.i0:
+        return pts[seg.i0 : seg.i1 + 1]
+    if closed:
+        return np.vstack((pts[seg.i0 :], pts[1 : seg.i1 + 1]))
+    return pts[seg.i0 : seg.i0 + 1]
+
+
+def _seg_error(seg: Seg, pts: np.ndarray, closed: bool) -> float:
+    """原始点到已定型线段的最大距离（双向取较大者）。"""
+    chunk = _seg_points(seg, pts, closed)
+    if len(chunk) == 0:
+        return 0.0
+    if seg.kind == "C" and seg.h1 is not None and seg.h2 is not None:
+        span = float(np.linalg.norm(seg.h1 - seg.p0) + np.linalg.norm(seg.h2 - seg.h1) + np.linalg.norm(seg.p1 - seg.h2))
+        count = int(np.clip(span * 1.5, 8, 400))
+        curve = eval_cubic(np.linspace(0.0, 1.0, count, dtype=np.float32), seg.p0, seg.h1, seg.h2, seg.p1)
+    else:
+        span = float(np.linalg.norm(seg.p1 - seg.p0))
+        count = int(np.clip(span * 1.5, 2, 400))
+        t = np.linspace(0.0, 1.0, count, dtype=np.float32)[:, None]
+        curve = seg.p0[None, :] * (1.0 - t) + seg.p1[None, :] * t
+    dist = np.hypot(chunk[:, None, 0] - curve[None, :, 0], chunk[:, None, 1] - curve[None, :, 1])
+    return float(max(dist.min(axis=1).max(), dist.min(axis=0).max()))
 
 
 def _align(prev: Seg, nxt: Seg) -> None:

@@ -121,7 +121,7 @@ def _topology(ink, lab, internal, source_key: str):
     graph = extract_skeleton_graph(ink, float(internal["mask_threshold"]))
     prune_barbs(graph, internal)
     strokes = trace_strokes(graph, float(internal["max_turn_deg"]))
-    strokes, _welds = weld_gaps(strokes, lab, float(internal["gap_max_px"]))
+    strokes, _welds = weld_gaps(strokes, lab, float(internal["gap_max_px"]), ink)
     strokes, collapsed = collapse_highlights(strokes, lab, bool(internal["highlight_collapse"]))
     score_strokes(strokes, lab)
     payload = (strokes, int(collapsed))

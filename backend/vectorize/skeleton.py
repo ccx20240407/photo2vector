@@ -80,6 +80,7 @@ def extract_skeleton_graph(ink: np.ndarray, threshold: float = 0.32) -> Skeleton
     skel = cv2.ximgproc.thinning(mask_u8, cv2.ximgproc.THINNING_ZHANGSUEN) > 0
     if not np.any(skel):
         return graph
+    skel = _strip_staircase(skel)
     height, width = skel.shape
     skel_u8 = skel.astype(np.uint8)
     neighbor_count = cv2.filter2D(skel_u8, cv2.CV_16S, np.ones((3, 3), np.uint8), borderType=cv2.BORDER_CONSTANT)
@@ -117,6 +118,74 @@ def prune_barbs(graph: SkeletonGraph, params: dict) -> SkeletonGraph:
     _dissolve_degree_two(graph)
     _drop_isolated_short(graph, float(params["min_stroke_len"]))
     return graph
+
+
+# 3×3 邻域位次：0..7 = NW, N, NE, W, E, SW, S, SE（与 geom._OFFSETS 一致）。
+_RING = ((-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1))
+
+
+def _simple_lut() -> np.ndarray:
+    """8 连通前景 / 4 连通背景下的“简单点”查找表：删掉它不改变拓扑，也不是端点。"""
+    lut = np.zeros(256, np.bool_)
+    for code in range(256):
+        fg = {_RING[k] for k in range(8) if code >> k & 1}
+        if len(fg) < 2:
+            continue
+        bg = {_RING[k] for k in range(8) if not code >> k & 1}
+        if _components(fg, eight=True) != 1:
+            continue
+        touching = [comp for comp in _component_sets(bg, eight=False) if any(abs(y) + abs(x) == 1 for y, x in comp)]
+        lut[code] = len(touching) == 1
+    return lut
+
+
+def _component_sets(cells: set, eight: bool) -> list[set]:
+    left = set(cells)
+    out = []
+    while left:
+        seed = left.pop()
+        comp = {seed}
+        stack = [seed]
+        while stack:
+            y, x = stack.pop()
+            for other in list(left):
+                dy, dx = abs(other[0] - y), abs(other[1] - x)
+                if (max(dy, dx) == 1) if eight else (dy + dx == 1):
+                    left.discard(other)
+                    comp.add(other)
+                    stack.append(other)
+        out.append(comp)
+    return out
+
+
+def _components(cells: set, eight: bool) -> int:
+    return len(_component_sets(cells, eight))
+
+
+_SIMPLE = _simple_lut()
+
+
+def _strip_staircase(skel: np.ndarray) -> np.ndarray:
+    """Zhang-Suen 留下的 4 连通台阶，每个台阶角都有 3 个邻居，会被误当成交点。
+    顺序删掉其中的简单点，得到 8 连通的单像素骨架；真交点和端点不动。"""
+    skel = np.ascontiguousarray(skel, dtype=np.uint8)
+    height, width = skel.shape
+    pad = np.zeros((height + 2, width + 2), np.uint8)
+    pad[1:-1, 1:-1] = skel
+    weights = np.array([1, 2, 4, 8, 16, 32, 64, 128], np.int32)
+    for _round in range(3):
+        count = cv2.filter2D(pad, cv2.CV_16S, np.ones((3, 3), np.uint8), borderType=cv2.BORDER_CONSTANT)
+        ys, xs = np.nonzero((pad > 0) & (count >= 4))
+        removed = 0
+        for y, x in zip(ys.tolist(), xs.tolist()):
+            ring = pad[y - 1 : y + 2, x - 1 : x + 2].reshape(-1)
+            code = int(np.dot(np.delete(ring, 4).astype(np.int32), weights))
+            if _SIMPLE[code]:
+                pad[y, x] = 0
+                removed += 1
+        if removed == 0:
+            break
+    return pad[1:-1, 1:-1] > 0
 
 
 def _cluster_junctions(junction_mask: np.ndarray, radii: np.ndarray) -> np.ndarray:
