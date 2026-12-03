@@ -22,41 +22,7 @@ def build_shapes(partition: dict, shape_fit_tol: float, display_size: tuple[int,
     labels = partition["labels"]
     height, width = labels.shape
     disp_w, disp_h = display_size
-    area = partition["area"]
-    sal = partition["saliency"]
-    chroma = partition["chroma"]
-    parent, minx, miny, maxx, maxy = _parents(labels, area)
-    depth = _depths(parent)
-    total = float(max(height * width, 1))
-    comps = []
-    for index in range(len(area)):
-        if area[index] <= 0 or maxx[index] < 0:
-            continue
-        touches = bool(minx[index] <= 0 or miny[index] <= 0 or maxx[index] >= width - 1 or maxy[index] >= height - 1)
-        comps.append(
-            {
-                "id": index,
-                "area": float(area[index]),
-                "saliency": float(sal[index]),
-                "chroma": float(chroma[index]),
-                "fill": partition["hex"][index],
-                "parent": int(parent[index]),
-                "depth": int(depth[index]),
-                "touches": touches,
-                "is_fg": bool(sal[index] >= 0.24 or (chroma[index] > 0.075 and sal[index] >= 0.14)),
-            }
-        )
-    _assign_groups(comps)
-    ordered = sorted(comps, key=lambda item: (_band(item), item["depth"], -item["area"], item["chroma"], item["id"]))
-    for z, comp in enumerate(ordered, start=1):
-        comp["z"] = z
-    by_id = {comp["id"]: comp for comp in comps}
-    children: dict[int, list[int]] = {comp["id"]: [] for comp in comps}
-    for comp in comps:
-        parent_id = comp["parent"]
-        if parent_id in by_id and parent_id != comp["id"]:
-            children[parent_id].append(comp["id"])
-    descendants = {comp["id"]: _collect(comp["id"], children) for comp in comps}
+    comps, ordered, descendants, (minx, miny, maxx, maxy) = layer_plan(partition)
     z_lut = np.zeros(int(labels.max()) + 1, np.int16)
     for comp in comps:
         z_lut[comp["id"]] = comp["z"]
@@ -100,6 +66,47 @@ def build_shapes(partition: dict, shape_fit_tol: float, display_size: tuple[int,
         "shape_anchors": anchor_total,
     }
     return shapes, ground, stats
+
+
+def layer_plan(partition: dict):
+    """区域的父子树、分组和 z 序；叠纸与共享弧两种几何共用。"""
+    labels = partition["labels"]
+    height, width = labels.shape
+    area = partition["area"]
+    sal = partition["saliency"]
+    chroma = partition["chroma"]
+    parent, minx, miny, maxx, maxy = _parents(labels, area)
+    depth = _depths(parent)
+    comps = []
+    for index in range(len(area)):
+        if area[index] <= 0 or maxx[index] < 0:
+            continue
+        touches = bool(minx[index] <= 0 or miny[index] <= 0 or maxx[index] >= width - 1 or maxy[index] >= height - 1)
+        comps.append(
+            {
+                "id": index,
+                "area": float(area[index]),
+                "saliency": float(sal[index]),
+                "chroma": float(chroma[index]),
+                "fill": partition["hex"][index],
+                "parent": int(parent[index]),
+                "depth": int(depth[index]),
+                "touches": touches,
+                "is_fg": bool(sal[index] >= 0.24 or (chroma[index] > 0.075 and sal[index] >= 0.14)),
+            }
+        )
+    _assign_groups(comps)
+    ordered = sorted(comps, key=lambda item: (_band(item), item["depth"], -item["area"], item["chroma"], item["id"]))
+    for z, comp in enumerate(ordered, start=1):
+        comp["z"] = z
+    by_id = {comp["id"]: comp for comp in comps}
+    children: dict[int, list[int]] = {comp["id"]: [] for comp in comps}
+    for comp in comps:
+        parent_id = comp["parent"]
+        if parent_id in by_id and parent_id != comp["id"]:
+            children[parent_id].append(comp["id"])
+    descendants = {comp["id"]: _collect(comp["id"], children) for comp in comps}
+    return comps, ordered, descendants, (minx, miny, maxx, maxy)
 
 
 def assemble(shapes: list[dict], strokes: list[dict], params: dict, size: tuple[int, int], ground: str) -> str:
@@ -157,12 +164,15 @@ def rasterize(
     if draw_shapes:
         for shape in shapes:
             color = _hex_rgb(shape["fill"])
-            for poly in _polygons(shape["commands"], 1.35):
-                if len(poly) < 3:
-                    continue
-                cnt = np.round(poly).astype(np.int32).reshape(-1, 1, 2)
-                cv2.fillPoly(canvas, [cnt], color.tolist())
-                cv2.fillPoly(cover, [cnt], 1)
+            # 同一形状的子路径一次填充（奇偶规则），洞才会留空。
+            cnts = [
+                np.round(poly).astype(np.int32).reshape(-1, 1, 2)
+                for poly in _polygons(shape["commands"], 1.35)
+                if len(poly) >= 3
+            ]
+            if cnts:
+                cv2.fillPoly(canvas, cnts, color.tolist())
+                cv2.fillPoly(cover, cnts, 1)
     if draw_strokes:
         for stroke in strokes:
             color = _hex_rgb(stroke.get("hex") or stroke_hex(stroke["darker_lab"], stroke.get("mode", "colored")))
@@ -229,12 +239,14 @@ def _parents(labels: np.ndarray, area: np.ndarray):
     maxx = np.full(count, -1, np.int32)
     miny = np.full(count, height, np.int32)
     maxy = np.full(count, -1, np.int32)
-    ys, xs = np.indices((height, width))
-    flat = labels.ravel()
-    np.minimum.at(minx, flat, xs.ravel())
-    np.maximum.at(maxx, flat, xs.ravel())
-    np.minimum.at(miny, flat, ys.ravel())
-    np.maximum.at(maxy, flat, ys.ravel())
+    # 各标签的外接框（与逐像素 min/max 结果相同，find_objects 快一个量级）
+    from scipy.ndimage import find_objects
+
+    for index, box in enumerate(find_objects(labels + 1, max_label=count)):
+        if box is None:
+            continue
+        miny[index], maxy[index] = box[0].start, box[0].stop - 1
+        minx[index], maxx[index] = box[1].start, box[1].stop - 1
     kernel = np.ones((3, 3), np.uint8)
     for index in range(count):
         if index >= len(area) or area[index] < 24 or maxx[index] < 0:
@@ -711,14 +723,18 @@ def _display(visible: bool) -> str:
 def _polygons(commands: list[dict], step: float) -> list[np.ndarray]:
     if not commands:
         return []
-    pts = _flatten(commands, step)
-    if len(pts) < 2:
-        return []
-    splits = [0]
-    cursor = 0
-    # _flatten 已经连成一条序列；闭合路径直接整段填充。
-    _ = splits, cursor
-    return [pts]
+    # 按 M 拆成子路径（共享弧几何的洞是独立子路径），各自展平。
+    groups: list[list[dict]] = []
+    for cmd in commands:
+        if cmd.get("op") == "M" or not groups:
+            groups.append([])
+        groups[-1].append(cmd)
+    polys = []
+    for group in groups:
+        pts = _flatten(group, step)
+        if len(pts) >= 2:
+            polys.append(pts)
+    return polys
 
 
 def _hex_rgb(value: str) -> np.ndarray:

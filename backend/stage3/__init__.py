@@ -9,6 +9,7 @@ from collections import OrderedDict
 import cv2
 import numpy as np
 
+from stage3 import arcs as arc_geometry
 from stage3.edge_routing import dam_polylines, measure, select, stroke_hex
 from stage3.paperstack import assemble, build_shapes, rasterize
 from stage3.rd_partition import RD_DEFAULTS
@@ -31,6 +32,8 @@ DEFAULTS = {
     "shade_threshold": 0.13,
     # 分块后端："rd" 率失真合并；"legacy" 旧的主体分区 + 定额合并。
     "partition_mode": "rd",
+    # 色块几何："arcs" 共享边界弧（每段边界只拟合一次）；"stack" 旧的逐区域描轮廓叠纸。
+    "geometry_mode": "arcs",
     **RD_DEFAULTS,
 }
 
@@ -83,6 +86,8 @@ def parse_params(raw: dict | None) -> dict:
     params["palette_k"] = int(round(params["palette_k"]))
     if params["partition_mode"] not in {"rd", "legacy"}:
         params["partition_mode"] = "rd"
+    if params["geometry_mode"] not in {"arcs", "stack"}:
+        params["geometry_mode"] = "arcs"
     return params
 
 
@@ -123,7 +128,7 @@ def illustrate(
     )
     region_ms = (time.perf_counter() - t0) * 1000.0
     t0 = time.perf_counter()
-    shapes, ground, shape_stats, hits["geometry"] = _geometry(
+    shapes, ground, shape_stats, arc_data, hits["geometry"] = _geometry(
         partition, user, (disp_w, disp_h), source_key, paths_key, (work_w, work_h)
     )
     geometry_ms = (time.perf_counter() - t0) * 1000.0
@@ -182,6 +187,8 @@ def illustrate(
         "palette": partition["palette"],
         "illustration_stats": stats,
         "shapes": shapes,
+        # 共享边界弧（geometry_mode="arcs" 时）：{"arcs": [...], "junctions": [...]}，供线面共轨使用
+        "arcs": arc_data,
         "previews": {
             "saliency": heat,
             "p0": p0,
@@ -297,6 +304,7 @@ def _geometry(partition, params, display_size, source_key: str, paths_key: str, 
         display_size,
         *_partition_key(params),
         round(float(params["shape_fit_tol"]), 3),
+        params["geometry_mode"],
     )
     if source_key and paths_key:
         with _LOCK:
@@ -304,14 +312,18 @@ def _geometry(partition, params, display_size, source_key: str, paths_key: str, 
             if found is not None:
                 _GEOM.move_to_end(key)
                 return (*found, True)
-    shapes, ground, stats = build_shapes(partition, float(params["shape_fit_tol"]), display_size)
+    if params["geometry_mode"] == "arcs":
+        shapes, ground, stats, arc_data = arc_geometry.build_shapes(partition, float(params["shape_fit_tol"]), display_size)
+    else:
+        shapes, ground, stats = build_shapes(partition, float(params["shape_fit_tol"]), display_size)
+        arc_data = None
     if source_key and paths_key:
         with _LOCK:
-            _GEOM[key] = (shapes, ground, stats)
+            _GEOM[key] = (shapes, ground, stats, arc_data)
             _GEOM.move_to_end(key)
             while len(_GEOM) > _LIMIT:
                 _GEOM.popitem(last=False)
-    return shapes, ground, stats, False
+    return shapes, ground, stats, arc_data, False
 
 
 def _fit_preview(rgb: np.ndarray, size: tuple[int, int], nearest: bool) -> np.ndarray:
@@ -344,6 +356,9 @@ def _coerce(key: str, value, fallback):
         if key == "partition_mode":
             text = str(value).strip().lower()
             return text if text in {"rd", "legacy"} else fallback
+        if key == "geometry_mode":
+            text = str(value).strip().lower()
+            return text if text in {"arcs", "stack"} else fallback
         if key in {"palette_k", "rd_regions", "rd_palette", "rd_seeds", "rd_refine", "rd_min_regions"}:
             lo, hi = _RANGES[key]
             return int(min(hi, max(lo, round(float(value)))))
