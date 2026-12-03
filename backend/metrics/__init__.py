@@ -9,9 +9,9 @@ import time
 
 import numpy as np
 
-from metrics import boundary, color, render, strokes, svgstats
+from metrics import boundary, color, render, strokes, style, svgstats
 
-__all__ = ["score", "boundary", "color", "render", "strokes", "svgstats"]
+__all__ = ["score", "boundary", "color", "render", "strokes", "style", "svgstats"]
 
 
 def score(
@@ -28,6 +28,7 @@ def score(
     ink：阶段一软墨线（任意分辨率，强度 0..1），用作边界参考；缺省时跳过边界覆盖。
     paths：阶段二 vector_data["paths"]（画布坐标）；缺省时跳过笔画连续性。
     previews：{"final": rgb, "shapes": rgb} 内部预览；缺省时跳过一致性。
+    风格指标（style.*）总是计算；有墨线时假轮廓另把墨线当作边缘支持。
     """
     started = time.perf_counter()
     size = tuple(int(v) for v in (canvas or render.svg_size(svg_text)))
@@ -48,9 +49,9 @@ def score(
     }
 
     skel = None
+    crisp_full = render.render(svg_text, size, crisp=True)
+    crisp_shapes = render.render(shapes_svg, size, crisp=True)
     if ink is not None:
-        crisp_full = render.render(svg_text, size, crisp=True)
-        crisp_shapes = render.render(shapes_svg, size, crisp=True)
         skel = boundary.ink_skeleton(ink, size)
         fills = boundary.fill_boundaries(crisp_shapes)
         lines = boundary.stroke_pixels(crisp_full, crisp_shapes)
@@ -72,6 +73,9 @@ def score(
         if previews.get("shapes") is not None:
             record["consistency"]["shapes"] = color.consistency(shapes, np.asarray(previews["shapes"]))
 
-    record["timings_ms"] = {"metrics": round((time.perf_counter() - started) * 1000.0, 1)}
-    artefacts = {"heatmap": color.heatmap(reference, full, de_full, blob_mask), "full": full, "shapes": shapes}
+    style_started = time.perf_counter()
+    record["style"], style_art = style.style_metrics(svg_text, size, reference, crisp_shapes, crisp_full, full, skel)
+    now = time.perf_counter()
+    record["timings_ms"] = {"metrics": round((now - started) * 1000.0, 1), "style": round((now - style_started) * 1000.0, 1)}
+    artefacts = {"heatmap": color.heatmap(reference, full, de_full, blob_mask), "full": full, "shapes": shapes, **style_art}
     return record, artefacts

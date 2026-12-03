@@ -11,6 +11,9 @@
   python backend/run_metrics.py --svg other.svg --image photo.jpg      # 给任意外部 SVG 打分
   python backend/run_metrics.py --save-baseline docs/metrics/baseline.json
   python backend/run_metrics.py --compare docs/metrics/baseline-2026-12-03-all.json
+  python backend/run_metrics.py --style-of ref.png out.svg       # 只用位图能量的风格性质（参考插画、任意渲染）
+
+风格指标（style.*）只供参考：--compare 列出它们的变化，但不判回归。
 """
 
 from __future__ import annotations
@@ -72,6 +75,41 @@ HEADLINE = [
     ("錨點", "complexity.shape_anchors"),
     ("SVG KB", "complexity.svg_bytes"),
     ("一致性", "consistency.final.mean"),
+]
+
+# 风格指标（绘制层）摘要表；--compare 只报告变化，不判回归。
+STYLE_HEADLINE = [
+    ("填色", "style.palette.fills"),
+    ("色·90%", "style.palette.colors_90"),
+    ("色·95%", "style.palette.colors_95"),
+    ("色系·95%", "style.palette.families_95"),
+    ("明度檔", "style.palette.steps_mean"),
+    ("假輪廓", "style.false_contour.unsupported_share"),
+    ("假輪廓長", "style.false_contour.unsupported_per_diag"),
+    ("直線", "style.geometry.shapes.straight_share"),
+    ("圓弧", "style.geometry.shapes.arc_share"),
+    ("拐點/100px", "style.geometry.shapes.inflections_per_100px"),
+    ("多餘轉角", "style.geometry.shapes.excess_turn_deg_per_100px"),
+    ("錨點/塊", "style.geometry.shapes.anchors_per_shape"),
+    ("線寬眾數", "style.lines.width_modal_share"),
+    ("有線邊界", "style.lines.boundary_stroked_share"),
+    ("線在邊界", "style.lines.stroke_on_boundary_share"),
+    ("平塗", "style.raster.flat_share"),
+]
+
+# --style-of 位图模式的表头
+RASTER_HEADLINE = [
+    ("平塗", "flat_share"),
+    ("色·90%", "palette.colors_90"),
+    ("色·95%", "palette.colors_95"),
+    ("色系", "palette.families"),
+    ("色系·95%", "palette.families_95"),
+    ("中性", "palette.neutral_share"),
+    ("明度檔", "palette.steps_mean"),
+    ("明度檔max", "palette.steps_max"),
+    ("細暗線", "lines.thin_dark_share"),
+    ("細暗線長", "lines.thin_dark_length_diag"),
+    ("線寬px", "lines.thin_dark_width_px"),
 ]
 
 
@@ -164,6 +202,32 @@ def score_external(name: str, svg_path: Path, image_path: Path, out_dir: Path, u
 
 def _write_images(name: str, art: dict, out_dir: Path) -> None:
     Image.fromarray(art["heatmap"]).save(out_dir / f"heat_{_safe(name)}.png", optimize=True)
+    if art.get("false_contour") is not None:  # 假轮廓：绿 = 原图有边缘，蓝 = 只有墨线支持，红 = 无支持
+        Image.fromarray(art["false_contour"]).save(out_dir / f"fc_{_safe(name)}.png", optimize=True)
+
+
+def style_of(paths: list[Path]) -> dict:
+    """位图模式：图片直接读；.svg 按自身尺寸（长边不超过 MAX_SIDE）用 resvg 渲染后再量。"""
+    from metrics import style
+
+    out = {}
+    for path in paths:
+        if path.suffix.lower() == ".svg":
+            svg_text = path.read_text(encoding="utf-8")
+            native = render.svg_size(svg_text)
+            scale = min(1.0, MAX_SIDE / float(max(native)))
+            rgb = render.render(svg_text, (max(1, round(native[0] * scale)), max(1, round(native[1] * scale))))
+        else:
+            rgb = np.asarray(Image.open(path).convert("RGB"))
+        out[path.name] = style.raster_style(rgb)
+        out[path.name]["size"] = [int(rgb.shape[1]), int(rgb.shape[0])]
+    return out
+
+
+def style_of_table(results: dict, markdown: bool = False) -> str:
+    header = ["圖"] + [label for label, _ in RASTER_HEADLINE]
+    rows = [[name] + [_fmt(lab, _get(rec, key)) for lab, key in RASTER_HEADLINE] for name, rec in results.items()]
+    return _render_table(header, rows, markdown)
 
 
 def _safe(name: str) -> str:
@@ -176,7 +240,7 @@ def _safe(name: str) -> str:
 def flatten(record: dict, prefix: str = "") -> dict:
     flat = {}
     for key, value in record.items():
-        if key in {"timings_ms", "pipeline_stats", "canvas", "svg_native_size"}:
+        if key in {"timings_ms", "pipeline_stats", "canvas", "svg_native_size", "families_detail"}:
             continue
         name = f"{prefix}{key}"
         if isinstance(value, dict):
@@ -213,7 +277,7 @@ def compare(current: dict, baseline: dict, scale: float = 1.0) -> tuple[list[str
         cur_flat, base_flat = flatten(record), flatten(base)
         lines.append(f"[{name}]")
         for key in sorted(cur_flat):
-            if key not in base_flat:
+            if key not in base_flat or key.startswith("style."):
                 continue
             cur, old = cur_flat[key], base_flat[key]
             delta = cur - old
@@ -229,7 +293,31 @@ def compare(current: dict, baseline: dict, scale: float = 1.0) -> tuple[list[str
                     mark = "  (改善)"
             if abs(delta) > 0 or mark:
                 lines.append(f"  {key:40s} {old:12.5g} -> {cur:12.5g}  Δ {delta:+.5g}{mark}")
+    lines += style_delta_lines(current, baseline, common)
     return lines, fails, warns
+
+
+def style_delta_lines(current: dict, baseline: dict, common: list[str]) -> list[str]:
+    """风格指标的变化：只供参考，不判回归（门槛要等 M-1 量出现状后再定）。"""
+    keys = [key for _label, key in STYLE_HEADLINE]
+    has = [n for n in common if _get(baseline["samples"][n], "style") is not None]
+    if not has:
+        return ["風格指標：基線里沒有 style 塊，跳過"] if common else []
+    out = ["風格指標變化（只供參考，不判回歸）："]
+    for name in has:
+        cur, old = current["samples"][name], baseline["samples"][name]
+        diffs = []
+        for label, key in STYLE_HEADLINE:
+            a, b = _get(old, key), _get(cur, key)
+            if isinstance(a, (int, float)) and isinstance(b, (int, float)) and a != b:
+                diffs.append(f"{label} {_fmt(label, a)}→{_fmt(label, b)}")
+        out.append(f"  [{name}] " + ("；".join(diffs) if diffs else "無變化"))
+    for label, key in STYLE_HEADLINE:
+        a = [_get(baseline["samples"][n], key) for n in has]
+        b = [_get(current["samples"][n], key) for n in has]
+        if all(isinstance(v, (int, float)) for v in a + b) and a != b:
+            out.append(f"  均值 {label:10s} {np.mean(a):10.4g} -> {np.mean(b):10.4g}")
+    return out
 
 
 def _get(record: dict, dotted: str):
@@ -266,7 +354,7 @@ def aggregate(report: dict) -> dict:
         if not names:
             continue
         row = {"n": len(names)}
-        for _label, key in HEADLINE:
+        for _label, key in HEADLINE + STYLE_HEADLINE:
             vals = [_get(report["samples"][n], key) for n in names]
             vals = [v for v in vals if isinstance(v, (int, float))]
             if vals:
@@ -278,22 +366,30 @@ def aggregate(report: dict) -> dict:
 AGG_LABEL = {"tune": "均值·調參集", "holdout": "均值·留出集", "all": "均值·全部"}
 
 
-def _rows(report: dict) -> list[list[str]]:
+def _rows(report: dict, columns: list) -> list[list[str]]:
     meta = report.get("meta") or {}
     rows = []
     for name, record in report["samples"].items():
         info = meta.get(name) or {}
-        rows.append([info.get("short", name), info.get("split", "-")] + [_fmt(lab, _get(record, key)) for lab, key in HEADLINE])
+        rows.append([info.get("short", name), info.get("split", "-")] + [_fmt(lab, _get(record, key)) for lab, key in columns])
     agg = report.get("aggregate") or {}
     for group in ("tune", "holdout", "all"):
         if group in agg:
-            rows.append([f"{AGG_LABEL[group]}（{agg[group]['n']}）", ""] + [_fmt(lab, agg[group].get(key)) for lab, key in HEADLINE])
+            rows.append([f"{AGG_LABEL[group]}（{agg[group]['n']}）", ""] + [_fmt(lab, agg[group].get(key)) for lab, key in columns])
     return rows
 
 
-def table(report: dict, markdown: bool = False) -> str:
-    header = ["樣張", "集"] + [label for label, _ in HEADLINE]
-    rows = _rows(report)
+def table(report: dict, markdown: bool = False, columns: list | None = None) -> str:
+    columns = columns or HEADLINE
+    header = ["樣張", "集"] + [label for label, _ in columns]
+    return _render_table(header, _rows(report, columns), markdown)
+
+
+def style_table(report: dict, markdown: bool = False) -> str:
+    return table(report, markdown, STYLE_HEADLINE)
+
+
+def _render_table(header: list[str], rows: list[list[str]], markdown: bool) -> str:
     if markdown:
         out = ["| " + " | ".join(header) + " |", "|" + "---|" * len(header)]
         out += ["| " + " | ".join(row) + " |" for row in rows]
@@ -319,6 +415,10 @@ def markdown(report: dict) -> str:
         "## 摘要",
         "",
         table(report, markdown=True),
+        "",
+        "## 風格指標（繪制層，只供參考）",
+        "",
+        style_table(report, markdown=True),
         "",
         "## 全部數值",
         "",
@@ -405,7 +505,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--save-baseline", type=Path, help="把本次结果另存为基线 JSON（同名 .md 一并写出）")
     parser.add_argument("--compare", type=Path, help="与基线 JSON 对比；有指标回归超过容差时退出码为 1")
     parser.add_argument("--tolerance-scale", type=float, default=1.0, help="所有回归容差乘以此系数")
+    parser.add_argument("--style-of", nargs="+", type=Path, metavar="IMAGE",
+                        help="位图模式：只量能从位图得到的风格性质（参考插画、任意图片或 SVG 渲染），不跑管线")
     args = parser.parse_args(argv)
+    if args.style_of:
+        results = style_of(args.style_of)
+        print(style_of_table(results), flush=True)
+        args.out.mkdir(parents=True, exist_ok=True)
+        path = args.out / f"{args.tag}_style_of.json"
+        path.write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8")
+        print(f"\n写出 {path}", flush=True)
+        return 0
 
     try:
         stage2, stage3 = parse_kv(args.stage2), parse_kv(args.stage3)
@@ -458,6 +568,7 @@ def main(argv: list[str] | None = None) -> int:
         write_overview(panels, meta, overview)
         print(f"總覽 {overview}", flush=True)
     print("\n" + table(report), flush=True)
+    print("\n風格指標（只供參考）\n" + style_table(report), flush=True)
     json_text = json.dumps(report, ensure_ascii=False, indent=2)
     (args.out / f"{args.tag}.json").write_text(json_text, encoding="utf-8")
     (args.out / f"{args.tag}.md").write_text(markdown(report), encoding="utf-8")
