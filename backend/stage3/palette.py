@@ -1,0 +1,855 @@
+"""配色（D-2）：在分区和几何之间，把每个区域的颜色换成一套小而有组织的调色盘。
+
+- 一：色系。受光（固有色）区域的颜色按面积 × 主体度加权，在按明度归一的色品平面上凝聚聚类；
+  色度太低的另成中性色系。色系数由数据决定，不超过 pal_families。
+- 二：明度档。每个色相组内按明度做加权的一维最优分段（k-means / Jenks），不超过 pal_steps 档，
+  相邻两档的明度差至少 pal_step_gap，相近的颜色并成一档；组内各色系共用这几档明度。
+- 三：每个（色系, 明度档）一种颜色，色相、色度取成员的加权中位数，全图同一档同一种颜色。
+- 四：色度整理：彩色档的色度乘 1 + pal_chroma，并且不低于 pal_chroma_floor（干净而不发灰）；中性色不动。
+  超出 sRGB 色域时在 OKLab 里只降色度。
+- 五：阴影块（material 分区的 kind=shade）不按像素取色，按所属材质推出：darken 同色系更暗的一档；
+  cool 向统一的阴影色相（pal_shadow_hue）偏移，所有阴影共用一个阴影色系。
+- 六：点睛色：小而鲜艳（或主体度高）、离所有调色盘颜色都远的区域保留自己的颜色，最多 pal_accents 个。
+- 七：总色数不超过 pal_colors，超出时先并最接近的两种。
+- 八：重新上色后，相邻、同色、且不隔着材质边（阴影边；rd 分区没有边界类型，只看相邻）的区域并成一块。
+"""
+
+from __future__ import annotations
+
+import math
+import time
+
+import numpy as np
+
+from color_space import oklab_to_srgb
+from stage3.edge_routing import lab_to_hex
+
+# palette_mode：off（默认）原样输出分区的颜色；design 按上面的步骤配色。
+# pal_families 最多几个彩色色相组（中性色另算），pal_family_hue、pal_family_sat 两个色系至少差这么多色相（度）或饱和度（C/L 之比）才分开，pal_group_hue 色相相距不到它的色系归入同一色相组（共用明度档）；pal_steps 每个色系最多几档明度（中性色系多一档：黑、白之间两种灰）；
+# pal_step_gap 相邻明度档的最小明度差；pal_colors 总色数上限；pal_neutral 色度低于它算中性色；
+# pal_chroma 彩色的色度提升比例（越灰提得越多，色度 0.15 以上不提），pal_chroma_floor 彩色档的最低色度；pal_shade 阴影策略 darken / cool；
+# pal_shadow_hue、pal_shadow_mix cool 策略的阴影色相（OKLab 度）和向它偏移的比例；
+# pal_accents 点睛色个数上限，pal_accent_de 区域颜色离调色盘至少这么远才算点睛色候选；
+# pal_keep_de 相邻的不同材质原色差至少这么大时，配色后不许同色（0 关闭）；pal_merge 是否合并同色相邻区域。
+PAL_DEFAULTS = {
+    "palette_mode": "off",
+    "pal_families": 6,
+    "pal_family_hue": 25.0,
+    "pal_family_sat": 1.35,
+    "pal_group_hue": 40.0,
+    "pal_steps": 3,
+    "pal_step_gap": 0.07,
+    "pal_colors": 14,
+    "pal_neutral": 0.02,
+    "pal_chroma": 0.25,
+    "pal_chroma_floor": 0.035,
+    "pal_shade": "darken",
+    "pal_shadow_hue": 265.0,
+    "pal_shadow_mix": 0.85,
+    "pal_accents": 4,
+    "pal_accent_de": 0.10,
+    "pal_keep_de": 0.05,
+    "pal_merge": True,
+}
+
+PAL_RANGES = {
+    "pal_families": (1, 12),
+    "pal_family_hue": (1.0, 180.0),
+    "pal_family_sat": (1.01, 10.0),
+    "pal_group_hue": (1.0, 180.0),
+    "pal_steps": (1, 8),
+    "pal_step_gap": (0.0, 0.5),
+    "pal_colors": (2, 64),
+    "pal_neutral": (0.0, 0.1),
+    "pal_chroma": (0.0, 2.0),
+    "pal_chroma_floor": (0.0, 0.2),
+    "pal_shadow_hue": (0.0, 360.0),
+    "pal_shadow_mix": (0.0, 1.0),
+    "pal_accents": (0, 16),
+    "pal_accent_de": (0.0, 1.0),
+    "pal_keep_de": (0.0, 1.0),
+}
+PAL_INTS = {"pal_families", "pal_steps", "pal_colors", "pal_accents"}
+PAL_MODES = {"off", "design"}
+SHADE_MODES = {"darken", "cool"}
+
+_CLEAN_REF = 0.15  # 色度提升在这个色度处减到 0
+_SHADOW_CHROMA = 0.07  # cool 策略阴影色的最低色度（太低就成了灰色，不是冷色）
+_SHADE_HUE = 35.0  # 阴影块与所属材质的最大色相差（度）
+_DARK_FLOOR = 0.15  # 阴影不压到比这更暗的新一档（近黑的材质不再分阴影色）
+_DOMINANT = 0.4  # 权重占这么多的色相组算主色，多给一档明度
+_HUE_WEIGHT = 2.0  # 总色数超限时，色相差在合并代价里的权重
+_CROSS_FAMILY = 1.6  # 总色数超限时，跨色系合并的距离乘数
+_KEEP_LEN = 0.03  # 相邻材质的公共边界至少这么长（占对角线）才要求配色后仍分得清
+_ACCENT_AREA = 0.03  # 点睛色区域的面积上限（占画布）
+_ACCENT_CHROMA = 0.08  # 点睛色的最低色度（或主体度 ≥ 0.6）
+_BIG_SHADE = 0.15  # cool 策略下面积超过画布这么多的「阴影」按 darken 处理（多半是背景，不是投影）
+
+
+def key(params: dict) -> tuple:
+    """缓存键：配色参数。"""
+    if params.get("palette_mode", "off") != "design":
+        return ("off",)
+    return tuple(
+        params[name] if isinstance(params[name], str) else round(float(params[name]), 5) for name in PAL_DEFAULTS
+    )
+
+
+def design(partition: dict, params: dict) -> tuple[dict, dict | None]:
+    """返回 (重新上色的分区, palette_design)。palette_mode=off 时原样返回分区和 None。不修改传入的分区。"""
+    opts = {**PAL_DEFAULTS, **{name: params[name] for name in PAL_DEFAULTS if name in params}}
+    if opts["palette_mode"] != "design":
+        return partition, None
+    started = time.perf_counter()
+    labels = partition["labels"]
+    area = np.asarray(partition["area"], np.float64)
+    count = len(area)
+    alive = area > 0
+    total = float(area.sum()) or 1.0
+    color = np.asarray(partition["fill"], np.float64).copy()
+    sal = np.clip(np.asarray(partition["saliency"], np.float64), 0.0, 1.0)
+    extraction = partition.get("extraction")
+    kinds = ["material"] * count
+    parent = list(range(count))
+    if extraction is not None:
+        for item in extraction["regions"]:
+            kinds[item["id"]] = item["kind"]
+            parent[item["id"]] = int(item["material"])
+    share = area / total
+    weight = share * (0.25 + sal)
+    chroma = np.hypot(color[:, 1], color[:, 2])
+    neutral_c = float(opts["pal_neutral"])
+    shade_mode = opts["pal_shade"] if opts["pal_shade"] in SHADE_MODES else "darken"
+    # 阴影块与所属材质色相差太远（分区把一块别的东西当成了阴影）时按独立材质处理，不推出颜色，免得换掉色相
+    is_shade = np.array(
+        [kinds[i] == "shade" and parent[i] != i and alive[parent[i]] and _same_hue(color[i], color[parent[i]]) for i in range(count)]
+    )
+    cool = np.zeros(count, bool)
+    if shade_mode == "cool":
+        cool = is_shade & (share <= _BIG_SHADE) & (area <= 1.5 * np.maximum(area[np.asarray(parent)], 1.0))
+
+    # 一：色系（阴影块跟所属材质走同一色系，不参与色相聚类）
+    lit = alive & ~is_shade
+    family = np.full(count, -2, np.int64)  # -1 中性，≥0 彩色色系，-2 未定
+    chromatic = lit & (chroma >= neutral_c)
+    family[lit & ~chromatic] = -1
+    hue = np.degrees(np.arctan2(color[:, 2], color[:, 1])) % 360.0
+    fam_group = np.zeros(0, np.int64)
+    if np.any(chromatic):
+        family[chromatic], fam_group = _families(
+            color[chromatic],
+            weight[chromatic],
+            int(opts["pal_families"]),
+            float(opts["pal_family_hue"]),
+            float(opts["pal_family_sat"]),
+            float(opts["pal_group_hue"]),
+        )
+    fam_hue = np.array([_circ_mean(hue[family == f], weight[family == f]) for f in range(int(family.max()) + 1)])
+    for i in np.where(is_shade)[0]:
+        family[i] = family[parent[i]] if family[parent[i]] != -2 else -1
+
+    # 二、三：明度档与档色；点睛色先剔掉再算一次
+    accent = np.zeros(count, bool)
+    for _round in range(2):
+        entries, entry_of = _steps(color, weight, family, alive & ~accent & ~cool, fam_group, opts)
+        if _round == 1:
+            break
+        accent = _accents(color, chroma, share, sal, weight, entries, entry_of, lit & ~accent, opts)
+        if not np.any(accent):
+            break
+    # 相邻的不同材质原本分得清、配色后却同色时拆开（不抹掉结构）
+    pairs = _pairs(labels, extraction)
+    diag = math.hypot(*labels.shape)
+    conflicts = [
+        (a, b, length)
+        for a, b, kind, length in pairs
+        if kind != "shadow" and alive[a] and alive[b] and length >= _KEEP_LEN * diag
+        and _de(color[a], color[b]) >= float(opts["pal_keep_de"])
+    ]
+    _keep_contrast(entries, entry_of, color, weight, conflicts)
+    # 五：阴影
+    # darken 策略的全部阴影，以及 cool 策略下被排除的大块「阴影」，都按同色系压暗
+    if np.any(is_shade & ~cool):
+        _darken_shades(entries, entry_of, color, weight, is_shade & ~cool, parent, opts)
+    if np.any(cool):
+        _cool_shades(entries, entry_of, color, weight, cool, parent, opts)
+    # 六：点睛色（相近的并成一种）
+    for i in sorted(np.where(accent)[0], key=lambda j: -weight[j]):
+        hit = None
+        for e, entry in enumerate(entries):
+            if entry["role"] == "accent" and _de(entry["lab"], color[i]) < 0.06:
+                hit = e
+                break
+        if hit is None:
+            entries.append({"family": -3, "step": 0, "lab": color[i].copy(), "weight": 0.0, "role": "accent"})
+            hit = len(entries) - 1
+        entries[hit]["weight"] += float(weight[i])
+        entry_of[i] = hit
+    # 四：色度整理（点睛色、中性色不动，阴影色在推出时已整理）
+    for entry in entries:
+        if entry["role"] != "accent" and entry["family"] >= 0:
+            entry["lab"] = _clean(entry["lab"], float(opts["pal_chroma"]), float(opts["pal_chroma_floor"]))
+        entry["lab"] = _gamut(entry["lab"])
+    # 七：总色数
+    # 阴影块与受光部也不该因为凑色数被并成同色
+    shade_pairs = [(int(i), int(parent[i]), 0.0) for i in np.where(is_shade)[0]]
+    entries, entry_of = _budget(entries, entry_of, int(opts["pal_colors"]), conflicts + shade_pairs)
+    fill = color.astype(np.float32)
+    for i in np.where(alive)[0]:
+        fill[i] = entries[entry_of[i]]["lab"]
+    # 八：同色相邻合并
+    groups = _merge_groups(count, pairs, entry_of, alive) if opts["pal_merge"] else np.arange(count)
+    out, remap = _rebuild(partition, fill, groups, extraction)
+    design_info = _describe(entries, entry_of, remap, out, fam_hue, fam_group, opts)
+    design_info["ms"] = round((time.perf_counter() - started) * 1000.0, 2)
+    design_info["merged_regions"] = int(np.count_nonzero(alive)) - int(out["region_count"])
+    return out, design_info
+
+
+# ---------------------------------------------------------------------------
+# 一：色系
+
+
+def _families(color: np.ndarray, weight: np.ndarray, cap: int, hue_tol: float, sat_tol: float, group_tol: float):
+    """彩色区域的色系。返回 (每个区域的色系号, 每个色系所属的色相组)，色系按权重从大到小编号。
+
+    色系：按色品（a, b 除以明度）做加权的质心凝聚聚类，两类距离是色相差 / hue_tol 与饱和度（C/L）对数比 / ln(sat_tol)
+    的平方和开方，超过 1 不并。同一材质的亮部、暗部饱和度相近，落在一起；同色相而饱和度不同的肤色、沙、木头分得开。
+    色相组：色系再只按色相（相距不到 group_tol）归组，组内共用明度档；cap 限制的是色相组数（参考插画的「色系」）；
+    超出时最轻的色相组并进色相最近的组，其中每个色系并进该组里距离最近的色系。"""
+    n = len(color)
+    if n == 0:
+        return np.zeros(0, np.int64), np.zeros(0, np.int64)
+    color = np.asarray(color, np.float64)
+    feat = color[:, 1:] / np.maximum(color[:, :1], 0.2)
+    k_h = 1.0 / math.radians(max(hue_tol, 1e-3))
+    k_s = 1.0 / math.log(max(sat_tol, 1.0 + 1e-3))
+
+    def dist(p, q, sat=True):
+        sp, sq = math.hypot(p[0], p[1]), math.hypot(q[0], q[1])
+        dh = abs(math.atan2(p[1], p[0]) - math.atan2(q[1], q[0]))
+        dh = min(dh, 2.0 * math.pi - dh)
+        # 饱和度很低时色相不可靠，色相项按饱和度打折
+        trust = min(1.0, min(sp, sq) / 0.08) ** 0.5
+        ds = math.log(max(sp, 1e-3) / max(sq, 1e-3)) if sat else 0.0
+        return math.hypot(dh * k_h * trust, ds * k_s)
+
+    def tight(idx, centre):
+        # 质心链式漂移会把色相差很远的颜色串进同一色系：合并后任意两个成员的距离都不能超过 1.5 倍容差
+        return all(dist(feat[i], feat[j]) <= 1.5 for k, i in enumerate(idx) for j in idx[k + 1:])
+
+    members, cent, mass = _agglomerate([[i] for i in range(n)], list(feat), list(np.maximum(weight, 1e-12)), dist, tight)
+    # 色相组
+    k_g = math.radians(max(hue_tol, 1e-3)) / math.radians(max(group_tol, 1e-3))
+    groups, g_cent, g_mass = _agglomerate([[k] for k in range(len(members))], list(cent), list(mass), lambda p, q: dist(p, q, False) * k_g)
+    while len(groups) > max(cap, 1):
+        light = min(range(len(groups)), key=lambda k: g_mass[k])
+        near = min((k for k in range(len(groups)) if k != light), key=lambda k: dist(g_cent[k], g_cent[light], False))
+        for fam in groups[light]:
+            target = min(groups[near], key=lambda k: dist(cent[k], cent[fam]))
+            total = mass[target] + mass[fam]
+            cent[target] = (cent[target] * mass[target] + cent[fam] * mass[fam]) / total
+            mass[target] = total
+            members[target] = members[target] + members[fam]
+            members[fam] = []
+            mass[fam] = 0.0
+        g_cent[near] = (g_cent[near] * g_mass[near] + g_cent[light] * g_mass[light]) / (g_mass[near] + g_mass[light])
+        g_mass[near] += g_mass[light]
+        for lst in (groups, g_cent, g_mass):
+            lst.pop(light)
+    group_of = {}
+    for g, fams in enumerate(groups):
+        for fam in fams:
+            group_of[fam] = g
+    live = [k for k in range(len(members)) if members[k]]
+    order = sorted(live, key=lambda k: -mass[k])
+    out = np.zeros(n, np.int64)
+    fam_group = np.zeros(len(order), np.int64)
+    for rank, k in enumerate(order):
+        out[members[k]] = rank
+        fam_group[rank] = group_of[k]
+    return out, fam_group
+
+
+def _agglomerate(members, cent, mass, dist, allow=None):
+    """加权质心凝聚聚类，最近两类距离超过 1 时停止；allow(成员, 新质心) 为假的合并跳过。距离矩阵缓存，每次合并只重算一行。"""
+    cent = [np.asarray(c, np.float64) for c in cent]
+    mass = [float(m) for m in mass]
+    n = len(members)
+    big = np.full((n, n), np.inf)
+    for i in range(n):
+        for j in range(i + 1, n):
+            big[i, j] = big[j, i] = dist(cent[i], cent[j])
+    alive = list(range(n))
+    while len(alive) > 1:
+        sub = big[np.ix_(alive, alive)]
+        flat = int(np.argmin(sub))
+        ia, ib = divmod(flat, len(alive))
+        if sub[ia, ib] > 1.0:
+            break
+        a, b = alive[min(ia, ib)], alive[max(ia, ib)]
+        total = mass[a] + mass[b]
+        centre = (cent[a] * mass[a] + cent[b] * mass[b]) / total
+        if allow is not None and not allow(members[a] + members[b], centre):
+            big[a, b] = big[b, a] = np.inf
+            continue
+        cent[a] = centre
+        mass[a] = total
+        members[a] = members[a] + members[b]
+        alive.remove(b)
+        big[b, :] = big[:, b] = np.inf
+        for o in alive:
+            if o != a:
+                big[a, o] = big[o, a] = dist(cent[a], cent[o])
+    return [members[k] for k in alive], [cent[k] for k in alive], [mass[k] for k in alive]
+
+
+def _same_hue(shade: np.ndarray, lit: np.ndarray) -> bool:
+    """两侧都有明显彩度时色相差不超过 _SHADE_HUE 度；一侧近中性时色相不可靠，只要求饱和度相近。"""
+    c_s, c_l = math.hypot(shade[1], shade[2]), math.hypot(lit[1], lit[2])
+    if min(c_s, c_l) < 0.04:
+        # 一侧近中性：另一侧也不能是明显的彩色（饱和度 C/L 相差三倍以上）
+        sat_s, sat_l = c_s / max(shade[0], 0.05), c_l / max(lit[0], 0.05)
+        return max(c_s, c_l) < 0.05 or max(sat_s, sat_l) <= 3.0 * max(min(sat_s, sat_l), 1e-3)
+    return _hue_gap(math.degrees(math.atan2(shade[2], shade[1])), math.degrees(math.atan2(lit[2], lit[1]))) <= _SHADE_HUE
+
+
+def _circ_mean(hue: np.ndarray, weight: np.ndarray) -> float:
+    rad = np.radians(hue)
+    return float(np.degrees(math.atan2(float((np.sin(rad) * weight).sum()), float((np.cos(rad) * weight).sum()))) % 360.0)
+
+
+def _hue_gap(a: float, b: float) -> float:
+    d = abs(a - b) % 360.0
+    return min(d, 360.0 - d)
+
+
+# ---------------------------------------------------------------------------
+# 二、三：明度档
+
+
+def _steps(color, weight, family, use, fam_group, opts):
+    """按色相组分明度档（组内各色系共用同一组明度），每个（色系, 档）一种颜色。
+    返回 (调色盘条目, 区域 → 条目)。use 为 False 的区域不参与（之后另行指定）。"""
+    entries: list[dict] = []
+    entry_of = np.full(len(color), -1, np.int64)
+    gap = float(opts["pal_step_gap"])
+    group = np.array([fam_group[f] if f >= 0 else -1 for f in family.tolist()]) if len(family) else np.zeros(0, int)
+    valid = use & (family != -2)
+    for g in sorted(set(group[valid].tolist())):
+        idx = np.where(valid & (group == g))[0]
+        # 中性色系（黑、白之间）和占画面大半的主色相组多给一档
+        cap = int(opts["pal_steps"]) + (1 if g == -1 or weight[idx].sum() >= _DOMINANT * weight[valid].sum() else 0)
+        steps = _jenks(color[idx, 0], np.maximum(weight[idx], 1e-9), cap, gap)
+        for step, members in enumerate(steps):
+            sel = idx[members]
+            w_all = np.maximum(weight[sel], 1e-9)
+            level = float((color[sel, 0] * w_all).sum() / w_all.sum())
+            for fam in sorted(set(family[sel].tolist())):
+                part = sel[family[sel] == fam]
+                w = np.maximum(weight[part], 1e-9)
+                lab = _robust(color[part], w)
+                lab[0] = level  # 同组同档同明度
+                entries.append({"family": int(fam), "group": int(g), "step": step, "lab": lab, "weight": float(w.sum()), "role": "lit"})
+                entry_of[part] = len(entries) - 1
+    return entries, entry_of
+
+
+def _jenks(values: np.ndarray, weight: np.ndarray, cap: int, gap: float) -> list[np.ndarray]:
+    """一维加权最优分段（动态规划）：取最多 cap 段、相邻段中心差都不小于 gap 的最大段数。返回按明度从暗到亮的成员下标。"""
+    order = np.argsort(values, kind="stable")
+    v, w = values[order], weight[order]
+    n = len(v)
+    cw = np.concatenate([[0.0], np.cumsum(w)])
+    cv = np.concatenate([[0.0], np.cumsum(w * v)])
+    cvv = np.concatenate([[0.0], np.cumsum(w * v * v)])
+
+    def sse(i, j):  # [i, j)
+        ww = cw[j] - cw[i]
+        if ww <= 0:
+            return 0.0
+        s = cv[j] - cv[i]
+        return max(cvv[j] - cvv[i] - s * s / ww, 0.0)
+
+    def mean(i, j):
+        return (cv[j] - cv[i]) / max(cw[j] - cw[i], 1e-12)
+
+    best = [np.array([0, n])]
+    kmax = min(cap, n)
+    # cost[k][j]：前 j 个分 k 段的最小 SSE
+    cost = np.full((kmax + 1, n + 1), np.inf)
+    back = np.zeros((kmax + 1, n + 1), np.int64)
+    cost[0, 0] = 0.0
+    for k in range(1, kmax + 1):
+        for j in range(k, n + 1):
+            for i in range(k - 1, j):
+                c = cost[k - 1, i] + sse(i, j)
+                if c < cost[k, j]:
+                    cost[k, j] = c
+                    back[k, j] = i
+        if k == 1:
+            continue
+        cuts = [n]
+        j = n
+        for kk in range(k, 0, -1):
+            j = back[kk, j]
+            cuts.append(j)
+        cuts = np.array(cuts[::-1])
+        centres = [mean(cuts[t], cuts[t + 1]) for t in range(k)]
+        if min(np.diff(centres)) >= gap:
+            best = cuts
+        else:
+            break
+    cuts = best if isinstance(best, np.ndarray) else best[0]
+    return [order[cuts[t]:cuts[t + 1]] for t in range(len(cuts) - 1)]
+
+
+def _robust(lab: np.ndarray, weight: np.ndarray) -> np.ndarray:
+    """档色：明度取加权均值，色相、色度取加权中位数。"""
+    light = float((lab[:, 0] * weight).sum() / weight.sum())
+    c = np.hypot(lab[:, 1], lab[:, 2])
+    h = np.degrees(np.arctan2(lab[:, 2], lab[:, 1]))
+    centre = _circ_mean(h, weight * np.maximum(c, 1e-6))
+    rel = (h - centre + 180.0) % 360.0 - 180.0
+    hue = math.radians(centre + _wmedian(rel, weight))
+    cm = _wmedian(c, weight)
+    return np.array([light, cm * math.cos(hue), cm * math.sin(hue)])
+
+
+def _wmedian(values: np.ndarray, weight: np.ndarray) -> float:
+    order = np.argsort(values, kind="stable")
+    cum = np.cumsum(weight[order])
+    return float(values[order][int(np.searchsorted(cum, 0.5 * cum[-1]))])
+
+
+# ---------------------------------------------------------------------------
+# 四：色度整理与色域
+
+
+def _clean(lab: np.ndarray, lift: float, floor: float) -> np.ndarray:
+    """色度提升：越灰提得越多（色度到 _CLEAN_REF 时不再提），并且不低于 floor；本来就鲜艳的颜色基本不动。"""
+    c = math.hypot(lab[1], lab[2])
+    if c < 1e-6:
+        return lab
+    target = max(c * (1.0 + lift * max(0.0, 1.0 - c / _CLEAN_REF)), floor)
+    out = lab.copy()
+    out[1:] *= target / c
+    return out
+
+
+def _in_gamut(lab: np.ndarray) -> bool:
+    from color_space import M1_INV, M2_INV
+
+    lms = (np.asarray(lab, np.float32) @ M2_INV.T) ** 3
+    lin = lms @ M1_INV.T
+    return bool(np.all(lin >= -1e-4) and np.all(lin <= 1.0 + 1e-4))
+
+
+def _gamut(lab: np.ndarray) -> np.ndarray:
+    """超出 sRGB 时保持明度和色相，二分降色度。"""
+    lab = np.asarray(lab, np.float64).copy()
+    lab[0] = min(max(lab[0], 0.0), 1.0)
+    if _in_gamut(lab):
+        return lab
+    lo, hi = 0.0, 1.0
+    for _ in range(18):
+        mid = 0.5 * (lo + hi)
+        if _in_gamut(np.array([lab[0], lab[1] * mid, lab[2] * mid])):
+            lo = mid
+        else:
+            hi = mid
+    return np.array([lab[0], lab[1] * lo, lab[2] * lo])
+
+
+def _keep_contrast(entries, entry_of, color, weight, conflicts) -> None:
+    """相邻的两个不同材质落到同一档时，拟合得差的一侧换到同一色相组里最近的、不与它任何这类邻居同色的另一档；
+    差得太远（比原来多 0.03 以上）就用自己的颜色自成一档。"""
+    nbrs: dict[int, set[int]] = {}
+    for a, b, _length in conflicts:
+        nbrs.setdefault(a, set()).add(b)
+        nbrs.setdefault(b, set()).add(a)
+    for a, b, _length in sorted(conflicts, key=lambda item: -item[2]):
+        e = entry_of[a]
+        if e < 0 or e != entry_of[b]:
+            continue
+        da, db = _de(color[a], entries[e]["lab"]), _de(color[b], entries[e]["lab"])
+        r = a if (da, -weight[a]) > (db, -weight[b]) else b
+        taken = {int(entry_of[o]) for o in nbrs[r]}
+        # 只在同一色相组里换档，换到别的色相会改掉材质的颜色
+        grp = entries[e].get("group")
+        options = [
+            (f, _de(color[r], entry["lab"]))
+            for f, entry in enumerate(entries)
+            if f not in taken and entry["role"] != "accent" and entry.get("group") == grp
+        ]
+        pick = min(options, key=lambda item: item[1]) if options else None
+        if pick is None or pick[1] > max(da, db) + 0.03:
+            entries.append({"family": entries[e]["family"], "group": entries[e].get("group"), "step": -1, "lab": color[r].copy(), "weight": 0.0, "role": "lit"})
+            pick = (len(entries) - 1, 0.0)
+        entries[e]["weight"] -= float(weight[r])
+        entries[pick[0]]["weight"] += float(weight[r])
+        entry_of[r] = pick[0]
+
+
+# ---------------------------------------------------------------------------
+# 五：阴影
+
+
+def _darken_shades(entries, entry_of, color, weight, is_shade, parent, opts) -> None:
+    """阴影块的明度档取自它在色相组里落到的那一档；与受光部同档（或更亮）时改用组里更暗的下一档，没有就新建一档
+    （比受光部暗 pal_step_gap）。颜色：同一色系在这一档已有受光区域用的颜色就直接用（同色系的下一档），
+    否则由受光部的颜色按明度等比压暗（OKLab 里 a、b 与 L 同比缩放，饱和度 C/L 不变）。"""
+    gap = float(opts["pal_step_gap"])
+    lit_used = {int(entry_of[j]) for j in np.where(~is_shade & (entry_of >= 0))[0]}
+    made: dict[tuple[int, float], int] = {}
+    for i in np.where(is_shade)[0]:
+        lit_e = int(entry_of[parent[i]])
+        if lit_e < 0:
+            continue
+        own = int(entry_of[i])
+        base = entries[lit_e]["lab"]
+        lit_l = float(base[0])
+        fam, grp = entries[lit_e]["family"], entries[lit_e].get("group")
+        level = float(entries[own]["lab"][0]) if own >= 0 else float(color[i][0])
+        if level >= lit_l - 0.5 * gap:
+            lower = [float(entry["lab"][0]) for entry in entries if entry.get("group") == grp and entry["role"] != "accent" and entry["lab"][0] < lit_l - 0.5 * gap]
+            if not lower and lit_l - gap < _DARK_FLOOR:
+                # 受光部本来就近黑，不再往下压出一档：阴影与受光部同色（之后会被并掉）
+                if own >= 0:
+                    entries[own]["weight"] -= float(weight[i])
+                entries[lit_e]["weight"] += float(weight[i])
+                entry_of[i] = lit_e
+                continue
+            level = max(lower) if lower else max(min(float(color[i][0]), lit_l - gap), 0.02)
+        pick = next(
+            (e for e in lit_used if entries[e]["family"] == fam and abs(float(entries[e]["lab"][0]) - level) < 1e-6),
+            None,
+        )
+        if pick is None:
+            k = (fam, round(level, 6))
+            if k not in made:
+                lab = np.asarray(base, np.float64) * (level / max(lit_l, 1e-3))
+                lab[0] = level
+                entries.append({"family": fam, "group": grp, "step": -1, "lab": _gamut(lab), "weight": 0.0, "role": "shade"})
+                made[k] = len(entries) - 1
+            pick = made[k]
+        if own >= 0:
+            entries[own]["weight"] -= float(weight[i])
+        entries[pick]["weight"] += float(weight[i])
+        entry_of[i] = pick
+
+
+def _cool_shades(entries, entry_of, color, weight, cool, parent, opts) -> None:
+    """阴影明度取自己的明度（不亮于受光部），色度向统一的阴影色相偏移；所有阴影再按明度分档，共用一个阴影色系。"""
+    gap = float(opts["pal_step_gap"])
+    mix = float(opts["pal_shadow_mix"])
+    rad = math.radians(float(opts["pal_shadow_hue"]))
+    idx = [i for i in np.where(cool)[0] if entry_of[parent[i]] >= 0]
+    if not idx:
+        return
+    targets = []
+    for i in idx:
+        base = entries[entry_of[parent[i]]]["lab"]
+        light = min(float(color[i][0]), float(base[0]) - gap)
+        light = max(light, 0.05)
+        scale = light / max(float(base[0]), 1e-3)
+        cb = math.hypot(base[1], base[2]) * scale
+        cs = max(cb, _SHADOW_CHROMA)
+        ab = (1.0 - mix) * np.asarray(base[1:]) * scale + mix * cs * np.array([math.cos(rad), math.sin(rad)])
+        targets.append([light, ab[0], ab[1]])
+    targets = np.asarray(targets)
+    w = np.maximum(weight[idx], 1e-9)
+    groups = _jenks(targets[:, 0], w, int(opts["pal_steps"]), gap)
+    for step, members in enumerate(groups):
+        lab = _gamut(_robust(targets[members], w[members]))
+        entries.append({"family": -4, "step": step, "lab": lab, "weight": float(w[members].sum()), "role": "shade"})
+        for m in members:
+            entry_of[idx[m]] = len(entries) - 1
+
+
+# ---------------------------------------------------------------------------
+# 六：点睛色
+
+
+def _accents(color, chroma, share, sal, weight, entries, entry_of, cand, opts) -> np.ndarray:
+    out = np.zeros(len(color), bool)
+    limit = int(opts["pal_accents"])
+    if limit <= 0:
+        return out
+    scored = []
+    for i in np.where(cand & (entry_of >= 0))[0]:
+        if share[i] > _ACCENT_AREA or not (chroma[i] >= _ACCENT_CHROMA or sal[i] >= 0.6):
+            continue
+        # 区域自己撑起的档（它占该档权重的一大半）不算「离调色盘近」
+        others = [entry for e, entry in enumerate(entries) if e != entry_of[i] or entry["weight"] > 1.5 * weight[i]]
+        if not others:
+            continue
+        dist = min(_de(entry["lab"], color[i]) for entry in others)
+        if dist < float(opts["pal_accent_de"]):
+            continue
+        scored.append((dist * (0.3 + sal[i]) * (0.03 + chroma[i]), i))
+    for _score, i in sorted(scored, reverse=True)[:limit]:
+        out[i] = True
+    return out
+
+
+def _de(a, b) -> float:
+    return float(np.linalg.norm(np.asarray(a, np.float64) - np.asarray(b, np.float64)))
+
+
+# ---------------------------------------------------------------------------
+# 七：总色数
+
+
+def _budget(entries, entry_of, limit: int, conflicts=()):
+    used = sorted(set(entry_of[entry_of >= 0].tolist()))
+    remap = {e: k for k, e in enumerate(used)}
+    entries = [entries[e] for e in used]
+    entry_of = np.array([remap.get(int(e), -1) for e in entry_of], np.int64)
+    while len(entries) > max(limit, 1):
+        lab = np.array([entry["lab"] for entry in entries], np.float64)
+        d = _hue_weighted(lab)
+        fam = np.array([entry["family"] for entry in entries])
+        # 先并同一色系里的相邻档，跨色系（会改掉一种材质的色相）的合并代价加大
+        d = np.where(fam[:, None] != fam[None, :], d * _CROSS_FAMILY, d)
+        # 会让相邻的不同材质（或阴影与受光部）同色的合并排到最后
+        for x, y, _len in conflicts:
+            ex, ey = entry_of[x], entry_of[y]
+            if ex >= 0 and ey >= 0 and ex != ey:
+                d[ex, ey] = d[ey, ex] = d[ex, ey] + 1.0 if d[ex, ey] < 1.0 else d[ex, ey]
+        accent = np.array([entry["role"] == "accent" for entry in entries])
+        d[accent, :] = np.inf
+        d[:, accent] = np.inf
+        np.fill_diagonal(d, np.inf)
+        if not np.isfinite(d).any():
+            break
+        a, b = divmod(int(np.argmin(d)), len(entries))
+        keep, drop = (a, b) if entries[a]["weight"] >= entries[b]["weight"] else (b, a)
+        wa, wb = max(entries[keep]["weight"], 1e-9), max(entries[drop]["weight"], 1e-9)
+        entries[keep]["lab"] = (entries[keep]["lab"] * wa + entries[drop]["lab"] * wb) / (wa + wb)
+        entries[keep]["weight"] = wa + wb
+        entry_of[entry_of == drop] = keep
+        entry_of[entry_of > drop] -= 1
+        entries.pop(drop)
+    return entries, entry_of
+
+
+def _hue_weighted(lab: np.ndarray) -> np.ndarray:
+    """两两色差，色相分量（ΔH = 2√(C1·C2)·sin(Δh/2)）加倍：凑色数时宁可并明度、彩度相近的，也不换色相。"""
+    c = np.hypot(lab[:, 1], lab[:, 2])
+    h = np.arctan2(lab[:, 2], lab[:, 1])
+    dl = lab[:, None, 0] - lab[None, :, 0]
+    dc = c[:, None] - c[None, :]
+    dh = 2.0 * np.sqrt(c[:, None] * c[None, :]) * np.sin(0.5 * (h[:, None] - h[None, :]))
+    return np.sqrt(dl * dl + dc * dc + (_HUE_WEIGHT * dh) ** 2)
+
+
+# ---------------------------------------------------------------------------
+# 八：同色相邻合并
+
+
+def _pairs(labels: np.ndarray, extraction: dict | None) -> list[tuple[int, int, str, float]]:
+    """相邻区域对、边界类型和长度（像素）；没有提取信息（rd 分区）时类型记为 none。"""
+    if extraction is not None:
+        return [(int(item["a"]), int(item["b"]), item["type"], float(item.get("length", 0.0))) for item in extraction["boundaries"]]
+    count = int(labels.max()) + 1
+    keys = []
+    for a, b in ((labels[:, :-1], labels[:, 1:]), (labels[:-1, :], labels[1:, :])):
+        mask = a != b
+        keys.append(np.minimum(a[mask], b[mask]).astype(np.int64) * count + np.maximum(a[mask], b[mask]))
+    if not keys:
+        return []
+    uniq, num = np.unique(np.concatenate(keys), return_counts=True)
+    return [(int(k // count), int(k % count), "none", float(c)) for k, c in zip(uniq.tolist(), num.tolist())]
+
+
+def _merge_groups(count: int, pairs, entry_of, alive) -> np.ndarray:
+    root = np.arange(count)
+
+    def find(x):
+        while root[x] != x:
+            root[x] = root[root[x]]
+            x = root[x]
+        return x
+
+    for a, b, kind, _length in pairs:
+        if kind == "material" or not (alive[a] and alive[b]):
+            continue
+        if entry_of[a] != entry_of[b] or entry_of[a] < 0:
+            continue
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            root[max(ra, rb)] = min(ra, rb)
+    return np.array([find(i) for i in range(count)])
+
+
+def _rebuild(partition: dict, fill: np.ndarray, groups: np.ndarray, extraction: dict | None):
+    """按合并组重建分区（新数组、新提取信息，不改原分区）。返回 (新分区, 旧 id → 新 id)。"""
+    area = np.asarray(partition["area"], np.float64)
+    count = len(area)
+    alive = area > 0
+    roots = sorted(set(groups[alive].tolist()))
+    remap = np.full(count, -1, np.int64)
+    new_id = {r: k for k, r in enumerate(roots)}
+    for i in range(count):
+        if alive[i]:
+            remap[i] = new_id[int(groups[i])]
+    n = len(roots)
+    if n == int(np.count_nonzero(alive)) and np.all(remap[alive] == np.arange(count)[alive]):
+        labels = partition["labels"]
+    else:
+        lut = np.where(remap >= 0, remap, 0).astype(np.int32)
+        labels = lut[partition["labels"]]
+    w = np.zeros(n)
+    sal = np.zeros(n)
+    chroma = np.zeros(n)
+    mean = np.zeros((n, 3))
+    new_fill = np.zeros((n, 3), np.float32)
+    src_sal = np.asarray(partition["saliency"], np.float64)
+    src_chroma = np.asarray(partition["chroma"], np.float64)
+    src_mean = np.asarray(partition["mean"], np.float64)
+    biggest = np.full(n, -1, np.int64)
+    for i in np.where(alive)[0]:
+        k = remap[i]
+        w[k] += area[i]
+        sal[k] += area[i] * src_sal[i]
+        chroma[k] += area[i] * src_chroma[i]
+        mean[k] += area[i] * src_mean[i]
+        if biggest[k] < 0 or area[i] > area[biggest[k]]:
+            biggest[k] = i
+            new_fill[k] = fill[i]
+    safe = np.maximum(w, 1e-9)
+    hexes = [lab_to_hex(new_fill[k]) for k in range(n)]
+    buckets: dict[str, float] = {}
+    for k in range(n):
+        buckets[hexes[k]] = buckets.get(hexes[k], 0.0) + float(w[k])
+    total = float(w.sum()) + 1e-6
+    palette = [{"hex": h, "ratio": round(v / total, 4)} for h, v in sorted(buckets.items(), key=lambda item: -item[1])]
+    out = dict(partition)
+    out.update(
+        {
+            "labels": labels,
+            "fill": new_fill,
+            "mean": (mean / safe[:, None]).astype(np.float32),
+            "area": w,
+            "saliency": (sal / safe).astype(np.float32),
+            # 分层（前景 / 背景、z 序）沿用提取出的色度，配色不改变叠纸结构
+            "chroma": (chroma / safe).astype(np.float32),
+            "hex": hexes,
+            "palette": palette,
+            "region_count": n,
+            "previews": {**partition["previews"], "palette": _paint(labels, new_fill)},
+        }
+    )
+    if extraction is not None:
+        out["extraction"] = _remap_extraction(extraction, remap, biggest, w, new_fill, hexes)
+    return out, remap
+
+
+def _remap_extraction(extraction: dict, remap, biggest, w, fill, hexes) -> dict:
+    by_id = {item["id"]: item for item in extraction["regions"]}
+    regions = []
+    for k in range(len(biggest)):
+        members = [i for i in range(len(remap)) if remap[i] == k]
+        src = dict(by_id[int(biggest[k])])
+        kinds = {by_id[i]["kind"] for i in members if i in by_id}
+        parent_old = int(src["material"])
+        src.update(
+            {
+                "id": k,
+                "kind": "material" if "material" in kinds else src["kind"],
+                "material": int(remap[parent_old]) if remap[parent_old] >= 0 else k,
+                "area": float(w[k]),
+                "fill": [round(float(v), 4) for v in fill[k]],
+                "fill_hex": hexes[k],
+                "merged_from": [int(i) for i in members],
+            }
+        )
+        if src["kind"] == "material":
+            src["material"] = k
+        regions.append(src)
+    bounds: dict[tuple[int, int], dict] = {}
+    for item in extraction["boundaries"]:
+        a, b = int(remap[item["a"]]), int(remap[item["b"]])
+        if a < 0 or b < 0 or a == b:
+            continue
+        pair = (min(a, b), max(a, b))
+        prev = bounds.get(pair)
+        if prev is None:
+            new = dict(item)
+            new["a"], new["b"] = pair
+            bounds[pair] = new
+        else:
+            prev["length"] = float(prev.get("length", 0.0)) + float(item.get("length", 0.0))
+            if item["type"] == "material":
+                prev["type"] = "material"
+    return {
+        **extraction,
+        "regions": regions,
+        "boundaries": list(bounds.values()),
+        "materials": int(sum(1 for item in regions if item["kind"] == "material")),
+        "shade_parts": int(sum(1 for item in regions if item["kind"] == "shade")),
+    }
+
+
+def _paint(labels: np.ndarray, fill: np.ndarray) -> np.ndarray:
+    rgb = np.clip(np.round(oklab_to_srgb(np.asarray(fill, np.float32).reshape(1, -1, 3))[0] * 255.0), 0, 255).astype(np.uint8)
+    return rgb[labels]
+
+
+def _describe(entries, entry_of, remap, out, fam_hue, fam_group, opts) -> dict:
+    regions_of: dict[int, list[int]] = {}
+    for old, e in enumerate(entry_of.tolist()):
+        if e >= 0 and remap[old] >= 0:
+            regions_of.setdefault(e, set()).add(int(remap[old]))
+    area = out["area"]
+    total = float(area.sum()) or 1.0
+    names = {-1: "neutral", -3: "accent", -4: "shadow"}
+    families: dict[int, dict] = {}
+    items = []
+    for e, entry in enumerate(entries):
+        regs = sorted(regions_of.get(e, ()))
+        fam = int(entry["family"])
+        info = families.setdefault(
+            fam,
+            {
+                "id": fam,
+                "kind": names.get(fam, "chromatic"),
+                "hue": round(float(fam_hue[fam]), 1) if 0 <= fam < len(fam_hue) else None,
+                # 色相组：同色相、饱和度不同的色系（如肤色和木头）同组
+                "hue_group": int(fam_group[fam]) if 0 <= fam < len(fam_group) else None,
+                "entries": [],
+            },
+        )
+        info["entries"].append(e)
+        lab = entry["lab"]
+        items.append(
+            {
+                "id": e,
+                "family": fam,
+                "role": entry["role"],
+                "lab": [round(float(v), 4) for v in lab],
+                "hex": lab_to_hex(lab),
+                "chroma": round(float(math.hypot(lab[1], lab[2])), 4),
+                "area": round(float(area[regs].sum()) / total, 4) if regs else 0.0,
+                "regions": regs,
+            }
+        )
+    # 每个色系内按明度从暗到亮编档号
+    for info in families.values():
+        info["entries"].sort(key=lambda e: items[e]["lab"][0])
+        for step, e in enumerate(info["entries"]):
+            items[e]["step"] = step
+        info["steps"] = len(info["entries"])
+    region_entry = [-1] * int(out["region_count"])
+    for item in items:
+        for r in item["regions"]:
+            region_entry[r] = item["id"]
+    return {
+        "mode": "design",
+        "shade": opts["pal_shade"],
+        "families": sorted(families.values(), key=lambda f: (f["id"] < 0, f["id"])),
+        "entries": items,
+        "region_entry": region_entry,
+        "colors": len(items),
+    }

@@ -13,6 +13,9 @@ from stage3 import arcs as arc_geometry
 from stage3.edge_routing import dam_polylines, measure, select, stroke_hex
 from stage3.material import MT_DEFAULTS
 from stage3.material import build as build_material
+from stage3.palette import PAL_DEFAULTS, PAL_INTS, PAL_MODES, PAL_RANGES, SHADE_MODES
+from stage3.palette import design as design_palette
+from stage3.palette import key as palette_key
 from stage3.paperstack import assemble, build_shapes, rasterize
 from stage3.rd_partition import RD_DEFAULTS
 from stage3.rd_partition import build as build_rd
@@ -42,6 +45,8 @@ DEFAULTS = {
     "geo_align": True,
     **RD_DEFAULTS,
     **MT_DEFAULTS,
+    # 配色（D-2）："design"（默认）按色系 × 明度档重新配色，参数见 stage3/palette.py；"off" 原样用分区的颜色。
+    **PAL_DEFAULTS,
 }
 
 _MODES = {"material", "rd", "legacy"}
@@ -98,10 +103,11 @@ _RANGES = {
     "mt_shade_step": (0.0, 5.0),
     "mt_shade_min": (0.0, 0.5),
     "mt_shade_area": (0.0, 1.0),
+    **PAL_RANGES,
 }
 
 _INTS = {"palette_k", "rd_regions", "rd_palette", "rd_seeds", "rd_refine", "rd_min_regions",
-         "shade_levels", "mt_seed_regions", "mt_min_regions", "mt_max_regions", "mt_max_shapes", "mt_refine"}
+         "shade_levels", "mt_seed_regions", "mt_min_regions", "mt_max_regions", "mt_max_shapes", "mt_refine", *PAL_INTS}
 
 _LOCK = threading.Lock()
 _SALIENCY: OrderedDict[tuple, np.ndarray] = OrderedDict()
@@ -124,6 +130,10 @@ def parse_params(raw: dict | None) -> dict:
         params["partition_mode"] = DEFAULTS["partition_mode"]
     if params["geometry_mode"] not in {"arcs", "stack"}:
         params["geometry_mode"] = "arcs"
+    if params["palette_mode"] not in PAL_MODES:
+        params["palette_mode"] = DEFAULTS["palette_mode"]
+    if params["pal_shade"] not in SHADE_MODES:
+        params["pal_shade"] = DEFAULTS["pal_shade"]
     return params
 
 
@@ -163,6 +173,9 @@ def illustrate(
         lab, saliency, measured, user, source_key, paths_key, (work_w, work_h), energy_norm
     )
     region_ms = (time.perf_counter() - t0) * 1000.0
+    t0 = time.perf_counter()
+    partition, palette_design = design_palette(partition, user)
+    palette_ms = (time.perf_counter() - t0) * 1000.0
     t0 = time.perf_counter()
     shapes, ground, shape_stats, arc_data, hits["geometry"] = _geometry(
         partition, user, (disp_w, disp_h), source_key, paths_key, (work_w, work_h)
@@ -248,12 +261,15 @@ def illustrate(
         },
         # 提取层的画面信息（只有 material 分区有）：区域类型、所属材质、色度明度统计、边界类型与证据。
         "extraction": extraction,
+        # 配色设计（palette_mode="design" 时）：色系、明度档、颜色和每个区域用哪一种；off 时为 None
+        "palette_design": palette_design,
         "params": user,
         "cache": hits,
         "timings_ms": {
             "saliency": round(saliency_ms, 2),
             "routing": round(routing_ms, 2),
             "palette": round(region_ms, 2),
+            "palette_design": round(palette_ms, 2),
             "geometry": round(geometry_ms, 2),
             "stage3": round(elapsed, 2),
         },
@@ -354,6 +370,7 @@ def _geometry(partition, params, display_size, source_key: str, paths_key: str, 
         work_size,
         display_size,
         *_partition_key(params),
+        *palette_key(params),
         round(float(params["shape_fit_tol"]), 3),
         params["geometry_mode"],
         round(float(params["geo_scale"]), 3),
@@ -413,6 +430,16 @@ def _coerce(key: str, value, fallback):
         if key == "geometry_mode":
             text = str(value).strip().lower()
             return text if text in {"arcs", "stack"} else fallback
+        if key == "palette_mode":
+            text = str(value).strip().lower()
+            return text if text in PAL_MODES else fallback
+        if key == "pal_shade":
+            text = str(value).strip().lower()
+            return text if text in SHADE_MODES else fallback
+        if key == "pal_merge":
+            if isinstance(value, str):
+                return value.strip().lower() in {"1", "true", "yes", "on"}
+            return bool(value)
         if key in _INTS:
             lo, hi = _RANGES[key]
             return int(min(hi, max(lo, round(float(value)))))

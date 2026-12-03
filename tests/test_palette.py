@@ -1,0 +1,174 @@
+"""配色（stage3.palette）的合成分区回归：近似色并档、明度档、点睛色、阴影推色、色度整理、off 恒等、同色相邻合并。"""
+
+import math
+
+import numpy as np
+
+from stage3 import illustrate, parse_params
+from stage3.edge_routing import lab_to_hex
+from stage3.palette import _in_gamut, design
+
+W = 120
+
+
+def _lab(light, chroma, hue_deg):
+    h = math.radians(hue_deg)
+    return [light, chroma * math.cos(h), chroma * math.sin(h)]
+
+
+def _partition(labels, colors, sal=0.3, kinds=None, boundaries=None):
+    """由标签图和每个区域的 OKLab 颜色造一份分区；kinds=[(kind, material)] 时附带提取信息。"""
+    labels = np.asarray(labels, np.int32)
+    n = int(labels.max()) + 1
+    fill = np.asarray(colors, np.float32)
+    area = np.bincount(labels.ravel(), minlength=n).astype(np.float64)
+    part = {
+        "labels": labels,
+        "fill": fill,
+        "mean": fill.copy(),
+        "area": area,
+        "saliency": np.full(n, sal, np.float32),
+        "chroma": np.hypot(fill[:, 1], fill[:, 2]).astype(np.float32),
+        "hex": [lab_to_hex(c) for c in fill],
+        "palette": [],
+        "previews": {},
+        "region_count": n,
+    }
+    if kinds is not None:
+        part["extraction"] = {
+            "regions": [
+                {"id": i, "kind": k, "material": m, "lab": list(map(float, fill[i])), "area": float(area[i])}
+                for i, (k, m) in enumerate(kinds)
+            ],
+            "boundaries": boundaries or [],
+            "materials": sum(1 for k, _m in kinds if k == "material"),
+            "shade_parts": sum(1 for k, _m in kinds if k == "shade"),
+        }
+    return part
+
+
+def _stripes(widths):
+    """竖条标签图：每条一个区域，宽度按列数给。"""
+    cols = np.concatenate([np.full(w, i) for i, w in enumerate(widths)])
+    return np.tile(cols, (W, 1))
+
+
+def _params(**extra):
+    return parse_params({"palette_mode": "design", **extra})
+
+
+def _hue(lab):
+    return math.degrees(math.atan2(lab[2], lab[1])) % 360.0
+
+
+def test_off_is_identity():
+    part = _partition(_stripes([60, 60]), [_lab(0.6, 0.1, 250), _lab(0.4, 0.05, 40)])
+    out, info = design(part, parse_params({"palette_mode": "off"}))
+    assert out is part and info is None
+
+
+def test_near_duplicates_collapse():
+    blue = [_lab(0.60, 0.10, 250), _lab(0.612, 0.104, 252), _lab(0.605, 0.097, 248)]
+    part = _partition(_stripes([30, 30, 30, 30]), blue + [_lab(0.80, 0.02, 80)])
+    out, info = design(part, _params(pal_merge=False))
+    assert len({out["hex"][i] for i in range(3)}) == 1
+    assert info["region_entry"][0] == info["region_entry"][1] == info["region_entry"][2]
+
+
+def test_two_blues_of_different_lightness_stay_two_steps():
+    # 同一种蓝的亮、暗两档（饱和度 C/L 相同）
+    part = _partition(_stripes([60, 60]), [_lab(0.45, 0.06, 250), _lab(0.75, 0.10, 250)])
+    out, info = design(part, _params())
+    assert out["hex"][0] != out["hex"][1]
+    e0, e1 = (info["entries"][info["region_entry"][i]] for i in (0, 1))
+    assert e0["family"] == e1["family"]
+    assert e1["lab"][0] - e0["lab"][0] > 0.2
+
+
+def test_small_vivid_region_kept_as_accent():
+    labels = _stripes([40, 40, 40])
+    labels[50:56, 10:16] = 3  # 0.25% 画布的小红块，离所有调色盘颜色都远
+    colors = [_lab(0.55, 0.09, 250), _lab(0.62, 0.095, 245), _lab(0.80, 0.02, 80), _lab(0.55, 0.19, 28)]
+    part = _partition(labels, colors)
+    part["saliency"][3] = 0.9
+    out, info = design(part, _params())
+    entry = info["entries"][info["region_entry"][3]]
+    assert entry["role"] == "accent"
+    assert np.linalg.norm(np.asarray(out["fill"][3]) - np.asarray(colors[3])) < 0.03
+
+
+def test_shade_colour_comes_from_parent():
+    labels = _stripes([70, 14, 36])
+    lit = _lab(0.75, 0.10, 55)
+    odd = _lab(0.50, 0.03, 75)  # 阴影块自己的像素色：彩度偏低、色相略偏，不该被直接用
+    colors = [lit, odd, _lab(0.6, 0.1, 250)]
+    kinds = [("material", 0), ("shade", 0), ("material", 2)]
+    bounds = [{"a": 0, "b": 1, "type": "shadow", "length": 120.0}, {"a": 1, "b": 2, "type": "material", "length": 120.0}]
+    part = _partition(labels, colors, kinds=kinds, boundaries=bounds)
+    out, info = design(part, _params(pal_shade="darken"))
+    lit_f, shade_f = out["fill"][0], out["fill"][1]
+    assert shade_f[0] < lit_f[0] - 0.05
+    assert abs(((_hue(shade_f) - _hue(lit_f) + 180) % 360) - 180) < 3.0
+    # 压暗保持饱和度 C/L
+    sat = lambda c: math.hypot(c[1], c[2]) / c[0]  # noqa: E731
+    assert abs(sat(shade_f) / sat(lit_f) - 1.0) < 0.1
+    out, info = design(part, _params(pal_shade="cool"))
+    shade_f = out["fill"][1]
+    assert shade_f[0] < out["fill"][0][0]
+    assert abs(((_hue(shade_f) - 265.0 + 180) % 360) - 180) < 45.0
+    assert info["entries"][info["region_entry"][1]]["role"] == "shade"
+
+
+def test_chroma_treatment_keeps_neutrals_and_gamut():
+    colors = [_lab(0.5, 0.004, 90), _lab(0.92, 0.008, 250), _lab(0.62, 0.26, 30), _lab(0.55, 0.04, 140)]
+    part = _partition(_stripes([30, 30, 30, 30]), colors)
+    for strength in (0.25, 2.0):
+        out, _info = design(part, _params(pal_chroma=strength, pal_chroma_floor=0.06))
+        for i in (0, 1):
+            assert math.hypot(out["fill"][i][1], out["fill"][i][2]) < 0.02
+        for i in range(4):
+            assert _in_gamut(out["fill"][i])
+        # 灰绿被提纯，但色相不变
+        assert math.hypot(out["fill"][3][1], out["fill"][3][2]) > 0.045
+        assert abs(_hue(out["fill"][3]) - 140.0) < 3.0
+
+
+def test_same_colour_neighbours_merge_only_across_shadow_edges():
+    labels = _stripes([40, 40, 40])
+    same = _lab(0.6, 0.1, 250)
+    kinds = [("material", 0), ("material", 1), ("material", 2)]
+    bounds = [
+        {"a": 0, "b": 1, "type": "material", "length": 120.0},
+        {"a": 1, "b": 2, "type": "shadow", "length": 120.0},
+    ]
+    part = _partition(labels, [same, same, same], kinds=kinds, boundaries=bounds)
+    out, info = design(part, _params())
+    assert out["region_count"] == 2
+    assert out["labels"][0, 0] != out["labels"][0, 60]
+    assert out["labels"][0, 60] == out["labels"][0, 100]
+    ext = out["extraction"]
+    assert [r["id"] for r in ext["regions"]] == [0, 1]
+    assert ext["regions"][1]["merged_from"] == [1, 2]
+    assert all(b["a"] != b["b"] for b in ext["boundaries"])
+    assert {(b["a"], b["b"], b["type"]) for b in ext["boundaries"]} == {(0, 1, "material")}
+    assert np.isclose(out["area"].sum(), part["area"].sum())
+    assert len(info["region_entry"]) == 2
+    # rd 分区没有边界类型：同色相邻就并
+    part = _partition(labels, [same, same, _lab(0.3, 0.05, 40)])
+    out, _info = design(part, _params())
+    assert out["region_count"] == 2
+
+
+def test_illustrate_palette_modes():
+    lab = np.zeros((96, 96, 3), np.float32)
+    lab[:] = _lab(0.6, 0.08, 250)
+    lab[:, 48:] = _lab(0.4, 0.06, 40)
+    lab[30:60, 30:60] = _lab(0.61, 0.082, 251)
+    off = illustrate(lab, [], {"palette_mode": "off"})
+    on = illustrate(lab, [], {"palette_mode": "design"})
+    assert off["palette_design"] is None
+    assert on["palette_design"]["mode"] == "design"
+    assert on["illustration_stats"]["palette_hex"]
+    assert on["illustration_stats"]["shape_count"]["bg"] + on["illustration_stats"]["shape_count"]["fg"] <= (
+        off["illustration_stats"]["shape_count"]["bg"] + off["illustration_stats"]["shape_count"]["fg"]
+    )
