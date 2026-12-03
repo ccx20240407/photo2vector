@@ -1,7 +1,15 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
-import { extractLines, fetchPresets, fetchSamples, illustrateImage, uploadImage, vectorizeImage } from "./api"
+import { extractLines, fetchPresets, fetchSamples, fetchStage3Meta, illustrateImage, uploadImage, vectorizeImage } from "./api"
 import { DEFAULT_STAGE2, Microscope, Stage2Panel, SvgFrame, VectorWipe, statsLine, type MicroscopeHandle } from "./stage2"
-import { DEFAULT_STAGE3, ShapeMicroscope, Stage3Panel, illustrationLine, paintSvg } from "./stage3"
+import {
+  DEFAULT_STAGE3,
+  ShapeMicroscope,
+  Stage3Panel,
+  illustrationLine,
+  paintSvg,
+  stage3LineColorMode,
+  stage3Request,
+} from "./stage3"
 import type {
   BandInk,
   Diagnosis,
@@ -13,7 +21,10 @@ import type {
   Sample,
   Stage2Params,
   Stage2View,
-  Stage3Params,
+  Stage3Display,
+  Stage3Meta,
+  Stage3Overrides,
+  Stage3Value,
   Stage3View,
   StageMode,
   VectorizeResult,
@@ -69,7 +80,10 @@ export default function App() {
   const [vector, setVector] = useState<VectorizeResult | null>(null)
   const [pending2, setPending2] = useState(false)
   const [view3, setView3] = useState<Stage3View>("svg")
-  const [stage3, setStage3] = useState<Stage3Params>(DEFAULT_STAGE3)
+  const [stage3, setStage3] = useState<Stage3Display>(DEFAULT_STAGE3)
+  const [s3meta, setS3meta] = useState<Stage3Meta | null>(null)
+  const [s3preset, setS3preset] = useState("")
+  const [s3over, setS3over] = useState<Stage3Overrides>({})
   const [illustration, setIllustration] = useState<IllustrationResult | null>(null)
   const [pending3, setPending3] = useState(false)
   const [wipeBitmap, setWipeBitmap] = useState<"line" | "photo">("line")
@@ -101,6 +115,7 @@ export default function App() {
   const runRef = useRef<() => Promise<void>>(async () => {})
 
   const sample = samples.find((item) => item.id === imageId) ?? null
+  const lineColorMode = stage3LineColorMode(s3meta, s3preset, s3over)
   const effectiveParams = useMemo(() => {
     if (!params) return null
     return {
@@ -113,9 +128,11 @@ export default function App() {
 
   useEffect(() => {
     let cancelled = false
-    Promise.all([fetchSamples(), fetchPresets()])
-      .then(([nextSamples, nextPresets]) => {
+    Promise.all([fetchSamples(), fetchPresets(), fetchStage3Meta().catch(() => null)])
+      .then(([nextSamples, nextPresets, nextMeta]) => {
         if (cancelled) return
+        setS3meta(nextMeta)
+        setS3preset(nextMeta?.default_preset ?? "faithful")
         setSamples(nextSamples)
         setPresets(nextPresets)
         if (nextSamples[0]) selectImage(nextSamples[0].id)
@@ -132,21 +149,11 @@ export default function App() {
     if (!imageId) return ""
     if (mode !== "auto" && !effectiveParams) return ""
     const phase = mode === "auto" ? `auto:${imageId}` : `${imageId}:${JSON.stringify(effectiveParams)}`
-    const stage3Compute = {
-      palette_k: stage3.palette_k,
-      bg_simplify: stage3.bg_simplify,
-      fg_detail: stage3.fg_detail,
-      shape_fit_tol: stage3.shape_fit_tol,
-      solid_line_gate: stage3.solid_line_gate,
-      line_color_mode: stage3.line_color_mode,
-      dust_scale: stage3.dust_scale,
-      albedo_group: stage3.albedo_group,
-      shade_threshold: stage3.shade_threshold,
-    }
+    const stage3Compute = stage3Request(s3preset, s3over)
     if (stage === 1) return `s1|${phase}`
     if (stage === 2) return `s2|${phase}|${JSON.stringify(stage2)}`
     return `s3|${phase}|${JSON.stringify(stage2)}|${JSON.stringify(stage3Compute)}`
-  }, [imageId, mode, effectiveParams, stage, stage2, stage3])
+  }, [imageId, mode, effectiveParams, stage, stage2, s3preset, s3over])
   const dirty = signature !== "" && signature !== settledSig
   const busy = pending || pending2 || pending3
   const liveRef = useRef({
@@ -155,7 +162,7 @@ export default function App() {
     effectiveParams,
     stage,
     stage2,
-    stage3,
+    stage3: stage3Request(s3preset, s3over),
     result,
     vector,
     illustration,
@@ -167,7 +174,7 @@ export default function App() {
     effectiveParams,
     stage,
     stage2,
-    stage3,
+    stage3: stage3Request(s3preset, s3over),
     result,
     vector,
     illustration,
@@ -414,7 +421,7 @@ export default function App() {
 
   function exportIllustration() {
     if (!illustration) return
-    const blob = new Blob([paintSvg(illustration.svg_text, stage3)], { type: "image/svg+xml" })
+    const blob = new Blob([paintSvg(illustration.svg_text, stage3, lineColorMode)], { type: "image/svg+xml" })
     const url = URL.createObjectURL(blob)
     const link = document.createElement("a")
     link.href = url
@@ -436,7 +443,7 @@ export default function App() {
     const width = result.stats.width
     const height = result.stats.height
     if (stage === 3) {
-      const svg = illustration ? paintSvg(illustration.svg_text, stage3) : ""
+      const svg = illustration ? paintSvg(illustration.svg_text, stage3, lineColorMode) : ""
       const shapes = illustration?.shapes ?? []
       if (view3 === "wipe") {
         return (
@@ -569,7 +576,7 @@ export default function App() {
         )}
       </div>
     )
-  }, [result, view, wipe, wipeSource, psLine, underOpacity, tint, bandInk, colorOnPhoto, colorMix, stage, view2, view3, vector, illustration, stage3, wipeBitmap])
+  }, [result, view, wipe, wipeSource, psLine, underOpacity, tint, bandInk, colorOnPhoto, colorMix, stage, view2, view3, vector, illustration, stage3, lineColorMode, wipeBitmap])
 
   return (
     <div
@@ -922,10 +929,26 @@ export default function App() {
         {sample && <p className="hint">{sample.scene}</p>}
         {stage === 3 ? (
           <Stage3Panel
-            params={stage3}
+            meta={s3meta}
+            preset={s3preset}
+            overrides={s3over}
+            layers={illustration?.layers ?? null}
+            pending={pending3}
             palette={illustration?.palette ?? []}
             stats={illustration?.illustration_stats ?? null}
-            onChange={(partial) => setStage3((current) => ({ ...current, ...partial }))}
+            onPreset={(id) => {
+              setS3preset(id)
+              setS3over({})
+            }}
+            onOverride={(key: string, value: Stage3Value | undefined) =>
+              setS3over((current) => {
+                const next = { ...current }
+                if (value === undefined) delete next[key]
+                else next[key] = value
+                return next
+              })
+            }
+            onReset={() => setS3over({})}
             onBack={() => setStage(2)}
           />
         ) : stage === 2 ? (

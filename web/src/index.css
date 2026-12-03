@@ -484,3 +484,26 @@ summary { cursor: pointer; color: var(--muted); margin-bottom: 8px; }
   background: linear-gradient(90deg, transparent, var(--accent), transparent);
   z-index: 5;
 }
+
+.s3-presets { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+.s3-status {
+  margin: 6px 0 8px;
+  padding: 5px 9px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg-3);
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.s3-status.busy { color: var(--accent-2); border-color: var(--accent); }
+.s3-advanced summary { cursor: pointer; color: var(--muted); font-size: 12px; margin-bottom: 8px; }
+.layer-tag { display: inline-block; margin: -4px 0 8px; color: var(--faint); font-size: 10px; }
+.field.changed .field-top b { color: var(--accent-2); }
+.s3-reset {
+  border: 0;
+  background: none;
+  color: var(--accent-2);
+  cursor: pointer;
+  padding: 0 0 0 6px;
+}

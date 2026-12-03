@@ -20,8 +20,14 @@ from pydantic import BaseModel, Field
 
 from pipeline import StageCache, get_diagnosis, load_rgb, public_diagnosis, resize_max, run_phase1
 from presets import ROOT, merge_params, preset_payloads, workbench_samples
+import stage3
+from stage2 import parse_params as parse_stage2_params
 from stage2 import vectorize as run_vectorize
-from stage3 import illustrate as run_illustrate
+from stage3 import _RANGES as STAGE3_RANGES
+from stage3 import DRAW_KEYS, EXTRACT_KEYS, PRESETS
+from stage3 import draw as run_draw
+from stage3 import extract as run_extract
+from stage3 import parse_params as parse_stage3_params
 
 HOST = "127.0.0.1"
 PORT = 8765
@@ -34,6 +40,8 @@ _FILE_CACHE: dict[str, tuple[float, np.ndarray]] = {}
 _PNG_CACHE: OrderedDict[str, bytes] = OrderedDict()
 _SVG_CACHE: OrderedDict[str, tuple[str, str]] = OrderedDict()
 _SOURCE_CACHE: OrderedDict[str, dict] = OrderedDict()
+_SCENE_CACHE: OrderedDict[str, dict] = OrderedDict()  # 阶段三提取层的场景，键含提取参数
+_SCENE_LIMIT = 3
 _UPLOADS: dict[str, dict] = {}
 SAMPLES = workbench_samples()  # 四张内置 + samples/manifest.json 里的其余样张
 
@@ -61,6 +69,152 @@ class IllustrateBody(BaseModel):
     auto_mode: bool = False
     stage2: dict = Field(default_factory=dict)
     stage3: dict = Field(default_factory=dict)
+
+
+# 阶段三面板的可调参数（精选）。layer 与范围、默认值都从 stage3 取，这里只写界面文字、步长和显示条件。
+# requires：{参数: [取值…]}，按当前预设与用户改动算出的生效值满足全部条件才起作用，否则界面应置灰或隐藏。
+# advanced：收进折叠的「高级」组。
+_STAGE3_PRESET_META = {
+    "faithful": ("写实", "忠于照片的色块，阶段二笔画描线。"),
+    "illustration": ("勾线平涂", "固有色分区 + 重新设计配色 + 轮廓线，扁平插画。"),
+}
+_STAGE3_CONTROLS = [
+    {
+        "key": "mt_rate", "label": "区域合并门槛", "kind": "range", "step": 0.0005, "scale": "log", "min": 0.0001, "max": 0.3,
+        "hint": "固有色分区的合并门槛（对数刻度）。越小，保留的区域越多越细；越大，合成越少的大块。",
+        "requires": {"partition_mode": ["material"]},
+    },
+    {
+        "key": "shade_levels", "label": "阴影档数", "kind": "range", "step": 1,
+        "hint": "每个固有色区域里最多切出几块阴影。0 是纯平涂。",
+        "requires": {"partition_mode": ["material"]},
+    },
+    {
+        "key": "rd_regions", "label": "区域数", "kind": "range", "step": 1, "max": 200,
+        "hint": "写实分区保留的区域数量。越多越接近原图，越少越概括。",
+        "requires": {"partition_mode": ["rd"]},
+    },
+    {
+        "key": "geo_scale", "label": "轮廓概括度", "kind": "range", "step": 0.5,
+        "hint": "色块边界的概括尺度（长边 1024 时的像素）。越大，轮廓越规整、越几何；0 保持原样。",
+    },
+    {
+        "key": "palette_mode", "label": "配色", "kind": "choice",
+        "choices": [("off", "沿用分区颜色"), ("design", "重新设计配色")],
+        "hint": "重新设计配色会按色系与明度档整理颜色。",
+    },
+    {
+        "key": "pal_colors", "label": "配色数上限", "kind": "range", "step": 1,
+        "hint": "整幅画最多用几种颜色，超出时先合并最接近的两种。",
+        "requires": {"palette_mode": ["design"]},
+    },
+    {
+        "key": "pal_shade", "label": "阴影色", "kind": "choice",
+        "choices": [("darken", "同色变暗"), ("cool", "偏冷色相")],
+        "hint": "阴影块的上色方式：把所属颜色变暗，或换成偏蓝的冷色。",
+        "requires": {"palette_mode": ["design"]},
+    },
+    {
+        "key": "line_mode", "label": "描线方式", "kind": "choice",
+        "choices": [("strokes", "阶段二笔画"), ("outline", "色块轮廓线")],
+        "hint": "笔画取阶段二的线稿；轮廓线沿色块的共享边界画，粗细一致。",
+    },
+    {
+        "key": "line_width", "label": "线宽", "kind": "range", "step": 0.1,
+        "hint": "轮廓线宽度（长边 1024 时的像素），所有轮廓线同宽。",
+        "requires": {"line_mode": ["outline"]},
+    },
+    {
+        "key": "line_color", "label": "线色", "kind": "choice",
+        "choices": [("black", "纯黑"), ("tinted", "染色近黑"), ("auto", "自动（暗处用中灰）")],
+        "hint": "轮廓线的颜色。自动：两侧都很暗的线改用中灰，其余用黑色。",
+        "requires": {"line_mode": ["outline"]},
+    },
+    {
+        "key": "partition_mode", "label": "分区方式", "kind": "choice", "advanced": True,
+        "choices": [("material", "固有色分区"), ("rd", "率失真合并"), ("legacy", "旧分区")],
+        "hint": "改它会换一套分区算法，相关控件随之切换。预设已选好，一般不用动。",
+    },
+    {
+        "key": "line_color_mode", "label": "笔画配色", "kind": "choice", "advanced": True,
+        "choices": [("colored", "同色系深色线"), ("black", "炭黑线"), ("none", "不描线")],
+        "hint": "阶段二笔画的颜色。",
+        "requires": {"line_mode": ["strokes"]},
+    },
+    {
+        "key": "solid_line_gate", "label": "虚边退线力度", "kind": "range", "advanced": True, "step": 0.01,
+        "hint": "实度低于这里的笔画撤掉，交给色块自己显形。",
+    },
+    {
+        "key": "shape_fit_tol", "label": "曲线拟合容差", "kind": "range", "advanced": True, "step": 0.1,
+        "hint": "贝塞尔拟合容差。越大，锚点越少、边缘越利落。",
+    },
+    {
+        "key": "dust_scale", "label": "蒙尘拔除力度", "kind": "range", "advanced": True, "step": 0.05,
+        "hint": "旧分区：面积开闭的力度。", "requires": {"partition_mode": ["legacy"]},
+    },
+    {
+        "key": "albedo_group", "label": "抗光影聚拢度", "kind": "range", "advanced": True, "step": 0.01,
+        "hint": "旧分区：越高越无视明暗。", "requires": {"partition_mode": ["legacy"]},
+    },
+    {
+        "key": "shade_threshold", "label": "块内阴影门槛", "kind": "range", "advanced": True, "step": 0.01,
+        "hint": "旧分区：每个大部件最多切一块暗面。", "requires": {"partition_mode": ["legacy"]},
+    },
+    {
+        "key": "palette_k", "label": "调色盘色数", "kind": "range", "advanced": True, "step": 1,
+        "hint": "旧分区：主体加权归纳出的色卡数量。", "requires": {"partition_mode": ["legacy"]},
+    },
+    {
+        "key": "bg_simplify", "label": "背景概括力度", "kind": "range", "advanced": True, "step": 0.005,
+        "hint": "旧分区：越大，背景越少、越大块。", "requires": {"partition_mode": ["legacy"]},
+    },
+    {
+        "key": "fg_detail", "label": "主体部件精细度", "kind": "range", "advanced": True, "step": 0.002,
+        "hint": "旧分区：越小，主体里的固有色部件越多。", "requires": {"partition_mode": ["legacy"]},
+    },
+]
+
+
+def stage3_meta() -> dict:
+    presets = []
+    defaults_by_preset = {}
+    for preset_id in PRESETS:
+        name, note = _STAGE3_PRESET_META.get(preset_id, (preset_id, ""))
+        resolved = parse_stage3_params({"preset": preset_id})
+        defaults_by_preset[preset_id] = resolved
+        presets.append({"id": preset_id, "name": name, "description": note, "params": dict(PRESETS[preset_id])})
+    controls = []
+    for spec in _STAGE3_CONTROLS:
+        key = spec["key"]
+        if key in EXTRACT_KEYS:
+            layer = "extract"
+        elif key in DRAW_KEYS:
+            layer = "draw"
+        else:
+            raise KeyError(f"{key} 不在阶段三的提取层或绘制层参数里")
+        item = {
+            "key": key,
+            "label": spec["label"],
+            "hint": spec["hint"],
+            "kind": spec["kind"],
+            "layer": layer,
+            "advanced": bool(spec.get("advanced")),
+            "requires": spec.get("requires") or {},
+            "defaults": {pid: resolved[key] for pid, resolved in defaults_by_preset.items()},
+        }
+        if spec["kind"] == "range":
+            lo, hi = STAGE3_RANGES[key]
+            item.update(
+                min=max(lo, spec.get("min", lo)),
+                max=min(hi, spec.get("max", hi)),
+                step=spec["step"],
+                scale=spec.get("scale", "linear"),
+            )
+        else:
+            item["choices"] = [{"value": value, "label": text} for value, text in spec["choices"]]
+        controls.append(item)
+    return {"default_preset": stage3.DEFAULTS["preset"], "presets": presets, "params": controls}
 
 
 def _builtin_path(image_id: str) -> Path | None:
@@ -375,6 +529,11 @@ def vectorize_api(body: VectorizeBody):
     }
 
 
+@app.get("/api/stage3/meta")
+def stage3_meta_api():
+    return stage3_meta()
+
+
 @app.post("/api/stage3/illustrate")
 def illustrate_api(body: IllustrateBody):
     with _LOCK:
@@ -408,31 +567,54 @@ def illustrate_api(body: IllustrateBody):
                 _SOURCE_CACHE.popitem(last=False)
         else:
             _SOURCE_CACHE.move_to_end(key)
-        stage2_started = time.perf_counter()
-        vector = run_vectorize(
-            found["ink"],
-            found["oklab"],
-            body.stage2,
-            (found["width"], found["height"]),
-            source_key=key,
-        )
-        stage2_ms = (time.perf_counter() - stage2_started) * 1000.0
-        paths_blob = json.dumps({"src": key, "stage2": vector["params"]}, sort_keys=True, default=str)
+        stage2_params = parse_stage2_params(body.stage2)
+        paths_blob = json.dumps({"src": key, "stage2": stage2_params}, sort_keys=True, default=str)
         paths_key = hashlib.sha1(paths_blob.encode("utf-8")).hexdigest()[:20]
-        illustrated = run_illustrate(
-            found["oklab"],
-            vector["vector_data"]["paths"],
-            body.stage3,
-            display_size=(found["width"], found["height"]),
-            source_key=key,
-            paths_key=paths_key,
-            w_tex=found.get("w_tex"),
-            energy_norm=found.get("energy_norm"),
-            source_rgb=rgb,
-        )
+        user3 = parse_stage3_params(body.stage3)
+        extract_params = {name: user3[name] for name in EXTRACT_KEYS}
+        scene_blob = json.dumps({"paths": paths_key, "extract": extract_params}, sort_keys=True, default=str)
+        scene_key = hashlib.sha1(scene_blob.encode("utf-8")).hexdigest()[:20]
+        scene = _SCENE_CACHE.get(scene_key)
+        stage2_ms = 0.0
+        extract_ms = 0.0
+        if scene is None:
+            # 场景不在缓存里：阶段二出笔画，再提取
+            stage2_started = time.perf_counter()
+            vector = run_vectorize(
+                found["ink"],
+                found["oklab"],
+                stage2_params,
+                (found["width"], found["height"]),
+                source_key=key,
+            )
+            stage2_ms = (time.perf_counter() - stage2_started) * 1000.0
+            extract_started = time.perf_counter()
+            scene = run_extract(
+                found["oklab"],
+                vector["vector_data"]["paths"],
+                user3,
+                display_size=(found["width"], found["height"]),
+                source_key=key,
+                paths_key=paths_key,
+                w_tex=found.get("w_tex"),
+                energy_norm=found.get("energy_norm"),
+                source_rgb=rgb,
+            )
+            extract_ms = (time.perf_counter() - extract_started) * 1000.0
+            _SCENE_CACHE[scene_key] = scene
+            while len(_SCENE_CACHE) > _SCENE_LIMIT:
+                _SCENE_CACHE.popitem(last=False)
+        else:
+            _SCENE_CACHE.move_to_end(scene_key)
+        # 场景里的绘制层参数是提取时那套预设的默认值，这里把当前的整套绘制参数都传给 draw
+        draw_started = time.perf_counter()
+        illustrated = run_draw(scene, {name: user3[name] for name in DRAW_KEYS})
+        draw_ms = (time.perf_counter() - draw_started) * 1000.0
+        illustrated["params"] = user3
+        illustrated["illustration_stats"]["stage3_ms"] = round(extract_ms + draw_ms, 2)
         filename = _illustration_filename(body.image_id)
         svg_blob = json.dumps(
-            {"src": key, "paths": paths_key, "stage3": illustrated["params"]},
+            {"src": key, "paths": paths_key, "stage3": user3},
             sort_keys=True,
             default=str,
         )
@@ -462,12 +644,19 @@ def illustrate_api(body: IllustrateBody):
         "shapes": illustrated["shapes"],
         "size": illustrated["size"],
         "timings_ms": {
-            "stage3": illustrated["illustration_stats"]["stage3_ms"],
+            **illustrated["timings_ms"],
+            "stage3": round(extract_ms + draw_ms, 2),
             "stage2": round(stage2_ms, 2),
             "phase1": round(phase_ms, 2),
-            **illustrated["timings_ms"],
+            "extract": round(extract_ms, 2),
+            "draw": round(draw_ms, 2),
         },
-        "cache": {"phase1": phase_ms == 0.0, **illustrated["cache"]},
+        "cache": {"phase1": phase_ms == 0.0, **illustrated["cache"], "scene": extract_ms == 0.0},
+        # 这一次算了哪几层：提取层（慢）只在提取参数变了时重算，否则复用场景只重画
+        "layers": {
+            "extract": {"ran": extract_ms > 0.0, "ms": round(extract_ms, 2)},
+            "draw": {"ran": True, "ms": round(draw_ms, 2)},
+        },
         "params": illustrated["params"],
     }
 

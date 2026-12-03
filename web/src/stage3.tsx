@@ -1,21 +1,38 @@
-import { forwardRef, useEffect, useImperativeHandle, useRef } from "react"
+import { forwardRef, useEffect, useImperativeHandle, useRef, type ReactNode } from "react"
 import paper from "paper"
-import type { IllustrationShape, IllustrationStats, LineColorMode, Stage3Params, VectorAnchor } from "./types"
+import type {
+  IllustrationShape,
+  IllustrationStats,
+  Stage3Control,
+  Stage3Display,
+  Stage3Layers,
+  Stage3Meta,
+  Stage3Overrides,
+  Stage3Value,
+  VectorAnchor,
+} from "./types"
 import type { MicroscopeHandle } from "./stage2"
 
-export const DEFAULT_STAGE3: Stage3Params = {
-  palette_k: 14,
-  bg_simplify: 0.095,
-  fg_detail: 0.032,
-  shape_fit_tol: 2.8,
-  solid_line_gate: 0.28,
-  line_color_mode: "colored",
+export const DEFAULT_STAGE3: Stage3Display = {
   show_bg_shapes: true,
   show_fg_shapes: true,
   show_strokes: true,
-  dust_scale: 1,
-  albedo_group: 0.4,
-  shade_threshold: 0.13,
+}
+
+/** 预设默认值上叠加用户改动后的生效值。 */
+export function stage3Value(control: Stage3Control, preset: string, overrides: Stage3Overrides): Stage3Value {
+  return overrides[control.key] ?? control.defaults[preset]
+}
+
+/** 发给后端的阶段三参数：预设 id 加上用户真正改过的值。 */
+export function stage3Request(preset: string, overrides: Stage3Overrides) {
+  return { preset, ...overrides }
+}
+
+/** 阶段二笔画的配色是否为「不描线」，显示开关要据此隐藏笔画层。 */
+export function stage3LineColorMode(meta: Stage3Meta | null, preset: string, overrides: Stage3Overrides): string {
+  const control = meta?.params.find((item) => item.key === "line_color_mode")
+  return control ? String(stage3Value(control, preset, overrides)) : "colored"
 }
 
 export function illustrationLine(stats: IllustrationStats) {
@@ -23,8 +40,8 @@ export function illustrationLine(stats: IllustrationStats) {
   return `色块 ${stats.shape_count.bg + stats.shape_count.fg} · 锚点 ${stats.shape_anchors} · 实线 ${kept}% · 覆盖 ${Math.round(stats.coverage_ratio * 100)}%`
 }
 
-export function paintSvg(svg: string, params: Pick<Stage3Params, "show_bg_shapes" | "show_fg_shapes" | "show_strokes" | "line_color_mode">) {
-  const strokes = params.show_strokes && params.line_color_mode !== "none"
+export function paintSvg(svg: string, params: Stage3Display, lineColorMode = "colored") {
+  const strokes = params.show_strokes && lineColorMode !== "none"
   return svg
     .replace(/(<g id="bg-shapes"[^>]*?)display="(?:inline|none)"/, `$1display="${params.show_bg_shapes ? "inline" : "none"}"`)
     .replace(/(<g id="fg-base-silhouettes"[^>]*?)display="(?:inline|none)"/, `$1display="${params.show_fg_shapes ? "inline" : "none"}"`)
@@ -156,24 +173,95 @@ function drawHandle(scope: paper.PaperScope, anchor: VectorAnchor) {
   dot.fillColor = new scope.Color(anchor.kind === "smooth" ? "#3ee0ff" : "#e7edf2")
 }
 
+function layersLine(layers: Stage3Layers | null, pending: boolean) {
+  if (pending) return "计算中…"
+  if (!layers) return "尚未计算"
+  const seconds = (ms: number) => (ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms)} ms`)
+  if (layers.extract.ran) return `重新提取 ${seconds(layers.extract.ms)} · 绘制 ${seconds(layers.draw.ms)}`
+  return `仅重画 ${seconds(layers.draw.ms)}（沿用上次提取）`
+}
+
+function sameValue(a: Stage3Value, b: Stage3Value) {
+  return typeof a === "number" && typeof b === "number" ? Math.abs(a - b) < 1e-9 : a === b
+}
+
 export function Stage3Panel({
-  params,
+  meta,
+  preset,
+  overrides,
+  layers,
+  pending,
   palette,
   stats,
-  onChange,
+  onPreset,
+  onOverride,
+  onReset,
   onBack,
 }: {
-  params: Stage3Params
+  meta: Stage3Meta | null
+  preset: string
+  overrides: Stage3Overrides
+  layers: Stage3Layers | null
+  pending: boolean
   palette: { hex: string; ratio: number }[]
   stats: IllustrationStats | null
-  onChange: (partial: Partial<Stage3Params>) => void
+  onPreset: (id: string) => void
+  onOverride: (key: string, value: Stage3Value | undefined) => void
+  onReset: () => void
   onBack: () => void
 }) {
+  if (!meta) {
+    return (
+      <section className="group">
+        <h3>矢量插画成稿</h3>
+        <p className="hint">没有取到阶段三的参数说明，请检查后端是否是最新版本。</p>
+      </section>
+    )
+  }
+  const current = meta.presets.find((item) => item.id === preset)
+  const effective = (key: string) => {
+    const control = meta.params.find((item) => item.key === key)
+    return control ? stage3Value(control, preset, overrides) : undefined
+  }
+  const active = (control: Stage3Control) =>
+    Object.entries(control.requires).every(([key, allowed]) => allowed.includes(effective(key) as Stage3Value))
+  const set = (control: Stage3Control, value: Stage3Value) =>
+    onOverride(control.key, sameValue(value, control.defaults[preset]) ? undefined : value)
+  const render = (control: Stage3Control) => (
+    <Control
+      key={control.key}
+      control={control}
+      value={stage3Value(control, preset, overrides)}
+      changed={control.key in overrides}
+      onChange={(value) => set(control, value)}
+      onReset={() => onOverride(control.key, undefined)}
+    />
+  )
+  const shown = meta.params.filter(active)
+  const main = (layer: "extract" | "draw") => shown.filter((item) => item.layer === layer && !item.advanced)
+  const advanced = shown.filter((item) => item.advanced)
+  const changedCount = Object.keys(overrides).length
   return (
     <>
       <section className="group">
         <h3>矢量插画成稿</h3>
-        <p className="hint">形态学平涂后再按 L0 剪影、L1 固有色、L2 点睛与单层暗面递归取块。图层开关只改显示，不重新计算。</p>
+        <div className="s3-presets" role="group" aria-label="风格预设">
+          {meta.presets.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className={item.id === preset ? "pill on" : "pill"}
+              title={item.description}
+              onClick={() => onPreset(item.id)}
+            >
+              {item.name}
+            </button>
+          ))}
+        </div>
+        {current && <p className="hint">{current.description}</p>}
+        <p className={pending ? "s3-status busy" : "s3-status"} aria-live="polite">
+          {layersLine(layers, pending)}
+        </p>
         <div className="palette-row" title="当前插画调色盘">
           {palette.length === 0 && <span className="hint">色卡会在成稿完成后出现</span>}
           {palette.map((swatch) => (
@@ -185,92 +273,31 @@ export function Stage3Panel({
             />
           ))}
         </div>
-        <label className="field" title="同色系深色线跟着衬底走。炭黑是经典线稿。无描边只留叠纸色块。">
-          <span className="field-top">
-            <b>线稿配色风格</b>
-          </span>
-          <select
-            value={params.line_color_mode}
-            onChange={(event) => onChange({ line_color_mode: event.target.value as LineColorMode })}
-          >
-            <option value="colored">同色系深色线 [推荐]</option>
-            <option value="black">经典炭黑线</option>
-            <option value="none">纯色块无描边</option>
-          </select>
-        </label>
-        <Range
-          label="蒙尘拔除力度"
-          hint="P0 面积开闭的力度。越大，水泥麻点、反光白点和网点拔得越干净。"
-          min={0.3}
-          max={2.2}
-          step={0.05}
-          value={params.dust_scale}
-          onChange={(value) => onChange({ dust_scale: value })}
-        />
-        <Range
-          label="抗光影聚拢度"
-          hint="越高越无视明暗，把受光和阴影收成同一块固有色。默认 0.40，对应明度权重 0.20。"
-          min={0.1}
-          max={0.5}
-          step={0.01}
-          value={params.albedo_group}
-          onChange={(value) => onChange({ albedo_group: value })}
-        />
-        <Range
-          label="块内二分阴影门槛"
-          hint="L2 在每个大部件里最多切一块暗面。拉到最大就变成纯平涂、不再分阴影。"
-          min={0.06}
-          max={0.3}
-          step={0.01}
-          value={params.shade_threshold}
-          onChange={(value) => onChange({ shade_threshold: value })}
-        />
-        <Range
-          label="调色盘色数"
-          hint="主体加权归纳出的插画色卡数量。"
-          min={6}
-          max={22}
-          step={1}
-          value={params.palette_k}
-          onChange={(value) => onChange({ palette_k: value })}
-        />
-        <Range
-          label="背景概括力度"
-          hint="越大，背景越少、越大块。砖墙、天空和海面会收成几块干净平涂。"
-          min={0.04}
-          max={0.18}
-          step={0.005}
-          value={params.bg_simplify}
-          onChange={(value) => onChange({ bg_simplify: value })}
-        />
-        <Range
-          label="主体部件精细度"
-          hint="越小，主体里的固有色部件越多。脸、衣服、手臂会各自保持完整，而不是按光影切开。"
-          min={0.012}
-          max={0.07}
-          step={0.002}
-          value={params.fg_detail}
-          onChange={(value) => onChange({ fg_detail: value })}
-        />
-        <Range
-          label="色块曲线概括容差"
-          hint="贝塞尔拟合容差。越大，每个色块的锚点越少、边缘越利落。"
-          min={0.8}
-          max={6}
-          step={0.1}
-          value={params.shape_fit_tol}
-          onChange={(value) => onChange({ shape_fit_tol: value })}
-        />
-        <Range
-          label="虚边退线力度"
-          hint="实度低于这里的虚边会撤掉，交给平涂色块自己显形。"
-          min={0}
-          max={0.75}
-          step={0.01}
-          value={params.solid_line_gate}
-          onChange={(value) => onChange({ solid_line_gate: value })}
-        />
       </section>
+      <section className="group">
+        <h3>提取（较慢）</h3>
+        <p className="hint">改动这里会重新提取区域，需要几秒。</p>
+        {main("extract").map(render)}
+      </section>
+      <section className="group">
+        <h3>绘制（即时重画）</h3>
+        <p className="hint">只重画，沿用上次的提取结果。图层开关只改显示，不重新计算。</p>
+        {main("draw").map(render)}
+      </section>
+      {advanced.length > 0 && (
+        <details className="group s3-advanced">
+          <summary>高级</summary>
+          {advanced.map((control) => (
+            <div key={control.key}>
+              {render(control)}
+              <span className="layer-tag">{control.layer === "extract" ? "提取" : "绘制"}</span>
+            </div>
+          ))}
+        </details>
+      )}
+      <button className="back-stage" type="button" disabled={changedCount === 0} onClick={onReset}>
+        恢复预设默认{changedCount > 0 ? `（已改 ${changedCount} 项）` : ""}
+      </button>
       {stats && (
         <p className="stats">
           背景块 {stats.shape_count.bg} · 主体块 {stats.shape_count.fg} · 保留实线 {stats.stroke_paths} · 主线{" "}
@@ -284,31 +311,100 @@ export function Stage3Panel({
   )
 }
 
+function Control({
+  control,
+  value,
+  changed,
+  onChange,
+  onReset,
+}: {
+  control: Stage3Control
+  value: Stage3Value
+  changed: boolean
+  onChange: (value: Stage3Value) => void
+  onReset: () => void
+}) {
+  const label = (
+    <b>
+      {control.label}
+      {changed && (
+        <button type="button" className="s3-reset" title="恢复这一项的预设值" onClick={onReset}>
+          ↺
+        </button>
+      )}
+    </b>
+  )
+  if (control.kind === "choice") {
+    return (
+      <label className={changed ? "field changed" : "field"} title={control.hint}>
+        <span className="field-top">{label}</span>
+        <select value={String(value)} onChange={(event) => onChange(event.target.value)}>
+          {(control.choices ?? []).map((choice) => (
+            <option key={choice.value} value={choice.value}>
+              {choice.label}
+            </option>
+          ))}
+        </select>
+      </label>
+    )
+  }
+  return (
+    <Range
+      label={label}
+      changed={changed}
+      hint={control.hint}
+      min={control.min ?? 0}
+      max={control.max ?? 1}
+      step={control.step ?? 0.01}
+      log={control.scale === "log"}
+      value={Number(value)}
+      onChange={onChange}
+    />
+  )
+}
+
 function Range({
   label,
+  changed,
   hint,
   min,
   max,
   step,
+  log,
   value,
   onChange,
 }: {
-  label: string
+  label: ReactNode
+  changed: boolean
   hint: string
   min: number
   max: number
   step: number
+  log: boolean
   value: number
   onChange: (value: number) => void
 }) {
-  const text = step >= 1 ? String(Math.round(value)) : step >= 0.1 ? value.toFixed(1) : value.toFixed(3)
+  const decimals = (String(step).split(".")[1] ?? "").length
+  const text = log ? Number(value.toPrecision(3)).toString() : value.toFixed(decimals)
+  // 对数刻度：滑块位置 0–1000 对应 min…max 的对数
+  const position = log ? (Math.log(value / min) / Math.log(max / min)) * 1000 : value
   return (
-    <label className="field" title={hint}>
+    <label className={changed ? "field changed" : "field"} title={hint}>
       <span className="field-top">
-        <b>{label}</b>
+        {label}
         <span className="val">{text}</span>
       </span>
-      <input type="range" min={min} max={max} step={step} value={value} onChange={(event) => onChange(Number(event.target.value))} />
+      <input
+        type="range"
+        min={log ? 0 : min}
+        max={log ? 1000 : max}
+        step={log ? 10 : step}
+        value={Math.min(Math.max(position, log ? 0 : min), log ? 1000 : max)}
+        onChange={(event) => {
+          const raw = Number(event.target.value)
+          onChange(log ? Number((min * Math.pow(max / min, raw / 1000)).toPrecision(3)) : raw)
+        }}
+      />
     </label>
   )
 }

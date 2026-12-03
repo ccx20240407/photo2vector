@@ -6,7 +6,8 @@ import type {
   Preset,
   Sample,
   Stage2Params,
-  Stage3Params,
+  Stage3Meta,
+  Stage3Overrides,
   VectorizeResult,
 } from "./types"
 
@@ -32,6 +33,12 @@ export async function fetchPresets(): Promise<Preset[]> {
   if (!response.ok) throw new Error(await readError(response))
   const body = (await response.json()) as { presets: Preset[] }
   return body.presets
+}
+
+export async function fetchStage3Meta(): Promise<Stage3Meta> {
+  const response = await fetch("/api/stage3/meta")
+  if (!response.ok) throw new Error(await readError(response))
+  return (await response.json()) as Stage3Meta
 }
 
 export async function uploadImage(file: File): Promise<Sample> {
@@ -101,7 +108,7 @@ export async function illustrateImage(
   imageId: string,
   phase1: Partial<Phase1Params>,
   stage2: Stage2Params,
-  stage3: Stage3Params,
+  stage3: { preset: string } & Stage3Overrides,
   signal?: AbortSignal,
 ): Promise<IllustrationResult> {
   const response = await fetch("/api/stage3/illustrate", {

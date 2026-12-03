@@ -108,7 +108,6 @@ export interface ExtractImages {
 
 export type StageMode = 1 | 2 | 3
 export type Stage3View = "svg" | "wipe" | "quad" | "micro"
-export type LineColorMode = "colored" | "black" | "none"
 export type Stage2View = "svg" | "micro" | "wipe" | "overlay"
 export type RenderStyle = "center" | "taper"
 export type AnchorKind = "endpoint" | "smooth" | "cusp"
@@ -189,19 +188,48 @@ export interface VectorizeResult {
   params: Stage2Params
 }
 
-export interface Stage3Params {
-  palette_k: number
-  bg_simplify: number
-  fg_detail: number
-  shape_fit_tol: number
-  solid_line_gate: number
-  line_color_mode: LineColorMode
+/** 阶段三的显示开关：只改显示，不重新计算。 */
+export interface Stage3Display {
   show_bg_shapes: boolean
   show_fg_shapes: boolean
   show_strokes: boolean
-  dust_scale: number
-  albedo_group: number
-  shade_threshold: number
+}
+
+export type Stage3Value = number | string | boolean
+export type Stage3Overrides = Record<string, Stage3Value>
+
+export interface Stage3PresetInfo {
+  id: string
+  name: string
+  description: string
+  params: Record<string, Stage3Value>
+}
+
+export interface Stage3Control {
+  key: string
+  label: string
+  hint: string
+  kind: "range" | "choice"
+  layer: "extract" | "draw"
+  advanced: boolean
+  requires: Record<string, Stage3Value[]>
+  defaults: Record<string, Stage3Value>
+  min?: number
+  max?: number
+  step?: number
+  scale?: "linear" | "log"
+  choices?: { value: string; label: string }[]
+}
+
+export interface Stage3Meta {
+  default_preset: string
+  presets: Stage3PresetInfo[]
+  params: Stage3Control[]
+}
+
+export interface Stage3Layers {
+  extract: { ran: boolean; ms: number }
+  draw: { ran: boolean; ms: number }
 }
 
 export interface PaletteSwatch {
@@ -250,9 +278,10 @@ export interface IllustrationResult {
   illustration_stats: IllustrationStats
   shapes: IllustrationShape[]
   size: { width: number; height: number }
-  timings_ms: { stage3: number; stage2: number; phase1: number }
-  cache: { phase1: boolean; saliency?: boolean; routing?: boolean; regions?: boolean; geometry?: boolean }
-  params: Stage3Params
+  timings_ms: { stage3: number; stage2: number; phase1: number; extract: number; draw: number }
+  cache: { phase1: boolean; scene: boolean; saliency?: boolean; routing?: boolean; regions?: boolean; geometry?: boolean }
+  layers: Stage3Layers
+  params: Record<string, Stage3Value>
 }
 
 export interface ExtractResult {
