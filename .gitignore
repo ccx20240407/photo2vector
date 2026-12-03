@@ -30,3 +30,6 @@ outputs/
 # Local reverse-engineering dumps (commercial binary and raw disassembly)
 docs/delight/artifacts/
 *.arm64
+
+# Agent worktrees (local, temporary)
+.claude/worktrees/
