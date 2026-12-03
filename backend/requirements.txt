@@ -1,5 +1,5 @@
-# 下限是在 Python 3.9.6 上验证过的最后一批 wheel；更新的 Python（如 3.13）会自动解析到更新的版本。
-# 没有设上限，除非发现真实的不兼容。
+# 在 Python 3.13 上开发和验证，不为旧版 Python 保留兼容。
+# 只设下限，没有设上限，除非发现真实的不兼容。
 fastapi>=0.128.8
 uvicorn[standard]>=0.39.0
 python-multipart>=0.0.20

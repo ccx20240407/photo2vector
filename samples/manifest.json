@@ -1,0 +1,240 @@
+{
+  "version": 1,
+  "about": "樣張清單。split=tune 的用於調參，split=holdout 的只用來驗收，不參與調參。file 相對倉庫根目錄。",
+  "samples": [
+    {
+      "id": "knight",
+      "short": "骑士",
+      "file": "1webp.webp",
+      "split": "tune",
+      "kind": "painting",
+      "builtin": true,
+      "note": "厚塗騎士概念畫：大明暗跨度、筆觸、金屬高光"
+    },
+    {
+      "id": "tile",
+      "short": "蓝砖",
+      "file": "d8f5338163ae2544623ba480c39f80b1.jpg",
+      "split": "tune",
+      "kind": "photo",
+      "builtin": true,
+      "note": "廣角藍磚人像：透視瓷磚網格、卷髮、局部過曝"
+    },
+    {
+      "id": "beach",
+      "short": "海滩",
+      "file": "3ea9607179248d8eab1ef166f047c49b.jpg",
+      "split": "tune",
+      "kind": "photo",
+      "builtin": true,
+      "note": "正午海灘人像：硬投影、水泥噪點、白墨鏡貼淺膚"
+    },
+    {
+      "id": "toy",
+      "short": "潮玩",
+      "file": "397974f785f4416252dfa74b507c6a4f.jpg",
+      "split": "tune",
+      "kind": "object",
+      "builtin": true,
+      "note": "3D 潮玩：格紋、半調網點、柔和環境遮蔽"
+    },
+    {
+      "id": "mj01_felt_wolf",
+      "short": "毛氈狼",
+      "file": "samples/mj01_felt_wolf.jpg",
+      "split": "holdout",
+      "kind": "object",
+      "builtin": false,
+      "note": "毛氈玩偶特寫：絨毛邊緣、純色背景",
+      "size": [
+        923,
+        1536
+      ],
+      "orig_size": [
+        1712,
+        2848
+      ],
+      "orig_sha256": "87d54acc982762ec11fb5f514c3e2626740f40a2935948e4ec822bf5dc4f7acd"
+    },
+    {
+      "id": "mj02_ink_cartoon",
+      "short": "藍墨漫畫",
+      "file": "samples/mj02_ink_cartoon.jpg",
+      "split": "tune",
+      "kind": "illustration",
+      "builtin": false,
+      "note": "單色線條漫畫：本身就是線稿，帶半調網點和紙紋",
+      "size": [
+        960,
+        1200
+      ],
+      "orig_size": [
+        960,
+        1200
+      ],
+      "orig_sha256": "8facefb30b591eeee7962f81a758417e49638eff8b1016e728bb038bd8fa21ba"
+    },
+    {
+      "id": "mj03_piano_portrait",
+      "short": "暗場鋼琴",
+      "file": "samples/mj03_piano_portrait.jpg",
+      "split": "tune",
+      "kind": "photo",
+      "builtin": false,
+      "note": "暗調人像：黑衣對暗背景、前景虛化人物",
+      "size": [
+        816,
+        1456
+      ],
+      "orig_size": [
+        816,
+        1456
+      ],
+      "orig_sha256": "76b7c444c2c1841c26f4a8d340a98b5ebed8021d6c04f363d5f2c67cc0ff3b90"
+    },
+    {
+      "id": "mj04_silk_dancer",
+      "short": "絲綢舞者",
+      "file": "samples/mj04_silk_dancer.jpg",
+      "split": "holdout",
+      "kind": "photo",
+      "builtin": false,
+      "note": "低對比暖調：半透明絲綢褶皺、繁複背景",
+      "size": [
+        860,
+        1536
+      ],
+      "orig_size": [
+        1648,
+        2944
+      ],
+      "orig_sha256": "6e891089b6f3dd500392924d843decbe94880bcbcce1d4a861a02603d0549320"
+    },
+    {
+      "id": "mj05_sofa_girls",
+      "short": "沙發女孩",
+      "file": "samples/mj05_sofa_girls.jpg",
+      "split": "tune",
+      "kind": "photo",
+      "builtin": false,
+      "note": "雙人場景：條紋、格紋、棋盤地板等紋樣",
+      "size": [
+        928,
+        1232
+      ],
+      "orig_size": [
+        928,
+        1232
+      ],
+      "orig_sha256": "afc076e1e3000176e3c5a78c64f869b2722a35d2dc52b4832cbb1ace07bed35a"
+    },
+    {
+      "id": "mj06_jaguar_skull",
+      "short": "豹頭骨",
+      "file": "samples/mj06_jaguar_skull.jpg",
+      "split": "tune",
+      "kind": "illustration",
+      "builtin": false,
+      "note": "平塗矢量風插畫：白底、賽璐璐明暗",
+      "size": [
+        768,
+        1536
+      ],
+      "orig_size": [
+        1552,
+        3104
+      ],
+      "orig_sha256": "3f8fba4332896a985c6172cb0ea9826ef8719d2c4eed4dcbe3e6e72dcc466d4c"
+    },
+    {
+      "id": "mj07_tiger_samurai",
+      "short": "白虎武士",
+      "file": "samples/mj07_tiger_samurai.jpg",
+      "split": "holdout",
+      "kind": "illustration",
+      "builtin": false,
+      "note": "勾線動畫風：暗背景、旗幟文字、虎紋",
+      "size": [
+        928,
+        1232
+      ],
+      "orig_size": [
+        928,
+        1232
+      ],
+      "orig_sha256": "763d5b2f3adfd35c1e538e5e11e8faa49a5a5d6be3c3da01eaaeaaac8505ed9b"
+    },
+    {
+      "id": "mj08_jar_still_life",
+      "short": "香氛靜物",
+      "file": "samples/mj08_jar_still_life.jpg",
+      "split": "tune",
+      "kind": "object",
+      "builtin": false,
+      "note": "產品靜物：硬光投影、細花莖、漸變背景",
+      "size": [
+        1150,
+        1536
+      ],
+      "orig_size": [
+        1904,
+        2544
+      ],
+      "orig_sha256": "b9658dfd9b78335096b3040014f0255cc35f46c335eb8bc4d1a11279a65c6bff"
+    },
+    {
+      "id": "mj09_bubblegum",
+      "short": "泡泡糖",
+      "file": "samples/mj09_bubblegum.jpg",
+      "split": "holdout",
+      "kind": "photo",
+      "builtin": false,
+      "note": "時裝人像：黑髮黑西裝、細金屬鏡框、球面明暗",
+      "size": [
+        1536,
+        860
+      ],
+      "orig_size": [
+        2944,
+        1648
+      ],
+      "orig_sha256": "d5cb1dc4f33aa4760cc6b8efa16dcd74b98ce4a4afee24b289ba9bec94b232ac"
+    },
+    {
+      "id": "mj10_neon_car",
+      "short": "霓虹跑車",
+      "file": "samples/mj10_neon_car.jpg",
+      "split": "tune",
+      "kind": "scene",
+      "builtin": false,
+      "note": "霓虹夜景：光暈、濕地倒影、運動模糊",
+      "size": [
+        816,
+        1456
+      ],
+      "orig_size": [
+        816,
+        1456
+      ],
+      "orig_sha256": "99815b54ecd4b21d76f8a27adf77ca23333052ac3981fafad2cea10d7c447fe5"
+    },
+    {
+      "id": "mj11_seaside_garden",
+      "short": "海邊花園",
+      "file": "samples/mj11_seaside_garden.jpg",
+      "split": "holdout",
+      "kind": "scene",
+      "builtin": false,
+      "note": "風景：無單一主體、大片花葉紋理",
+      "size": [
+        816,
+        1456
+      ],
+      "orig_size": [
+        816,
+        1456
+      ],
+      "orig_sha256": "51cf869927b8dc2f6f1de9ff45a46534a4bf079e9799702148995522e7ce73dc"
+    }
+  ]
+}

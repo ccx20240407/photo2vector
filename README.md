@@ -18,7 +18,7 @@
 
 ## 環境準備
 
-需要 Python 3.9 以上。以下命令已在 Python 3.13 上實測。
+在 Python 3.13 上開發和驗證，不為舊版本保留兼容。
 
 ```bash
 python3 -m venv .venv
@@ -26,7 +26,7 @@ python3 -m venv .venv
 .venv/bin/pip install -r backend/requirements-dev.txt   # 跑測試和保真度指標時需要
 ```
 
-`requirements.txt` 只設版本下限（下限是 Python 3.9 上驗證過的版本），較新的 Python 會自動解析到較新的版本。Python 3.9 上的安裝沒有在最近一次整理中重新驗證。
+`requirements.txt` 只設版本下限，不設上限。
 
 ## 啟動
 
@@ -88,12 +88,13 @@ backend/        後端與算法（flat import，backend/ 需在 sys.path 上）
   metrics/           保真度指標模塊
 web/            React 工作台
 tests/          pytest 冒煙測試與指標單元測試
+samples/        新增樣張與樣張清單
 docs/           ROADMAP、指標說明與基線快照、其他文檔
 outputs/        基準與上傳的輸出
 PLAN.md         原作者研究日誌
 ```
 
-根目錄的 `*.jpg` / `*.webp` 是內置基準樣張。
+根目錄的 `*.jpg` / `*.webp` 是原有的 4 張基準樣張；`samples/` 是新增的 11 張，`samples/manifest.json` 列出全部 15 張以及各自用於調參還是留出驗收。樣張裡有生成圖像，它們只是測試輸入，算法本身不含任何神經網絡。
 
 ## 授權
 
