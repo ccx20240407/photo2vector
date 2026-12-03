@@ -51,7 +51,7 @@ def test_key_classification_covers_defaults():
     keys = set(stage3.DEFAULTS) - {"preset"}
     assert stage3.EXTRACT_KEYS | stage3.DRAW_KEYS == keys
     assert not (stage3.EXTRACT_KEYS & stage3.DRAW_KEYS)
-    assert {"partition_mode", "shade_levels", "rd_regions", "mt_distinct"} <= stage3.EXTRACT_KEYS
+    assert {"partition_mode", "shade_levels", "rd_regions", "mt_rate"} <= stage3.EXTRACT_KEYS
     assert {"palette_mode", "geo_scale", "line_mode", "show_strokes", "shape_fit_tol"} <= stage3.DRAW_KEYS
 
 
@@ -113,7 +113,7 @@ def test_redraw_with_other_drawing_parameters_does_not_re_extract(scenes, monkey
 
 def test_draw_rejects_extraction_parameters(scenes):
     scene = scenes["faithful"]
-    for params in ({"partition_mode": "legacy"}, {"mt_distinct": 0.1}, {"preset": "illustration"}, {"geo_scale": 0, "rd_regions": 30}):
+    for params in ({"partition_mode": "legacy"}, {"mt_rate": 0.1}, {"preset": "illustration"}, {"geo_scale": 0, "rd_regions": 30}):
         with pytest.raises(ValueError, match="提取层"):
             stage3.draw(scene, params)
 

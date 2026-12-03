@@ -55,10 +55,11 @@ GATES: list[tuple[str, str, str, dict[str, float]]] = [
     ("boundary.shapes.recall", "边界召回", "min", {"faithful": 0.30, "illustration": 0.25}),
     # 色块边界精确率：色块边界落在原图边缘上的比例。防止满屏假边界。今天 0.633 / 0.733；阈值留 0.18 左右余量。
     ("boundary.shapes.precision", "边界精确", "min", {"faithful": 0.45, "illustration": 0.55}),
-    # 色块数上限（只设上界）。防止碎片爆炸。今天 58 / 42，上限 60。
-    ("complexity.shape_count", "色块数", "max", {"faithful": 60, "illustration": 60}),
+    # 色块数上限（只设上界）。防止碎片爆炸。faithful 固定预算 58，上限 60；
+    # illustration 的区域数随画面复杂度变化（今天 44–78，代码内硬上限 100），上限 100。
+    ("complexity.shape_count", "色块数", "max", {"faithful": 60, "illustration": 100}),
     # 色块锚点上限。防止路径复杂度失控。今天 915 / 769；阈值约 1.5 倍。
-    ("complexity.shape_anchors", "色块锚点", "max", {"faithful": 1400, "illustration": 1200}),
+    ("complexity.shape_anchors", "色块锚点", "max", {"faithful": 1400, "illustration": 1600}),
     # 内部预览与 SVG 一致：二者差 >0.05 的像素比例。防止预览和导出的 SVG 脱节。今天 0.065 / 0.029；阈值约 2 倍 / 2.8 倍。
     ("consistency.final.frac_gt_005", "预览不一致", "max", {"faithful": 0.12, "illustration": 0.08}),
 ]

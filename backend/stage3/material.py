@@ -29,9 +29,12 @@ from stage3.edge_routing import lab_to_hex
 from stage3.rd_partition import RD_DEFAULTS, _overseg, _relabel
 from stage3.recursive_ucm import _paint
 
-# shade_levels 每个材质最多几块阴影（0 纯固有色）；mt_seed_regions 先按 Ward 代价合到这么多块（去噪点和纹理），
-# 之后按「可分辨度」（合并代价除以 Ward 质量因子，约等于两块的平均色差²）继续合并，直到所有相邻对都比
-# mt_distinct 更可分辨（不少于 mt_min_regions），再钳到不多于 mt_max_regions；mt_max_shapes 材质加阴影的总块数上限；
+# shade_levels 每个材质最多几块阴影（0 纯固有色）；mt_seed_regions 先按 Ward 代价合到这么多块（去噪点和纹理）。
+# 之后是自适应的停止准则（块数随画面复杂度变化）：合并代价除以 hm^p·T^(1-p)（hm 为两块的 Ward 质量因子，T 全图权重，
+# p = mt_size_power），即「单位面积的失真增量」再按大小放宽：p=0 是纯 Ward（小块先并），p=1 与大小无关；
+# 队首代价超过 mt_rate × (本图色彩离散度/参照值)^mt_rate_rel 就停（不少于 mt_min_regions）。主体度通过权重进入 hm。
+# mt_speck 斑点：面积不到画布这么多的块先并给代价最低的邻居，主体度 s 处门槛除以 1 + mt_speck_sal·s；
+# 仍多于 mt_max_regions 时按 Ward 代价钳到上限；mt_max_shapes 材质加阴影的总块数上限；mt_rate 为 0 时直接钳到上限；
 # mt_slope_l / mt_slope_ab 明度、色度平面的斜率上限（每个对角线长度的 OKLab 变化），mt_ridge 斜率的岭罚
 # （以对角线²计的长度尺度：比它小的区域基本拿不到斜率）；mt_refine 边界流域改投轮数；
 # mt_contrast 边界两侧近边带的色差低于它时合并代价按 (色差/它)² 打折，不低于 mt_contrast_floor（没有真实边缘的边界便宜）；
@@ -40,7 +43,8 @@ from stage3.recursive_ucm import _paint
 # mt_shadow_agree 沿边界样本里三通道都更暗的最低比例，mt_neutral 近中性的彩度门槛；
 # mt_shade_step 阴影块与受光部的最小对数明度差，mt_shade_min 阴影块的最小面积占比，
 # mt_shade_area 可以分阴影的材质的最小面积（占画布）；mt_shade_bimodal 大津二分的类间方差占总方差的最低比例
-# （均匀分布 0.75、正态 0.64，明显双峰才接近 1）。
+# （均匀分布 0.75、正态 0.64，明显双峰才接近 1）；mt_shade_fit 由几块细区域组成的材质分阴影时，明度离所在一档的代表
+# 超过 mt_shade_fit × mt_shade_step 的细区域保留为独立材质（0 关闭）。
 # mt_rel_ref / mt_rel_c 相对对比度：两块中较亮者的明度 A 低于 mt_rel_ref 时，合并代价（含近边带跳变）按
 # ((mt_rel_ref+c)/(A+c))² 放大（韦伯式，暗部的差别按它所在的亮度带衡量；0 关闭）；
 # mt_shadow_dam 共享边界落在线稿上的比例达到它就不算阴影边（闭合的物体轮廓）；mt_shadow_area 暗侧面积超过亮侧的这么多倍不并；
@@ -49,12 +53,15 @@ from stage3.recursive_ucm import _paint
 # mt_raw 给了原图时，合并统计在暗部亮度带里改用原图（高斯 σ，0 关闭），mt_raw_band 为 0 时全图都用原图。
 MT_DEFAULTS = {
     "shade_levels": 1,
-    "mt_distinct": 0.08,
-    "mt_size_power": 1.0,
-    "mt_min_regions": 15,
-    "mt_seed_regions": 150,
-    "mt_max_regions": 40,
-    "mt_max_shapes": 60,
+    "mt_size_power": 0.25,
+    "mt_rate": 0.001,
+    "mt_rate_rel": 1.0,
+    "mt_speck": 0.0003,
+    "mt_speck_sal": 2.0,
+    "mt_min_regions": 2,
+    "mt_seed_regions": 600,
+    "mt_max_regions": 80,
+    "mt_max_shapes": 100,
     "mt_slope_l": 0.5,
     "mt_slope_ab": 0.15,
     "mt_ridge": 0.0004,
@@ -71,6 +78,7 @@ MT_DEFAULTS = {
     "mt_shade_min": 0.1,
     "mt_shade_bimodal": 0.8,
     "mt_shade_area": 0.004,
+    "mt_shade_fit": 1.0,
     "mt_rel_ref": 0.0,
     "mt_rel_c": 0.05,
     "mt_shadow_dam": 0.9,
@@ -83,6 +91,8 @@ MT_DEFAULTS = {
 }
 
 _LEVELS = (20, 5)
+_SPREAD_REF = 0.04  # 色彩离散度（OKLab 各通道方差之和）的参照值，约为样张的中位数
+_SPREAD_RANGE = (0.25, 4.0)  # 折算倍数的上下限
 
 
 def build(
@@ -122,10 +132,15 @@ def build(
             feat = raw
     bands = _band_sums(basins, feat)
     tree = _AffineTree(basins, feat, weight, heavy["links"], opts, bands)
-    # 细层级：先合到上限，再按误差停止，不少于下限。
+    # 细层级：Ward 去噪到 mt_seed_regions；斑点先并；再按单位面积的失真增量停止（块数随画面变化）。
     tree.merge_to(int(opts["mt_seed_regions"]))
-    tree.normalize()
-    tree.merge_to(int(opts["mt_min_regions"]), float(opts["mt_distinct"]) ** 2)
+    if float(opts["mt_rate"]) > 0:
+        tree.normalize(speck=float(opts["mt_speck"]), speck_sal=float(opts["mt_speck_sal"]))
+        # 门槛按本图的色彩离散度折算（对比度适应：低调、灰暗的画面里，同样的色差更显眼）；适应有限度，
+        # 近乎单色的画面不会因此把缓渐变切成色带。
+        spread = float(lab.reshape(-1, lab.shape[2]).var(axis=0).sum()) / _SPREAD_REF
+        spread = min(max(spread, _SPREAD_RANGE[0]), _SPREAD_RANGE[1])
+        tree.merge_to(int(opts["mt_min_regions"]), float(opts["mt_rate"]) * spread ** float(opts["mt_rate_rel"]))
     # 仍多于上限时按 Ward 代价强制合并（大块不会因为「可分辨度」排在前面而被并掉）。
     tree.normalize(False)
     tree.merge_to(int(opts["mt_max_regions"]))
@@ -316,6 +331,7 @@ class _AffineTree:
         self.sse = float(sum(self.res))
         self.total = float(self.mom0[:, 0].sum())
         self.area = np.bincount(basins.ravel(), minlength=count).astype(np.float64)
+        self.total_area = float(self.area.sum())
         self.edge_k = float(opts["rd_edge"])
         self.dam_k = float(opts["rd_dam"])
         self.mud = float(opts["rd_mud"])
@@ -351,6 +367,9 @@ class _AffineTree:
                 self.dam_len[side] += item[2]
         self.normalized = False
         self.size_power = float(opts["mt_size_power"])
+        self.sal_floor = float(opts["rd_sal_floor"])
+        self.speck = 0.0
+        self.speck_sal = 0.0
         self.heap: list[tuple[float, int, int, int, int]] = []
         for left in range(count):
             for right in self.adj[left]:
@@ -436,12 +455,22 @@ class _AffineTree:
         price = self.price(left, right)
         if self.normalized:
             m_l, m_r = self.mom[left][0], self.mom[right][0]
-            price /= max(m_l * m_r / max(m_l + m_r, 1e-12), 1e-12) ** self.size_power
+            price /= max(m_l * m_r / max(m_l + m_r, 1e-12), 1e-12) ** self.size_power * self.total ** (1.0 - self.size_power)
+            if self.speck > 0 and self._is_speck(left if self.area[left] <= self.area[right] else right):
+                price -= 1e12
         heapq.heappush(self.heap, (price, left, right, int(self.version[left]), int(self.version[right])))
 
-    def normalize(self, on: bool = True) -> None:
-        """on 时改按可分辨度排队：代价除以 Ward 质量因子 m_l·m_r/(m_l+m_r)，与区域大小无关；否则回到 Ward 代价。"""
+    def _is_speck(self, index: int) -> bool:
+        """面积不到 speck（占画布）的块；主体度高处门槛按 1/(1+speck_sal·主体度) 降低。"""
+        sal = max(self.mom[index][0] / max(self.area[index], 1.0) - self.sal_floor, 0.0)
+        return self.area[index] < self.speck * self.total_area / (1.0 + self.speck_sal * sal)
+
+    def normalize(self, on: bool = True, speck: float = 0.0, speck_sal: float = 0.0) -> None:
+        """on 时代价除以 hm^p·T^(1-p)（hm 为 Ward 质量因子 m_l·m_r/(m_l+m_r)，T 为全图权重；p=1 与大小无关，
+        p=0 为单位面积的 Ward 代价）；speck > 0 时斑点先并给代价最低的邻居。否则回到 Ward 代价。"""
         self.normalized = on
+        self.speck = speck if on else 0.0
+        self.speck_sal = speck_sal
         self.heap = []
         for left in range(self.n):
             if self.parent[left] != left:
@@ -988,6 +1017,26 @@ def _dark_part(pool, area, ell, nbr, opts: dict, coarse: bool):
                 extras |= comp
             elif float(area[list(comp)].sum()) < 0.25 * lit_area:
                 main |= comp
+    lit = pool_set - main - extras
+    if coarse and lit and float(opts["mt_shade_fit"]) > 0:
+        # 一块阴影只表示两档明度：明度离所在一档的代表（该档面积最大的单元）太远的细区域保留为独立材质，
+        # 不涂成受光色或阴影色。
+        gap = float(opts["mt_shade_fit"]) * float(opts["mt_shade_step"])
+        for part in (lit, main):
+            ref = ell[max(part, key=lambda u: area[u])]
+            far = {u for u in part if abs(ell[u] - ref) > gap}
+            part -= far
+            extras |= far
+        # 去掉之后各自只留最大的连通一块
+        kept = []
+        for part in (main, lit):
+            comps = sorted(_components(part, nbr), key=lambda comp: -float(area[list(comp)].sum()))
+            if not comps:
+                return [], []
+            kept.append(set(comps[0]))
+            for comp in comps[1:]:
+                extras |= comp
+        main = kept[0]
     lit = pool_set - main - extras
     if not lit:
         return [], []

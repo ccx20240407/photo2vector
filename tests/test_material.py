@@ -226,3 +226,68 @@ def test_illustrate_material_mode_contract():
     assert {"regions", "boundaries", "materials", "shade_parts"} <= set(ex)
     for name in ("level_5", "level_20", "level_fine", "materials", "boundaries"):
         assert out["previews"][name].shape[:2] == (SIDE, SIDE)
+
+
+# ---------------------------------------------------------------------------
+# 自适应块数（E-5）：同一组参数，块数跟着画面里不同东西的个数走。
+
+_PALETTE12 = [
+    (0.85, 0.00, 0.00), (0.30, 0.00, 0.00), (0.60, 0.15, 0.08), (0.60, -0.12, 0.10),
+    (0.55, -0.02, -0.15), (0.80, 0.02, 0.14), (0.45, 0.12, -0.10), (0.70, -0.10, -0.04),
+    (0.40, 0.05, 0.08), (0.90, -0.05, 0.08), (0.50, 0.00, 0.00), (0.68, 0.12, -0.02),
+]
+
+
+def _adaptive(lab, sal=None, **extra):
+    sal = np.full(lab.shape[:2], 0.3, np.float32) if sal is None else sal
+    return build(lab, sal, [], {"shade_levels": 0, "mt_min_regions": 1, **extra})
+
+
+def _patches(colors, rows, cols) -> np.ndarray:
+    lab = _image()
+    hs, ws = SIDE // rows, SIDE // cols
+    for index, color in enumerate(colors):
+        r, c = divmod(index, cols)
+        lab[r * hs : (r + 1) * hs if r < rows - 1 else SIDE, c * ws : (c + 1) * ws if c < cols - 1 else SIDE] = color
+    return lab
+
+
+def test_region_count_follows_number_of_distinct_things():
+    three = _adaptive(_patches(_PALETTE12[:3], 1, 3))["region_count"]
+    twelve = _adaptive(_patches(_PALETTE12, 3, 4))["region_count"]
+    assert three == 3
+    assert 11 <= twelve <= 13
+
+
+def test_smooth_gradient_stays_one_region_without_count_clamp():
+    lab = _image((0.45, 0.03, 0.02))
+    lab[..., 0] += np.linspace(0.0, 0.25, SIDE, dtype=np.float32)[None, :]
+    assert _adaptive(lab)["region_count"] == 1
+
+
+def test_scatter_of_specks_does_not_change_large_regions():
+    clean = _patches(_PALETTE12[:4], 2, 2)
+    noisy = clean.copy()
+    rng = np.random.default_rng(3)
+    for y, x in rng.integers(4, SIDE - 6, (60, 2)):
+        noisy[y : y + 2, x : x + 2] = (0.05, 0.0, 0.0) if rng.random() < 0.5 else (0.98, 0.0, 0.0)
+    base = _adaptive(clean)["region_count"]
+    out = _adaptive(noisy)
+    assert base == 4
+    # 斑点并进所在的大块，大块之间的边界不受影响
+    big = np.bincount(out["labels"].ravel(), minlength=out["region_count"])
+    assert int(np.count_nonzero(big >= 0.05 * SIDE * SIDE)) == 4
+    assert out["region_count"] <= base + 2
+
+
+def test_small_region_survives_where_salient_and_is_absorbed_elsewhere():
+    lab = _image((0.70, 0.0, 0.0))
+    spot = np.s_[76:84, 76:84]  # 64 px，比斑点门槛大；只差 0.06 明度，单位面积的失真增量正好在门槛附近
+    lab[spot] = (0.64, 0.01, 0.01)
+    low = np.zeros((SIDE, SIDE), np.float32)
+    high = low.copy()
+    high[50:110, 50:110] = 1.0
+    plain = _adaptive(lab, low)["labels"]
+    salient = _adaptive(lab, high)["labels"]
+    assert _majority(plain, spot) == _majority(plain, np.s_[0:20, 0:20])
+    assert _majority(salient, spot) != _majority(salient, np.s_[0:20, 0:20])
