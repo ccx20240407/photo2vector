@@ -1,0 +1,1490 @@
+{
+  "date": "2026-12-03",
+  "mode": "set:all",
+  "renderer": "resvg_py 0.5.0 (resvg 0.48.1)",
+  "samples": {
+    "knight": {
+      "canvas": [
+        683,
+        1024
+      ],
+      "color": {
+        "full": {
+          "mean": 0.07496,
+          "p90": 0.1571,
+          "bad_frac": 0.21982,
+          "largest_blob": 0.02056
+        },
+        "shapes": {
+          "mean": 0.0742,
+          "p90": 0.15465,
+          "bad_frac": 0.21768,
+          "largest_blob": 0.02073
+        }
+      },
+      "complexity": {
+        "shape_count": 38,
+        "shape_count_bg": 23,
+        "shape_count_fg": 15,
+        "shape_count_other": 0,
+        "shape_anchors": 381,
+        "stroke_paths": 59,
+        "stroke_anchors": 196,
+        "ground_rects": 1,
+        "svg_bytes": 29301
+      },
+      "boundary": {
+        "tau": 3.072,
+        "all": {
+          "recall": 0.27856,
+          "precision": 0.8289,
+          "f1": 0.41699,
+          "ref_px": 28450,
+          "cand_px": 10947
+        },
+        "shapes": {
+          "recall": 0.2258,
+          "precision": 0.78898,
+          "f1": 0.35111,
+          "ref_px": 28450,
+          "cand_px": 8279
+        },
+        "strokes": {
+          "recall": 0.11719,
+          "precision": 0.95476,
+          "f1": 0.20875,
+          "ref_px": 28450,
+          "cand_px": 3028
+        }
+      },
+      "strokes": {
+        "path_count": 435,
+        "total_length": 20949.6,
+        "median_length": 36.29,
+        "mean_length": 48.16,
+        "closed_count": 10,
+        "closed_ratio": 0.02299,
+        "dangling_endpoints": 483,
+        "long_length_share": 0.52619,
+        "ink_recall": 0.73487,
+        "ink_precision": 0.93386
+      },
+      "consistency": {
+        "final": {
+          "mean": 0.00458,
+          "frac_gt_005": 0.02143
+        },
+        "shapes": {
+          "mean": 0.00263,
+          "frac_gt_005": 0.01099
+        }
+      },
+      "timings_ms": {
+        "metrics": 1104.3
+      },
+      "pipeline_stats": {
+        "shape_count": {
+          "bg": 23,
+          "fg": 15
+        },
+        "shape_anchors": 381,
+        "stroke_paths": 59,
+        "stage3_ms": 3453.98
+      }
+    },
+    "tile": {
+      "canvas": [
+        617,
+        1024
+      ],
+      "color": {
+        "full": {
+          "mean": 0.08698,
+          "p90": 0.18878,
+          "bad_frac": 0.27904,
+          "largest_blob": 0.02588
+        },
+        "shapes": {
+          "mean": 0.08585,
+          "p90": 0.18488,
+          "bad_frac": 0.27319,
+          "largest_blob": 0.03906
+        }
+      },
+      "complexity": {
+        "shape_count": 42,
+        "shape_count_bg": 4,
+        "shape_count_fg": 38,
+        "shape_count_other": 0,
+        "shape_anchors": 580,
+        "stroke_paths": 171,
+        "stroke_anchors": 483,
+        "ground_rects": 1,
+        "svg_bytes": 61719
+      },
+      "boundary": {
+        "tau": 3.072,
+        "all": {
+          "recall": 0.57142,
+          "precision": 0.87058,
+          "f1": 0.68997,
+          "ref_px": 19259,
+          "cand_px": 16481
+        },
+        "shapes": {
+          "recall": 0.35386,
+          "precision": 0.79463,
+          "f1": 0.48967,
+          "ref_px": 19259,
+          "cand_px": 9349
+        },
+        "strokes": {
+          "recall": 0.44426,
+          "precision": 0.97316,
+          "f1": 0.61003,
+          "ref_px": 19259,
+          "cand_px": 8086
+        }
+      },
+      "strokes": {
+        "path_count": 291,
+        "total_length": 14122.8,
+        "median_length": 33.43,
+        "mean_length": 48.53,
+        "closed_count": 6,
+        "closed_ratio": 0.02062,
+        "dangling_endpoints": 340,
+        "long_length_share": 0.59709,
+        "ink_recall": 0.71951,
+        "ink_precision": 0.93797
+      },
+      "consistency": {
+        "final": {
+          "mean": 0.00951,
+          "frac_gt_005": 0.05164
+        },
+        "shapes": {
+          "mean": 0.00232,
+          "frac_gt_005": 0.012
+        }
+      },
+      "timings_ms": {
+        "metrics": 971.9
+      },
+      "pipeline_stats": {
+        "shape_count": {
+          "bg": 4,
+          "fg": 38
+        },
+        "shape_anchors": 573,
+        "stroke_paths": 171,
+        "stage3_ms": 2280.39
+      }
+    },
+    "beach": {
+      "canvas": [
+        735,
+        979
+      ],
+      "color": {
+        "full": {
+          "mean": 0.0661,
+          "p90": 0.15437,
+          "bad_frac": 0.19647,
+          "largest_blob": 0.04697
+        },
+        "shapes": {
+          "mean": 0.06407,
+          "p90": 0.14955,
+          "bad_frac": 0.18828,
+          "largest_blob": 0.0468
+        }
+      },
+      "complexity": {
+        "shape_count": 33,
+        "shape_count_bg": 7,
+        "shape_count_fg": 26,
+        "shape_count_other": 0,
+        "shape_anchors": 604,
+        "stroke_paths": 146,
+        "stroke_anchors": 447,
+        "ground_rects": 1,
+        "svg_bytes": 57218
+      },
+      "boundary": {
+        "tau": 2.937,
+        "all": {
+          "recall": 0.60229,
+          "precision": 0.72056,
+          "f1": 0.65614,
+          "ref_px": 17133,
+          "cand_px": 17900
+        },
+        "shapes": {
+          "recall": 0.36654,
+          "precision": 0.59016,
+          "f1": 0.45222,
+          "ref_px": 17133,
+          "cand_px": 11275
+        },
+        "strokes": {
+          "recall": 0.43804,
+          "precision": 0.94246,
+          "f1": 0.5981,
+          "ref_px": 17133,
+          "cand_px": 7369
+        }
+      },
+      "strokes": {
+        "path_count": 255,
+        "total_length": 13601.6,
+        "median_length": 34.05,
+        "mean_length": 53.34,
+        "closed_count": 8,
+        "closed_ratio": 0.03137,
+        "dangling_endpoints": 247,
+        "long_length_share": 0.59478,
+        "ink_recall": 0.71406,
+        "ink_precision": 0.85983
+      },
+      "consistency": {
+        "final": {
+          "mean": 0.00827,
+          "frac_gt_005": 0.04325
+        },
+        "shapes": {
+          "mean": 0.00224,
+          "frac_gt_005": 0.01128
+        }
+      },
+      "timings_ms": {
+        "metrics": 1368.0
+      },
+      "pipeline_stats": {
+        "shape_count": {
+          "bg": 7,
+          "fg": 26
+        },
+        "shape_anchors": 604,
+        "stroke_paths": 146,
+        "stage3_ms": 3413.33
+      }
+    },
+    "toy": {
+      "canvas": [
+        736,
+        981
+      ],
+      "color": {
+        "full": {
+          "mean": 0.07077,
+          "p90": 0.15819,
+          "bad_frac": 0.17288,
+          "largest_blob": 0.02366
+        },
+        "shapes": {
+          "mean": 0.06855,
+          "p90": 0.14518,
+          "bad_frac": 0.16373,
+          "largest_blob": 0.02494
+        }
+      },
+      "complexity": {
+        "shape_count": 47,
+        "shape_count_bg": 10,
+        "shape_count_fg": 37,
+        "shape_count_other": 0,
+        "shape_anchors": 740,
+        "stroke_paths": 173,
+        "stroke_anchors": 520,
+        "ground_rects": 1,
+        "svg_bytes": 68137
+      },
+      "boundary": {
+        "tau": 2.943,
+        "all": {
+          "recall": 0.78087,
+          "precision": 0.84032,
+          "f1": 0.8095,
+          "ref_px": 19098,
+          "cand_px": 21825
+        },
+        "shapes": {
+          "recall": 0.53875,
+          "precision": 0.787,
+          "f1": 0.63963,
+          "ref_px": 19098,
+          "cand_px": 14150
+        },
+        "strokes": {
+          "recall": 0.47623,
+          "precision": 0.93836,
+          "f1": 0.63181,
+          "ref_px": 19098,
+          "cand_px": 8955
+        }
+      },
+      "strokes": {
+        "path_count": 242,
+        "total_length": 14505.2,
+        "median_length": 36.36,
+        "mean_length": 59.94,
+        "closed_count": 3,
+        "closed_ratio": 0.0124,
+        "dangling_endpoints": 282,
+        "long_length_share": 0.66138,
+        "ink_recall": 0.69981,
+        "ink_precision": 0.86776
+      },
+      "consistency": {
+        "final": {
+          "mean": 0.00901,
+          "frac_gt_005": 0.04851
+        },
+        "shapes": {
+          "mean": 0.00272,
+          "frac_gt_005": 0.01475
+        }
+      },
+      "timings_ms": {
+        "metrics": 1845.4
+      },
+      "pipeline_stats": {
+        "shape_count": {
+          "bg": 10,
+          "fg": 37
+        },
+        "shape_anchors": 725,
+        "stroke_paths": 173,
+        "stage3_ms": 3393.7
+      }
+    },
+    "mj01_felt_wolf": {
+      "canvas": [
+        615,
+        1024
+      ],
+      "color": {
+        "full": {
+          "mean": 0.07162,
+          "p90": 0.18711,
+          "bad_frac": 0.23949,
+          "largest_blob": 0.03131
+        },
+        "shapes": {
+          "mean": 0.07133,
+          "p90": 0.18561,
+          "bad_frac": 0.23647,
+          "largest_blob": 0.03558
+        }
+      },
+      "complexity": {
+        "shape_count": 42,
+        "shape_count_bg": 15,
+        "shape_count_fg": 27,
+        "shape_count_other": 0,
+        "shape_anchors": 585,
+        "stroke_paths": 122,
+        "stroke_anchors": 337,
+        "ground_rects": 1,
+        "svg_bytes": 48557
+      },
+      "boundary": {
+        "tau": 3.072,
+        "all": {
+          "recall": 0.60656,
+          "precision": 0.81238,
+          "f1": 0.69454,
+          "ref_px": 16676,
+          "cand_px": 14167
+        },
+        "shapes": {
+          "recall": 0.40351,
+          "precision": 0.75476,
+          "f1": 0.52588,
+          "ref_px": 16676,
+          "cand_px": 10141
+        },
+        "strokes": {
+          "recall": 0.29222,
+          "precision": 0.95756,
+          "f1": 0.44778,
+          "ref_px": 16676,
+          "cand_px": 4336
+        }
+      },
+      "strokes": {
+        "path_count": 276,
+        "total_length": 11432.1,
+        "median_length": 29.09,
+        "mean_length": 41.42,
+        "closed_count": 5,
+        "closed_ratio": 0.01812,
+        "dangling_endpoints": 326,
+        "long_length_share": 0.50112,
+        "ink_recall": 0.68074,
+        "ink_precision": 0.91769
+      },
+      "consistency": {
+        "final": {
+          "mean": 0.00571,
+          "frac_gt_005": 0.03313
+        },
+        "shapes": {
+          "mean": 0.00196,
+          "frac_gt_005": 0.01157
+        }
+      },
+      "timings_ms": {
+        "metrics": 971.2
+      },
+      "pipeline_stats": {
+        "shape_count": {
+          "bg": 15,
+          "fg": 27
+        },
+        "shape_anchors": 558,
+        "stroke_paths": 122,
+        "stage3_ms": 1902.0
+      }
+    },
+    "mj02_ink_cartoon": {
+      "canvas": [
+        819,
+        1024
+      ],
+      "color": {
+        "full": {
+          "mean": 0.05542,
+          "p90": 0.20484,
+          "bad_frac": 0.15697,
+          "largest_blob": 0.00381
+        },
+        "shapes": {
+          "mean": 0.0536,
+          "p90": 0.19353,
+          "bad_frac": 0.15274,
+          "largest_blob": 0.00382
+        }
+      },
+      "complexity": {
+        "shape_count": 38,
+        "shape_count_bg": 2,
+        "shape_count_fg": 36,
+        "shape_count_other": 0,
+        "shape_anchors": 748,
+        "stroke_paths": 150,
+        "stroke_anchors": 416,
+        "ground_rects": 1,
+        "svg_bytes": 62587
+      },
+      "boundary": {
+        "tau": 3.072,
+        "all": {
+          "recall": 0.6081,
+          "precision": 0.68433,
+          "f1": 0.64397,
+          "ref_px": 20926,
+          "cand_px": 22451
+        },
+        "shapes": {
+          "recall": 0.48657,
+          "precision": 0.60505,
+          "f1": 0.53938,
+          "ref_px": 20926,
+          "cand_px": 17640
+        },
+        "strokes": {
+          "recall": 0.29853,
+          "precision": 0.97365,
+          "f1": 0.45695,
+          "ref_px": 20926,
+          "cand_px": 5616
+        }
+      },
+      "strokes": {
+        "path_count": 350,
+        "total_length": 14364.8,
+        "median_length": 27.37,
+        "mean_length": 41.04,
+        "closed_count": 22,
+        "closed_ratio": 0.06286,
+        "dangling_endpoints": 469,
+        "long_length_share": 0.42594,
+        "ink_recall": 0.69325,
+        "ink_precision": 0.93112
+      },
+      "consistency": {
+        "final": {
+          "mean": 0.01191,
+          "frac_gt_005": 0.04059
+        },
+        "shapes": {
+          "mean": 0.00712,
+          "frac_gt_005": 0.02074
+        }
+      },
+      "timings_ms": {
+        "metrics": 1487.2
+      },
+      "pipeline_stats": {
+        "shape_count": {
+          "bg": 2,
+          "fg": 36
+        },
+        "shape_anchors": 748,
+        "stroke_paths": 150,
+        "stage3_ms": 6153.89
+      }
+    },
+    "mj03_piano_portrait": {
+      "canvas": [
+        574,
+        1024
+      ],
+      "color": {
+        "full": {
+          "mean": 0.04467,
+          "p90": 0.11966,
+          "bad_frac": 0.1389,
+          "largest_blob": 0.02989
+        },
+        "shapes": {
+          "mean": 0.04442,
+          "p90": 0.11873,
+          "bad_frac": 0.13775,
+          "largest_blob": 0.02968
+        }
+      },
+      "complexity": {
+        "shape_count": 48,
+        "shape_count_bg": 7,
+        "shape_count_fg": 41,
+        "shape_count_other": 0,
+        "shape_anchors": 578,
+        "stroke_paths": 37,
+        "stroke_anchors": 108,
+        "ground_rects": 1,
+        "svg_bytes": 31155
+      },
+      "boundary": {
+        "tau": 3.072,
+        "all": {
+          "recall": 0.44001,
+          "precision": 0.69211,
+          "f1": 0.53799,
+          "ref_px": 14311,
+          "cand_px": 10075
+        },
+        "shapes": {
+          "recall": 0.37901,
+          "precision": 0.65322,
+          "f1": 0.47969,
+          "ref_px": 14311,
+          "cand_px": 8876
+        },
+        "strokes": {
+          "recall": 0.11348,
+          "precision": 0.97378,
+          "f1": 0.20327,
+          "ref_px": 14311,
+          "cand_px": 1335
+        }
+      },
+      "strokes": {
+        "path_count": 231,
+        "total_length": 10327.7,
+        "median_length": 30.74,
+        "mean_length": 44.71,
+        "closed_count": 6,
+        "closed_ratio": 0.02597,
+        "dangling_endpoints": 284,
+        "long_length_share": 0.54986,
+        "ink_recall": 0.72685,
+        "ink_precision": 0.92968
+      },
+      "consistency": {
+        "final": {
+          "mean": 0.00286,
+          "frac_gt_005": 0.01683
+        },
+        "shapes": {
+          "mean": 0.00194,
+          "frac_gt_005": 0.01089
+        }
+      },
+      "timings_ms": {
+        "metrics": 777.6
+      },
+      "pipeline_stats": {
+        "shape_count": {
+          "bg": 7,
+          "fg": 41
+        },
+        "shape_anchors": 551,
+        "stroke_paths": 37,
+        "stage3_ms": 3070.96
+      }
+    },
+    "mj04_silk_dancer": {
+      "canvas": [
+        573,
+        1024
+      ],
+      "color": {
+        "full": {
+          "mean": 0.07604,
+          "p90": 0.15487,
+          "bad_frac": 0.27781,
+          "largest_blob": 0.04009
+        },
+        "shapes": {
+          "mean": 0.07536,
+          "p90": 0.15345,
+          "bad_frac": 0.27465,
+          "largest_blob": 0.04
+        }
+      },
+      "complexity": {
+        "shape_count": 35,
+        "shape_count_bg": 6,
+        "shape_count_fg": 29,
+        "shape_count_other": 0,
+        "shape_anchors": 602,
+        "stroke_paths": 36,
+        "stroke_anchors": 93,
+        "ground_rects": 1,
+        "svg_bytes": 32079
+      },
+      "boundary": {
+        "tau": 3.072,
+        "all": {
+          "recall": 0.27558,
+          "precision": 0.6256,
+          "f1": 0.38262,
+          "ref_px": 20484,
+          "cand_px": 10681
+        },
+        "shapes": {
+          "recall": 0.24605,
+          "precision": 0.5849,
+          "f1": 0.34638,
+          "ref_px": 20484,
+          "cand_px": 9547
+        },
+        "strokes": {
+          "recall": 0.0764,
+          "precision": 0.97279,
+          "f1": 0.14168,
+          "ref_px": 20484,
+          "cand_px": 1360
+        }
+      },
+      "strokes": {
+        "path_count": 337,
+        "total_length": 14390.9,
+        "median_length": 31.77,
+        "mean_length": 42.7,
+        "closed_count": 6,
+        "closed_ratio": 0.0178,
+        "dangling_endpoints": 496,
+        "long_length_share": 0.45984,
+        "ink_recall": 0.70797,
+        "ink_precision": 0.93999
+      },
+      "consistency": {
+        "final": {
+          "mean": 0.00292,
+          "frac_gt_005": 0.01675
+        },
+        "shapes": {
+          "mean": 0.00176,
+          "frac_gt_005": 0.01002
+        }
+      },
+      "timings_ms": {
+        "metrics": 898.3
+      },
+      "pipeline_stats": {
+        "shape_count": {
+          "bg": 6,
+          "fg": 29
+        },
+        "shape_anchors": 582,
+        "stroke_paths": 36,
+        "stage3_ms": 2217.07
+      }
+    },
+    "mj05_sofa_girls": {
+      "canvas": [
+        771,
+        1024
+      ],
+      "color": {
+        "full": {
+          "mean": 0.09366,
+          "p90": 0.21628,
+          "bad_frac": 0.34428,
+          "largest_blob": 0.06861
+        },
+        "shapes": {
+          "mean": 0.09228,
+          "p90": 0.21303,
+          "bad_frac": 0.33995,
+          "largest_blob": 0.09777
+        }
+      },
+      "complexity": {
+        "shape_count": 39,
+        "shape_count_bg": 11,
+        "shape_count_fg": 28,
+        "shape_count_other": 0,
+        "shape_anchors": 692,
+        "stroke_paths": 144,
+        "stroke_anchors": 482,
+        "ground_rects": 1,
+        "svg_bytes": 61854
+      },
+      "boundary": {
+        "tau": 3.072,
+        "all": {
+          "recall": 0.60001,
+          "precision": 0.78913,
+          "f1": 0.6817,
+          "ref_px": 23743,
+          "cand_px": 22327
+        },
+        "shapes": {
+          "recall": 0.38946,
+          "precision": 0.69315,
+          "f1": 0.49871,
+          "ref_px": 23743,
+          "cand_px": 14261
+        },
+        "strokes": {
+          "recall": 0.40627,
+          "precision": 0.95954,
+          "f1": 0.57084,
+          "ref_px": 23743,
+          "cand_px": 9195
+        }
+      },
+      "strokes": {
+        "path_count": 342,
+        "total_length": 17620.5,
+        "median_length": 33.77,
+        "mean_length": 51.52,
+        "closed_count": 8,
+        "closed_ratio": 0.02339,
+        "dangling_endpoints": 334,
+        "long_length_share": 0.60682,
+        "ink_recall": 0.72628,
+        "ink_precision": 0.92724
+      },
+      "consistency": {
+        "final": {
+          "mean": 0.00834,
+          "frac_gt_005": 0.04781
+        },
+        "shapes": {
+          "mean": 0.003,
+          "frac_gt_005": 0.01459
+        }
+      },
+      "timings_ms": {
+        "metrics": 1366.7
+      },
+      "pipeline_stats": {
+        "shape_count": {
+          "bg": 11,
+          "fg": 28
+        },
+        "shape_anchors": 692,
+        "stroke_paths": 144,
+        "stage3_ms": 1958.52
+      }
+    },
+    "mj06_jaguar_skull": {
+      "canvas": [
+        512,
+        1024
+      ],
+      "color": {
+        "full": {
+          "mean": 0.07696,
+          "p90": 0.19981,
+          "bad_frac": 0.3188,
+          "largest_blob": 0.02884
+        },
+        "shapes": {
+          "mean": 0.07481,
+          "p90": 0.19457,
+          "bad_frac": 0.31082,
+          "largest_blob": 0.02773
+        }
+      },
+      "complexity": {
+        "shape_count": 38,
+        "shape_count_bg": 3,
+        "shape_count_fg": 35,
+        "shape_count_other": 0,
+        "shape_anchors": 705,
+        "stroke_paths": 166,
+        "stroke_anchors": 492,
+        "ground_rects": 1,
+        "svg_bytes": 65606
+      },
+      "boundary": {
+        "tau": 3.072,
+        "all": {
+          "recall": 0.82485,
+          "precision": 0.86055,
+          "f1": 0.84232,
+          "ref_px": 14793,
+          "cand_px": 19434
+        },
+        "shapes": {
+          "recall": 0.59366,
+          "precision": 0.80052,
+          "f1": 0.68174,
+          "ref_px": 14793,
+          "cand_px": 11971
+        },
+        "strokes": {
+          "recall": 0.61543,
+          "precision": 0.96124,
+          "f1": 0.75041,
+          "ref_px": 14793,
+          "cand_px": 8900
+        }
+      },
+      "strokes": {
+        "path_count": 214,
+        "total_length": 11486.5,
+        "median_length": 37.42,
+        "mean_length": 53.68,
+        "closed_count": 13,
+        "closed_ratio": 0.06075,
+        "dangling_endpoints": 260,
+        "long_length_share": 0.66279,
+        "ink_recall": 0.75684,
+        "ink_precision": 0.92959
+      },
+      "consistency": {
+        "final": {
+          "mean": 0.01154,
+          "frac_gt_005": 0.06077
+        },
+        "shapes": {
+          "mean": 0.00417,
+          "frac_gt_005": 0.01932
+        }
+      },
+      "timings_ms": {
+        "metrics": 860.7
+      },
+      "pipeline_stats": {
+        "shape_count": {
+          "bg": 3,
+          "fg": 35
+        },
+        "shape_anchors": 701,
+        "stroke_paths": 166,
+        "stage3_ms": 2148.13
+      }
+    },
+    "mj07_tiger_samurai": {
+      "canvas": [
+        771,
+        1024
+      ],
+      "color": {
+        "full": {
+          "mean": 0.08117,
+          "p90": 0.18439,
+          "bad_frac": 0.2688,
+          "largest_blob": 0.01875
+        },
+        "shapes": {
+          "mean": 0.07982,
+          "p90": 0.1795,
+          "bad_frac": 0.26376,
+          "largest_blob": 0.01906
+        }
+      },
+      "complexity": {
+        "shape_count": 42,
+        "shape_count_bg": 21,
+        "shape_count_fg": 21,
+        "shape_count_other": 0,
+        "shape_anchors": 549,
+        "stroke_paths": 143,
+        "stroke_anchors": 463,
+        "ground_rects": 1,
+        "svg_bytes": 53950
+      },
+      "boundary": {
+        "tau": 3.072,
+        "all": {
+          "recall": 0.39328,
+          "precision": 0.80709,
+          "f1": 0.52886,
+          "ref_px": 34187,
+          "cand_px": 18335
+        },
+        "shapes": {
+          "recall": 0.23667,
+          "precision": 0.71735,
+          "f1": 0.35591,
+          "ref_px": 34187,
+          "cand_px": 11838
+        },
+        "strokes": {
+          "recall": 0.2276,
+          "precision": 0.97097,
+          "f1": 0.36876,
+          "ref_px": 34187,
+          "cand_px": 7131
+        }
+      },
+      "strokes": {
+        "path_count": 575,
+        "total_length": 25994.5,
+        "median_length": 33.43,
+        "mean_length": 45.21,
+        "closed_count": 9,
+        "closed_ratio": 0.01565,
+        "dangling_endpoints": 637,
+        "long_length_share": 0.49466,
+        "ink_recall": 0.76052,
+        "ink_precision": 0.93325
+      },
+      "consistency": {
+        "final": {
+          "mean": 0.00721,
+          "frac_gt_005": 0.04156
+        },
+        "shapes": {
+          "mean": 0.00296,
+          "frac_gt_005": 0.01341
+        }
+      },
+      "timings_ms": {
+        "metrics": 1423.5
+      },
+      "pipeline_stats": {
+        "shape_count": {
+          "bg": 21,
+          "fg": 21
+        },
+        "shape_anchors": 549,
+        "stroke_paths": 143,
+        "stage3_ms": 2655.68
+      }
+    },
+    "mj08_jar_still_life": {
+      "canvas": [
+        767,
+        1024
+      ],
+      "color": {
+        "full": {
+          "mean": 0.09786,
+          "p90": 0.26426,
+          "bad_frac": 0.26732,
+          "largest_blob": 0.05896
+        },
+        "shapes": {
+          "mean": 0.09755,
+          "p90": 0.26244,
+          "bad_frac": 0.26489,
+          "largest_blob": 0.06021
+        }
+      },
+      "complexity": {
+        "shape_count": 38,
+        "shape_count_bg": 21,
+        "shape_count_fg": 17,
+        "shape_count_other": 0,
+        "shape_anchors": 724,
+        "stroke_paths": 193,
+        "stroke_anchors": 570,
+        "ground_rects": 1,
+        "svg_bytes": 71003
+      },
+      "boundary": {
+        "tau": 3.072,
+        "all": {
+          "recall": 0.67021,
+          "precision": 0.82973,
+          "f1": 0.74149,
+          "ref_px": 23530,
+          "cand_px": 21037
+        },
+        "shapes": {
+          "recall": 0.42592,
+          "precision": 0.75367,
+          "f1": 0.54426,
+          "ref_px": 23530,
+          "cand_px": 13226
+        },
+        "strokes": {
+          "recall": 0.4017,
+          "precision": 0.95695,
+          "f1": 0.56587,
+          "ref_px": 23530,
+          "cand_px": 8641
+        }
+      },
+      "strokes": {
+        "path_count": 369,
+        "total_length": 17094.5,
+        "median_length": 32.17,
+        "mean_length": 46.33,
+        "closed_count": 11,
+        "closed_ratio": 0.02981,
+        "dangling_endpoints": 347,
+        "long_length_share": 0.53768,
+        "ink_recall": 0.71823,
+        "ink_precision": 0.92447
+      },
+      "consistency": {
+        "final": {
+          "mean": 0.01024,
+          "frac_gt_005": 0.04912
+        },
+        "shapes": {
+          "mean": 0.00376,
+          "frac_gt_005": 0.01594
+        }
+      },
+      "timings_ms": {
+        "metrics": 1402.2
+      },
+      "pipeline_stats": {
+        "shape_count": {
+          "bg": 21,
+          "fg": 17
+        },
+        "shape_anchors": 724,
+        "stroke_paths": 193,
+        "stage3_ms": 2399.88
+      }
+    },
+    "mj09_bubblegum": {
+      "canvas": [
+        1024,
+        573
+      ],
+      "color": {
+        "full": {
+          "mean": 0.05451,
+          "p90": 0.11941,
+          "bad_frac": 0.1313,
+          "largest_blob": 0.02799
+        },
+        "shapes": {
+          "mean": 0.05379,
+          "p90": 0.11709,
+          "bad_frac": 0.12772,
+          "largest_blob": 0.02816
+        }
+      },
+      "complexity": {
+        "shape_count": 29,
+        "shape_count_bg": 7,
+        "shape_count_fg": 22,
+        "shape_count_other": 0,
+        "shape_anchors": 512,
+        "stroke_paths": 57,
+        "stroke_anchors": 169,
+        "ground_rects": 1,
+        "svg_bytes": 33729
+      },
+      "boundary": {
+        "tau": 3.072,
+        "all": {
+          "recall": 0.38489,
+          "precision": 0.69764,
+          "f1": 0.49609,
+          "ref_px": 15607,
+          "cand_px": 10031
+        },
+        "shapes": {
+          "recall": 0.25726,
+          "precision": 0.58873,
+          "f1": 0.35805,
+          "ref_px": 15607,
+          "cand_px": 7224
+        },
+        "strokes": {
+          "recall": 0.21029,
+          "precision": 0.97724,
+          "f1": 0.3461,
+          "ref_px": 15607,
+          "cand_px": 3120
+        }
+      },
+      "strokes": {
+        "path_count": 211,
+        "total_length": 13402.6,
+        "median_length": 43.47,
+        "mean_length": 63.52,
+        "closed_count": 6,
+        "closed_ratio": 0.02844,
+        "dangling_endpoints": 249,
+        "long_length_share": 0.70407,
+        "ink_recall": 0.82662,
+        "ink_precision": 0.93149
+      },
+      "consistency": {
+        "final": {
+          "mean": 0.00449,
+          "frac_gt_005": 0.02468
+        },
+        "shapes": {
+          "mean": 0.00263,
+          "frac_gt_005": 0.01057
+        }
+      },
+      "timings_ms": {
+        "metrics": 975.5
+      },
+      "pipeline_stats": {
+        "shape_count": {
+          "bg": 7,
+          "fg": 22
+        },
+        "shape_anchors": 502,
+        "stroke_paths": 57,
+        "stage3_ms": 2416.04
+      }
+    },
+    "mj10_neon_car": {
+      "canvas": [
+        574,
+        1024
+      ],
+      "color": {
+        "full": {
+          "mean": 0.09169,
+          "p90": 0.17723,
+          "bad_frac": 0.31816,
+          "largest_blob": 0.04289
+        },
+        "shapes": {
+          "mean": 0.09029,
+          "p90": 0.17323,
+          "bad_frac": 0.31536,
+          "largest_blob": 0.04294
+        }
+      },
+      "complexity": {
+        "shape_count": 42,
+        "shape_count_bg": 7,
+        "shape_count_fg": 35,
+        "shape_count_other": 0,
+        "shape_anchors": 669,
+        "stroke_paths": 100,
+        "stroke_anchors": 292,
+        "ground_rects": 1,
+        "svg_bytes": 48023
+      },
+      "boundary": {
+        "tau": 3.072,
+        "all": {
+          "recall": 0.49113,
+          "precision": 0.81036,
+          "f1": 0.61159,
+          "ref_px": 21015,
+          "cand_px": 15013
+        },
+        "shapes": {
+          "recall": 0.34375,
+          "precision": 0.73877,
+          "f1": 0.46919,
+          "ref_px": 21015,
+          "cand_px": 10481
+        },
+        "strokes": {
+          "recall": 0.27223,
+          "precision": 0.97793,
+          "f1": 0.42591,
+          "ref_px": 21015,
+          "cand_px": 5166
+        }
+      },
+      "strokes": {
+        "path_count": 340,
+        "total_length": 15520.4,
+        "median_length": 31.64,
+        "mean_length": 45.65,
+        "closed_count": 14,
+        "closed_ratio": 0.04118,
+        "dangling_endpoints": 373,
+        "long_length_share": 0.56527,
+        "ink_recall": 0.71511,
+        "ink_precision": 0.91631
+      },
+      "consistency": {
+        "final": {
+          "mean": 0.0058,
+          "frac_gt_005": 0.03898
+        },
+        "shapes": {
+          "mean": 0.00205,
+          "frac_gt_005": 0.01295
+        }
+      },
+      "timings_ms": {
+        "metrics": 920.9
+      },
+      "pipeline_stats": {
+        "shape_count": {
+          "bg": 7,
+          "fg": 35
+        },
+        "shape_anchors": 629,
+        "stroke_paths": 100,
+        "stage3_ms": 1672.99
+      }
+    },
+    "mj11_seaside_garden": {
+      "canvas": [
+        574,
+        1024
+      ],
+      "color": {
+        "full": {
+          "mean": 0.09105,
+          "p90": 0.20189,
+          "bad_frac": 0.33419,
+          "largest_blob": 0.05897
+        },
+        "shapes": {
+          "mean": 0.08991,
+          "p90": 0.19809,
+          "bad_frac": 0.33102,
+          "largest_blob": 0.0486
+        }
+      },
+      "complexity": {
+        "shape_count": 53,
+        "shape_count_bg": 0,
+        "shape_count_fg": 53,
+        "shape_count_other": 0,
+        "shape_anchors": 729,
+        "stroke_paths": 171,
+        "stroke_anchors": 483,
+        "ground_rects": 1,
+        "svg_bytes": 67309
+      },
+      "boundary": {
+        "tau": 3.072,
+        "all": {
+          "recall": 0.48469,
+          "precision": 0.71392,
+          "f1": 0.57738,
+          "ref_px": 20310,
+          "cand_px": 15041
+        },
+        "shapes": {
+          "recall": 0.2642,
+          "precision": 0.57372,
+          "f1": 0.3618,
+          "ref_px": 20310,
+          "cand_px": 9583
+        },
+        "strokes": {
+          "recall": 0.32866,
+          "precision": 0.95704,
+          "f1": 0.48929,
+          "ref_px": 20310,
+          "cand_px": 5912
+        }
+      },
+      "strokes": {
+        "path_count": 411,
+        "total_length": 14144.9,
+        "median_length": 25.09,
+        "mean_length": 34.42,
+        "closed_count": 12,
+        "closed_ratio": 0.0292,
+        "dangling_endpoints": 412,
+        "long_length_share": 0.38947,
+        "ink_recall": 0.68897,
+        "ink_precision": 0.9243
+      },
+      "consistency": {
+        "final": {
+          "mean": 0.00645,
+          "frac_gt_005": 0.04221
+        },
+        "shapes": {
+          "mean": 0.00241,
+          "frac_gt_005": 0.01494
+        }
+      },
+      "timings_ms": {
+        "metrics": 1052.4
+      },
+      "pipeline_stats": {
+        "shape_count": {
+          "bg": 0,
+          "fg": 53
+        },
+        "shape_anchors": 729,
+        "stroke_paths": 171,
+        "stage3_ms": 2077.35
+      }
+    }
+  },
+  "meta": {
+    "knight": {
+      "short": "骑士",
+      "split": "tune",
+      "kind": "painting",
+      "file": "1webp.webp"
+    },
+    "tile": {
+      "short": "蓝砖",
+      "split": "tune",
+      "kind": "photo",
+      "file": "d8f5338163ae2544623ba480c39f80b1.jpg"
+    },
+    "beach": {
+      "short": "海滩",
+      "split": "tune",
+      "kind": "photo",
+      "file": "3ea9607179248d8eab1ef166f047c49b.jpg"
+    },
+    "toy": {
+      "short": "潮玩",
+      "split": "tune",
+      "kind": "object",
+      "file": "397974f785f4416252dfa74b507c6a4f.jpg"
+    },
+    "mj01_felt_wolf": {
+      "short": "毛氈狼",
+      "split": "holdout",
+      "kind": "object",
+      "file": "samples/mj01_felt_wolf.jpg"
+    },
+    "mj02_ink_cartoon": {
+      "short": "藍墨漫畫",
+      "split": "tune",
+      "kind": "illustration",
+      "file": "samples/mj02_ink_cartoon.jpg"
+    },
+    "mj03_piano_portrait": {
+      "short": "暗場鋼琴",
+      "split": "tune",
+      "kind": "photo",
+      "file": "samples/mj03_piano_portrait.jpg"
+    },
+    "mj04_silk_dancer": {
+      "short": "絲綢舞者",
+      "split": "holdout",
+      "kind": "photo",
+      "file": "samples/mj04_silk_dancer.jpg"
+    },
+    "mj05_sofa_girls": {
+      "short": "沙發女孩",
+      "split": "tune",
+      "kind": "photo",
+      "file": "samples/mj05_sofa_girls.jpg"
+    },
+    "mj06_jaguar_skull": {
+      "short": "豹頭骨",
+      "split": "tune",
+      "kind": "illustration",
+      "file": "samples/mj06_jaguar_skull.jpg"
+    },
+    "mj07_tiger_samurai": {
+      "short": "白虎武士",
+      "split": "holdout",
+      "kind": "illustration",
+      "file": "samples/mj07_tiger_samurai.jpg"
+    },
+    "mj08_jar_still_life": {
+      "short": "香氛靜物",
+      "split": "tune",
+      "kind": "object",
+      "file": "samples/mj08_jar_still_life.jpg"
+    },
+    "mj09_bubblegum": {
+      "short": "泡泡糖",
+      "split": "holdout",
+      "kind": "photo",
+      "file": "samples/mj09_bubblegum.jpg"
+    },
+    "mj10_neon_car": {
+      "short": "霓虹跑車",
+      "split": "tune",
+      "kind": "scene",
+      "file": "samples/mj10_neon_car.jpg"
+    },
+    "mj11_seaside_garden": {
+      "short": "海邊花園",
+      "split": "holdout",
+      "kind": "scene",
+      "file": "samples/mj11_seaside_garden.jpg"
+    }
+  },
+  "aggregate": {
+    "tune": {
+      "n": 10,
+      "color.full.mean": 0.07590700000000002,
+      "color.full.p90": 0.18405199999999997,
+      "color.full.bad_frac": 0.24126399999999998,
+      "color.full.largest_blob": 0.035006999999999996,
+      "boundary.all.recall": 0.586745,
+      "boundary.all.precision": 0.792657,
+      "boundary.shapes.recall": 0.41033200000000003,
+      "strokes.path_count": 306.9,
+      "strokes.closed_ratio": 0.033134,
+      "strokes.dangling_endpoints": 341.9,
+      "strokes.ink_recall": 0.7204810000000001,
+      "complexity.shape_count": 40.3,
+      "complexity.shape_anchors": 642.1,
+      "complexity.svg_bytes": 55660.3,
+      "consistency.final.mean": 0.008206
+    },
+    "holdout": {
+      "n": 5,
+      "color.full.mean": 0.07487800000000001,
+      "color.full.p90": 0.16953400000000002,
+      "color.full.bad_frac": 0.250318,
+      "color.full.largest_blob": 0.035421999999999995,
+      "boundary.all.recall": 0.429,
+      "boundary.all.precision": 0.7313259999999999,
+      "boundary.shapes.recall": 0.28153799999999995,
+      "strokes.path_count": 362.0,
+      "strokes.closed_ratio": 0.021842,
+      "strokes.dangling_endpoints": 424.0,
+      "strokes.ink_recall": 0.7329640000000001,
+      "complexity.shape_count": 40.2,
+      "complexity.shape_anchors": 595.4,
+      "complexity.svg_bytes": 47124.8,
+      "consistency.final.mean": 0.0053560000000000005
+    },
+    "all": {
+      "n": 15,
+      "color.full.mean": 0.075564,
+      "color.full.p90": 0.17921266666666666,
+      "color.full.bad_frac": 0.24428200000000003,
+      "color.full.largest_blob": 0.035145333333333334,
+      "boundary.all.recall": 0.5341633333333333,
+      "boundary.all.precision": 0.7722133333333333,
+      "boundary.shapes.recall": 0.3674006666666666,
+      "strokes.path_count": 325.26666666666665,
+      "strokes.closed_ratio": 0.02937,
+      "strokes.dangling_endpoints": 369.26666666666665,
+      "strokes.ink_recall": 0.7246419999999999,
+      "complexity.shape_count": 40.266666666666666,
+      "complexity.shape_anchors": 626.5333333333333,
+      "complexity.svg_bytes": 52815.13333333333,
+      "consistency.final.mean": 0.0072559999999999986
+    }
+  }
+}

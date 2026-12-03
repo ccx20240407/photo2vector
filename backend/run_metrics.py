@@ -1,13 +1,16 @@
 """保真度指标运行脚本。
 
-默认：四张样张按 run_stage3_benchmark.py 的同一调用顺序跑完整管线，打分并写
-outputs/metrics/latest.json、latest.md 和 ΔE 热图。
+默认（--set builtin）：四张内置样张按 run_stage3_benchmark.py 的同一调用顺序跑完整管线，
+打分并写 outputs/metrics/latest.json、latest.md 和 ΔE 热图。样张清单见 samples/manifest.json，
+记录按清单 id 作键。
 
   python backend/run_metrics.py
+  python backend/run_metrics.py --set all --overview             # 15 张 + 总览联系表
+  python backend/run_metrics.py --set tune --stage3 palette_k=12   # 参数覆盖
   python backend/run_metrics.py --images a.jpg b.png
   python backend/run_metrics.py --svg other.svg --image photo.jpg      # 给任意外部 SVG 打分
   python backend/run_metrics.py --save-baseline docs/metrics/baseline.json
-  python backend/run_metrics.py --compare docs/metrics/baseline-2026-12-03.json
+  python backend/run_metrics.py --compare docs/metrics/baseline-2026-12-03-all.json
 """
 
 from __future__ import annotations
@@ -25,7 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import metrics  # noqa: E402
 from metrics import render  # noqa: E402
-from presets import ROOT, SAMPLES  # noqa: E402
+from presets import ROOT, select_samples  # noqa: E402
 
 OUT_DIR = ROOT / "outputs" / "metrics"
 MAX_SIDE = 1024  # 与阶段一默认 max_side 一致，外部 SVG 也在同一画布尺寸上比
@@ -82,7 +85,7 @@ def canvas_for(image_rgb: np.ndarray, max_side: int = MAX_SIDE) -> tuple[int, in
     return max(1, int(round(width * scale))), max(1, int(round(height * scale)))
 
 
-def run_pipeline(path: Path, sample_id: str) -> dict:
+def run_pipeline(path: Path, sample_id: str, stage2: dict | None = None, stage3: dict | None = None) -> dict:
     """与 run_stage3_benchmark.py 相同的自动管线调用顺序。"""
     from pipeline import get_diagnosis, load_rgb, run_phase1
     from stage2 import vectorize
@@ -95,10 +98,11 @@ def run_pipeline(path: Path, sample_id: str) -> dict:
     if result.ink is None or result.oklab is None:
         raise RuntimeError(f"{path} 阶段一没有墨线或 OKLab")
     size = (result.stats["width"], result.stats["height"])
-    vector = vectorize(result.ink, result.oklab, source_key="bench:" + sample_id, display_size=size)
+    vector = vectorize(result.ink, result.oklab, stage2 or None, source_key="bench:" + sample_id, display_size=size)
     out = illustrate(
         result.oklab,
         vector["vector_data"]["paths"],
+        stage3 or None,
         display_size=size,
         source_key="bench:" + sample_id,
         paths_key="default",
@@ -115,8 +119,9 @@ def stage1_ink(rgb: np.ndarray, token: str) -> np.ndarray:
     return run_phase1(rgb, diag["recommended_params"], token=token, diagnosis=diag).ink
 
 
-def score_pipeline(name: str, path: Path, sample_id: str, out_dir: Path) -> dict:
-    run = run_pipeline(path, sample_id)
+def score_pipeline(name: str, path: Path, sample_id: str, out_dir: Path, stage2: dict | None = None,
+                   stage3: dict | None = None, panels: list | None = None) -> dict:
+    run = run_pipeline(path, sample_id, stage2, stage3)
     out = run["illustration"]
     record, art = metrics.score(
         run["rgb"],
@@ -135,6 +140,9 @@ def score_pipeline(name: str, path: Path, sample_id: str, out_dir: Path) -> dict
     }
     _write_images(name, art, out_dir)
     (out_dir / f"{_safe(name)}.svg").write_text(out["svg_text"], encoding="utf-8")
+    if panels is not None:  # 总览联系表：原图缩到画布尺寸 | 独立渲染
+        ref = np.asarray(Image.fromarray(run["rgb"]).resize(run["size"], Image.BOX))
+        panels.append((name, ref, art["full"]))
     return record
 
 
@@ -187,12 +195,21 @@ def _spec(key: str):
 
 
 def compare(current: dict, baseline: dict, scale: float = 1.0) -> tuple[list[str], list[str], list[str]]:
+    """只比两边共有的样张键，并说明两边各跳过了哪些。"""
     lines, fails, warns = [], [], []
-    for name, record in current["samples"].items():
-        base = baseline.get("samples", {}).get(name)
-        if base is None:
-            lines.append(f"[{name}] 基线里没有，跳过")
-            continue
+    base_samples = baseline.get("samples", {})
+    common = [name for name in current["samples"] if name in base_samples]
+    only_cur = [name for name in current["samples"] if name not in base_samples]
+    only_base = [name for name in base_samples if name not in current["samples"]]
+    lines.append(f"共同樣張 {len(common)} 個：{', '.join(common) or '（無）'}")
+    if only_cur:
+        lines.append(f"基線里沒有，跳過：{', '.join(only_cur)}")
+    if only_base:
+        lines.append(f"本次沒跑，跳過：{', '.join(only_base)}")
+    if not common:
+        fails.append("沒有共同樣張可比（鍵名不同？）")
+    for name in common:
+        record, base = current["samples"][name], base_samples[name]
         cur_flat, base_flat = flatten(record), flatten(base)
         lines.append(f"[{name}]")
         for key in sorted(cur_flat):
@@ -206,7 +223,7 @@ def compare(current: dict, baseline: dict, scale: float = 1.0) -> tuple[list[str
                 worse = -delta * direction
                 limit = max(abs_tol, rel_tol * abs(old)) * scale
                 if worse > limit:
-                    mark = "  <-- 回归" if fatal else "  <-- 注意"
+                    mark = "  <-- 回歸" if fatal else "  <-- 注意"
                     (fails if fatal else warns).append(f"{name} {key}: {old:g} -> {cur:g}")
                 elif worse < -limit:
                     mark = "  (改善)"
@@ -234,10 +251,49 @@ def _fmt(label: str, value) -> str:
     return str(value)
 
 
+def aggregate(report: dict) -> dict:
+    """按 split 求头部指标均值：tune / holdout / all（只含本次出现的样张）。"""
+    meta = report.get("meta") or {}
+    groups: dict[str, list[str]] = {"tune": [], "holdout": [], "all": []}
+    for name in report["samples"]:
+        split = (meta.get(name) or {}).get("split")
+        if split in groups:
+            groups[split].append(name)
+        if split:
+            groups["all"].append(name)
+    out = {}
+    for group, names in groups.items():
+        if not names:
+            continue
+        row = {"n": len(names)}
+        for _label, key in HEADLINE:
+            vals = [_get(report["samples"][n], key) for n in names]
+            vals = [v for v in vals if isinstance(v, (int, float))]
+            if vals:
+                row[key] = float(np.mean(vals))
+        out[group] = row
+    return out
+
+
+AGG_LABEL = {"tune": "均值·調參集", "holdout": "均值·留出集", "all": "均值·全部"}
+
+
+def _rows(report: dict) -> list[list[str]]:
+    meta = report.get("meta") or {}
+    rows = []
+    for name, record in report["samples"].items():
+        info = meta.get(name) or {}
+        rows.append([info.get("short", name), info.get("split", "-")] + [_fmt(lab, _get(record, key)) for lab, key in HEADLINE])
+    agg = report.get("aggregate") or {}
+    for group in ("tune", "holdout", "all"):
+        if group in agg:
+            rows.append([f"{AGG_LABEL[group]}（{agg[group]['n']}）", ""] + [_fmt(lab, agg[group].get(key)) for lab, key in HEADLINE])
+    return rows
+
+
 def table(report: dict, markdown: bool = False) -> str:
-    names = list(report["samples"])
-    header = ["樣張"] + [label for label, _ in HEADLINE]
-    rows = [[name] + [_fmt(label, _get(report["samples"][name], key)) for label, key in HEADLINE] for name in names]
+    header = ["樣張", "集"] + [label for label, _ in HEADLINE]
+    rows = _rows(report)
     if markdown:
         out = ["| " + " | ".join(header) + " |", "|" + "---|" * len(header)]
         out += ["| " + " | ".join(row) + " |" for row in rows]
@@ -256,6 +312,10 @@ def markdown(report: dict) -> str:
         "",
         f"渲染器：{report['renderer']}；模式：{report['mode']}。指標說明見 `docs/metrics/README.md`。",
         "",
+    ]
+    if report.get("overrides"):
+        lines += [f"參數覆蓋：`{json.dumps(report['overrides'], ensure_ascii=False)}`", ""]
+    lines += [
         "## 摘要",
         "",
         table(report, markdown=True),
@@ -263,8 +323,10 @@ def markdown(report: dict) -> str:
         "## 全部數值",
         "",
     ]
+    meta = report.get("meta") or {}
     for name, record in report["samples"].items():
-        lines.append(f"### {name}")
+        info = meta.get(name)
+        lines.append(f"### {name}" + (f"（{info['short']}，{info['split']}）" if info else ""))
         lines.append("")
         lines.append("| 指標 | 值 |")
         lines.append("|---|---|")
@@ -274,12 +336,70 @@ def markdown(report: dict) -> str:
     return "\n".join(lines)
 
 
+def parse_kv(items: list[str] | None) -> dict:
+    """KEY=VALUE 列表 → dict；值优先按 JSON 解析（数字、true、[..]），否则当字符串。"""
+    out: dict = {}
+    for item in items or []:
+        key, sep, raw = item.partition("=")
+        if not sep or not key.strip():
+            raise ValueError(f"参数要写成 KEY=VALUE：{item!r}")
+        try:
+            out[key.strip()] = json.loads(raw)
+        except json.JSONDecodeError:
+            out[key.strip()] = raw
+    return out
+
+
+def check_overrides(stage2: dict, stage3: dict) -> None:
+    """未知键会被两个阶段静默忽略，这里提前报错。"""
+    from stage2 import DEFAULTS as D2
+    from stage3 import DEFAULTS as D3
+
+    for label, params, known in (("--stage2", stage2, D2), ("--stage3", stage3, D3)):
+        bad = [k for k in params if k not in known]
+        if bad:
+            raise ValueError(f"{label} 没有这些参数：{', '.join(bad)}（可用：{', '.join(sorted(known))}）")
+
+
+def write_overview(panels: list, meta: dict, path: Path, per_row: int = 3, height: int = 300) -> None:
+    """每张样张一对「原图 | 独立渲染」，每行 per_row 张，标注短名和集。"""
+    from bench_common import display_title, load_font
+    from PIL import ImageDraw
+
+    def fit(arr):
+        im = Image.fromarray(arr)
+        return im.resize((max(1, round(im.width * height / im.height)), height), Image.LANCZOS)
+
+    font = load_font(18)
+    pad, head = 8, 28
+    cells = []
+    for name, ref, rend in panels:
+        info = meta.get(name) or {}
+        cells.append((f"{info.get('short', name)} · {info.get('split', '')}".strip(" ·"), fit(ref), fit(rend)))
+    cell_w = max(a.width + b.width + 4 for _, a, b in cells)
+    rows_n = -(-len(cells) // per_row)
+    sheet = Image.new("RGB", (per_row * (cell_w + pad) + pad, rows_n * (height + head + pad) + pad), (245, 245, 245))
+    draw = ImageDraw.Draw(sheet)
+    for i, (title, a, b) in enumerate(cells):
+        x = pad + (i % per_row) * (cell_w + pad)
+        y = pad + (i // per_row) * (height + head + pad)
+        draw.text((x, y + 4), display_title(title), fill=(20, 20, 20), font=font)
+        sheet.paste(a, (x, y + head))
+        sheet.paste(b, (x + a.width + 4, y + head))
+    sheet.save(path, optimize=True)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Photo2Vector 保真度指标")
     parser.add_argument("--images", nargs="+", type=Path, help="对任意图片跑完整管线并打分")
     parser.add_argument("--svg", nargs="+", type=Path, help="给外部 SVG 打分（与 --image 一一对应）")
     parser.add_argument("--image", nargs="+", type=Path, help="--svg 对应的原图")
     parser.add_argument("--no-ink", action="store_true", help="--svg 模式下不跑阶段一，跳过边界覆盖")
+    parser.add_argument("--set", dest="sample_set", choices=["builtin", "tune", "holdout", "all"], default=None,
+                        help="按 samples/manifest.json 选样张（默认 builtin，即四张内置）")
+    parser.add_argument("--stage2", nargs="+", metavar="KEY=VALUE", help="覆盖阶段二参数（值按 JSON 解析，否则当字符串）")
+    parser.add_argument("--stage3", nargs="+", metavar="KEY=VALUE", help="覆盖阶段三参数")
+    parser.add_argument("--overview", action="store_true", help="另写总览联系表（原图 | 独立渲染）")
     parser.add_argument("--out", type=Path, default=OUT_DIR, help="输出目录（默认 outputs/metrics）")
     parser.add_argument("--tag", default="latest", help="输出文件名前缀（默认 latest）")
     parser.add_argument("--save-baseline", type=Path, help="把本次结果另存为基线 JSON（同名 .md 一并写出）")
@@ -287,8 +407,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--tolerance-scale", type=float, default=1.0, help="所有回归容差乘以此系数")
     args = parser.parse_args(argv)
 
+    try:
+        stage2, stage3 = parse_kv(args.stage2), parse_kv(args.stage3)
+        check_overrides(stage2, stage3)
+    except ValueError as exc:
+        parser.error(str(exc))
+    if args.sample_set and (args.svg or args.images):
+        parser.error("--set 不能和 --svg / --images 同时用")
     args.out.mkdir(parents=True, exist_ok=True)
     samples: dict[str, dict] = {}
+    meta: dict[str, dict] = {}
+    panels: list = []
+    overrides = {k: v for k, v in (("stage2", stage2), ("stage3", stage3)) if v}
     if args.svg:
         if not args.image or len(args.image) != len(args.svg):
             parser.error("--svg 需要同样数量的 --image")
@@ -302,13 +432,15 @@ def main(argv: list[str] | None = None) -> int:
         for path in args.images:
             name = path.stem
             print(f"[{name}] {path}", flush=True)
-            samples[name] = score_pipeline(name, path, path.name, args.out)
+            samples[name] = score_pipeline(name, path, path.name, args.out, stage2, stage3, panels)
     else:
-        mode = "samples"
-        for sample in SAMPLES:
-            name = sample["short"]
-            print(f"[{name}] {sample['scene']}", flush=True)
-            samples[name] = score_pipeline(name, ROOT / sample["filename"], sample["id"], args.out)
+        which = args.sample_set or "builtin"
+        mode = "set:" + which
+        for sample in select_samples(which):
+            name = sample["id"]
+            print(f"[{name}] {sample['short']} ({sample['split']})", flush=True)
+            samples[name] = score_pipeline(name, sample["abs_path"], name, args.out, stage2, stage3, panels)
+            meta[name] = {"short": sample["short"], "split": sample["split"], "kind": sample["kind"], "file": sample["file"]}
 
     report = {
         "date": _dt.date.today().isoformat(),
@@ -316,6 +448,15 @@ def main(argv: list[str] | None = None) -> int:
         "renderer": render.renderer_version(),
         "samples": samples,
     }
+    if meta:
+        report["meta"] = meta
+        report["aggregate"] = aggregate(report)
+    if overrides:
+        report["overrides"] = overrides
+    if args.overview and panels:
+        overview = args.out / f"overview_{args.tag}.png"
+        write_overview(panels, meta, overview)
+        print(f"總覽 {overview}", flush=True)
     print("\n" + table(report), flush=True)
     json_text = json.dumps(report, ensure_ascii=False, indent=2)
     (args.out / f"{args.tag}.json").write_text(json_text, encoding="utf-8")

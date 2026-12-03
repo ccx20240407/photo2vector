@@ -352,3 +352,23 @@ def select_samples(which: str = "all", manifest: list[dict] | None = None) -> li
     if which in SPLITS:
         return [s for s in manifest if s["split"] == which]
     raise ValueError(f"未知样张集合：{which}（可选 builtin / tune / holdout / all）")
+
+
+def workbench_samples() -> list[dict]:
+    """工作台样张：四张内置（沿用 SAMPLES，id 不变）在前，其余按清单顺序在后。"""
+    by_id = {s["id"]: s for s in load_manifest()}
+    out = [dict(s, path=ROOT / s["filename"]) for s in SAMPLES]
+    builtin_files = {s["filename"] for s in SAMPLES}
+    for entry in by_id.values():
+        if entry["file"] in builtin_files:
+            continue
+        out.append({
+            "id": entry["id"],
+            "filename": Path(entry["file"]).name,
+            "short": entry["short"],
+            "title": entry["short"],
+            "scene": entry.get("note") or entry["short"],
+            "scene_preset": None,
+            "path": entry["abs_path"],
+        })
+    return out

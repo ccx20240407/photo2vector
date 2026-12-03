@@ -1,6 +1,7 @@
-"""外部矢量化工具基线：rustorizer、VTracer 在四张样张上扫一组复杂度设置，用同一套指标打分。
+"""外部矢量化工具基线：rustorizer、VTracer 在样张上扫一组复杂度设置，用同一套指标打分。
 
-  python backend/run_baselines.py                                  # 结果写 outputs/baselines/
+  python backend/run_baselines.py                                  # 默认 --set builtin，结果写 outputs/baselines/
+  python backend/run_baselines.py --set all --write-docs           # 15 张全跑并写文档
   python backend/run_baselines.py --write-docs                     # 另写 docs/metrics/external-baselines-<日期>.{json,md}
   python backend/run_baselines.py --rustorizer-bin /path/to/vector-cli
 
@@ -30,12 +31,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import metrics  # noqa: E402
 from bench_common import display_title, load_font  # noqa: E402
 from metrics import render  # noqa: E402
-from presets import ROOT, SAMPLES  # noqa: E402
+from presets import ROOT, select_samples  # noqa: E402
 from run_metrics import canvas_for, stage1_ink  # noqa: E402
 
 OUT_DIR = ROOT / "outputs" / "baselines"
 DOCS_DIR = ROOT / "docs" / "metrics"
-BASELINE = DOCS_DIR / "baseline-2026-12-03.json"
+BASELINE = DOCS_DIR / "baseline-2026-12-03-all.json"
 DATE = "2026-12-03"
 
 # rustorizer：photo 预设，用 --min-area 从默认一路加大；None = 不传
@@ -78,18 +79,18 @@ def rustorizer_version(binary: Path, src: str | None) -> str:
     return "版本未知"
 
 
-def make_inputs(out_dir: Path) -> dict[str, dict]:
-    """原图缩到画布尺寸，写 inputs/<短名>.png。"""
+def make_inputs(out_dir: Path, samples: list[dict]) -> dict[str, dict]:
+    """原图缩到画布尺寸，写 inputs/<id>.png。"""
     from pipeline import load_rgb
 
     inputs = {}
     (out_dir / "inputs").mkdir(parents=True, exist_ok=True)
-    for sample in SAMPLES:
-        rgb = load_rgb(ROOT / sample["filename"])
+    for sample in samples:
+        rgb = load_rgb(sample["abs_path"])
         size = canvas_for(rgb)
-        path = out_dir / "inputs" / f"{sample['short']}.png"
+        path = out_dir / "inputs" / f"{sample['id']}.png"
         Image.fromarray(rgb).resize(size, Image.BOX).save(path)
-        inputs[sample["short"]] = {"rgb": rgb, "size": size, "path": path, "id": sample["id"]}
+        inputs[sample["id"]] = {"rgb": rgb, "size": size, "path": path, "id": sample["id"], "short": sample["short"]}
     return inputs
 
 
@@ -122,10 +123,19 @@ def score_svg(svg_path: Path, rgb: np.ndarray, size, ink) -> dict:
     return record
 
 
+_BASE_CACHE: dict = {}
+
+
+def _baseline_samples() -> dict:
+    if "s" not in _BASE_CACHE:
+        _BASE_CACHE["s"] = json.loads(BASELINE.read_text(encoding="utf-8"))["samples"]
+    return _BASE_CACHE["s"]
+
+
 def our_row(name: str) -> dict | None:
     if not BASELINE.exists():
         return None
-    rec = json.loads(BASELINE.read_text(encoding="utf-8"))["samples"].get(name)
+    rec = _baseline_samples().get(name)
     if rec is None:
         return None
     return {"tool": "我們（基線）", "setting": "階段三", "record": rec}
@@ -268,11 +278,91 @@ def settings_text(tool: str, label: str) -> str:
     return "`Config.photo()`" + ("" if label == "默認" else f" `filter_speckle={label.split()[-1]}`")
 
 
-def build_md(results: dict, summary: dict, versions: dict) -> str:
+def _label(meta: dict, name: str) -> str:
+    info = meta[name]
+    return info["short"] + ("（留出）" if info["split"] == "holdout" else "")
+
+
+def _groups(meta: dict, names) -> list[tuple[str, list[str]]]:
+    """内置四张与新增样张分开列。"""
+    builtin = [n for n in names if meta[n]["builtin"]]
+    new = [n for n in names if not meta[n]["builtin"]]
+    return [(t, g) for t, g in (("內置四張", builtin), ("新增樣張", new)) if g]
+
+
+def _rng(vals, fmt) -> str:
+    lo, hi = min(vals), max(vals)
+    return fmt(lo) if fmt(lo) == fmt(hi) else f"{fmt(lo)}–{fmt(hi)}"
+
+
+def anchors_section(results: dict, summary: dict, meta: dict) -> list[str]:
+    """色块数对齐 vs 锚点数对齐：表和两条结论都由数据算出。"""
+    lines = [
+        "## 讀「同複雜度比較」時要注意錨點數",
+        "",
+        "上表按**色塊數**對齊，但色塊數相同不等於複雜度相同。描摹工具的每個色塊輪廓都很碎，錨點數遠高於我們：",
+        "",
+        "| 樣張 | 工具（設置） | 色塊 | 錨點 | 每塊錨點 | SVG KB |",
+        "|---|---|---|---|---|---|",
+    ]
+    per_tool_ratio = {}
+    for _title, names in _groups(meta, results):
+        for name in names:
+            ours = our_row(name)["record"]["complexity"]
+            lines.append(f"| {_label(meta, name)} | 我們 | {ours['shape_count']} | {ours['shape_anchors']} | "
+                         f"{round(ours['shape_anchors'] / max(1, ours['shape_count']))} | {ours['svg_bytes'] / 1024:.0f} |")
+            entry = summary[name]
+            for tool, t in entry["tools"].items():
+                c = t["matched"]["complexity"]
+                per_tool_ratio.setdefault(tool, []).append(c["shape_anchors"] / max(1, ours["shape_anchors"]))
+                lines.append(f"| | {tool}（{t['matched_setting']}） | {c['shape_count']} | {c['shape_anchors']} | "
+                             f"{round(c['shape_anchors'] / max(1, c['shape_count']))} | {c['svg_bytes'] / 1024:.0f} |")
+    lines += ["", "所以結論要分兩半說："]
+    # 第一条：色块数对齐
+    vt = [(n, summary[n]["tools"].get("vtracer")) for n in results]
+    vt = [(n, t) for n, t in vt if t]
+    if vt:
+        better_de = sum(t["matched"]["color"]["full"]["mean"] < our_row(n)["record"]["color"]["full"]["mean"] for n, t in vt)
+        better_rc = sum(t["matched"]["boundary"]["shapes"]["recall"] > our_row(n)["record"]["boundary"]["shapes"]["recall"] for n, t in vt)
+        lines += ["", f"- 按色塊數對齊，VTracer 在 {better_de}/{len(vt)} 張上色差比我們現在的階段三低、在 {better_rc}/{len(vt)} 張上邊界召回比我們高。"
+                  "也就是說，我們目前的分塊在同樣多的色塊裡留住的內容比普通描摹器少，這是要改的。"]
+        # 第二条：锚点数对齐，取 VTracer 最粗两档
+        coarse = [label for label, _ in VT_SWEEP[-2:]][::-1]  # 最粗、次粗
+        parts = []
+        for label in coarse:
+            rows = []
+            for n in results:
+                r = next((x for x in results[n] if x["tool"] == "vtracer" and x["setting"] == label), None)
+                if r:
+                    rows.append((n, r["record"]))
+            if not rows:
+                continue
+            anchors = [r["complexity"]["shape_anchors"] for _, r in rows]
+            shapes = [r["complexity"]["shape_count"] for _, r in rows]
+            bad = [r["color"]["full"]["bad_frac"] for _, r in rows]
+            ours_bad = [our_row(n)["record"]["color"]["full"]["bad_frac"] for n, _ in rows]
+            ours_anch = [our_row(n)["record"]["complexity"]["shape_anchors"] for n, _ in rows]
+            ratio = [a / max(1, o) for a, o in zip(anchors, ours_anch)]
+            worse = "比我們差得多" if min(bad) > max(ours_bad) else "整體比我們差" if sum(bad) > sum(ours_bad) else "與我們相當或更好"
+            parts.append(
+                f"VTracer 掃到{'最粗' if label == coarse[0] else '次粗'}的一檔（{label}）時剩 {_rng(shapes, lambda v: f'{v:,}')} 個色塊、"
+                f"{_rng(anchors, lambda v: f'{v:,}')} 個錨點（我們的 {_rng(ratio, lambda v: f'{v:.1f}')} 倍），"
+                f"色差超 0.10 的像素佔 {_rng(bad, lambda v: f'{v * 100:.0f}%')}，我們是 {_rng(ours_bad, lambda v: f'{v * 100:.0f}%')}，{worse}")
+        lines += ["- 按錨點數對齊，結論相反。" + "；".join(parts) + "。我們的輪廓概括程度遠高於描摹器，這是要保住的。"]
+    lines += ["", "步驟 2 的目標因此是：**在色塊數相近、錨點數不超過現在兩倍的前提下，達到 VTracer 在同色塊數下的保真度。**", ""]
+    return lines
+
+
+def build_md(results: dict, summary: dict, versions: dict, meta: dict) -> str:
+    names = list(results)
+    n_hold = sum(meta[n]["split"] == "holdout" for n in names)
     lines = [
         f"# 外部基線：rustorizer 與 VTracer（{DATE}）",
         "",
-        "在同樣四張樣張、同一套指標下，普通位圖描摹器能達到多少保真度。指標含義見 `README.md`；我們自己的一行取自 `baseline-2026-12-03.json`。",
+        f"在同樣 {len(names)} 張樣張、同一套指標下，普通位圖描摹器能達到多少保真度。指標含義見 `README.md`；我們自己的一行取自 `baseline-2026-12-03-all.json`（凍結基線，幾何錯誤修正之前的結果）。",
+        "",
+        "樣張分兩組：內置四張（最早的四張）與新增樣張（`samples/` 下，見 `samples/manifest.json`）。"
+        + (f"其中 {n_hold} 張是留出集（標「留出」），只用於驗收，不參與調參。" if n_hold else ""),
         "",
         "## 方法與版本",
         "",
@@ -286,47 +376,55 @@ def build_md(results: dict, summary: dict, versions: dict) -> str:
         "- rustorizer 的 SVG 用放大 10 倍的 viewBox，渲染時縮到畫布；VTracer 採用堆疊（stacked）結構，每層覆蓋下層，色塊數按元素數計。",
         "",
     ]
-    for name, rows in results.items():
-        ours = our_row(name)
-        all_rows = ([ours] if ours else []) + rows
-        lines += [f"## {name}", "", "| 工具 | 設置 | " + " | ".join(c for c, _ in COLS) + " | 打分耗時 |", "|---|---|" + "---|" * (len(COLS) + 1)]
-        for r in all_rows:
-            rec = r["record"]
-            grad = "（含漸變）" if rec.get("has_gradient") else ""
-            tm = f"{rec['score_s']}s" if "score_s" in rec else "–"
-            lines.append(f"| {r['tool']} | {r['setting']}{grad} | " + " | ".join(f(rec) for _, f in COLS) + f" | {tm} |")
-        lines.append("")
-    lines += ["## 同複雜度比較", "", "每個工具取色塊數最接近我們的一行（我們的色塊數見括號）。差值 = 工具 − 我們；>0.10、ΔE 越低越好，召回精確越高越好。", ""]
+    for title, group in _groups(meta, names):
+        lines += [f"# {title}", ""]
+        for name in group:
+            rows = results[name]
+            ours = our_row(name)
+            all_rows = ([ours] if ours else []) + rows
+            lines += [f"## {_label(meta, name)}（`{name}`）", "", "| 工具 | 設置 | " + " | ".join(c for c, _ in COLS) + " | 打分耗時 |", "|---|---|" + "---|" * (len(COLS) + 1)]
+            for r in all_rows:
+                rec = r["record"]
+                grad = "（含漸變）" if rec.get("has_gradient") else ""
+                tm = f"{rec['score_s']}s" if "score_s" in rec else "–"
+                lines.append(f"| {r['tool']} | {r['setting']}{grad} | " + " | ".join(f(rec) for _, f in COLS) + f" | {tm} |")
+            lines.append("")
+    lines += ["# 彙總", "", "## 同複雜度比較", "", "每個工具取色塊數最接近我們的一行（我們的色塊數見括號）。差值 = 工具 − 我們；>0.10、ΔE 越低越好，召回精確越高越好。", ""]
     lines += ["| 樣張 | 工具（設置） | 色塊 | ΔE均值 | >0.10 | 最大壞塊 | 召回(色塊) | 精確(色塊) |", "|---|---|---|---|---|---|---|---|"]
-    for name, entry in summary.items():
-        ours = our_row(name)["record"]
-        lines.append(
-            f"| {name} | 我們 | {entry['ours_shape_count']} | {ours['color']['full']['mean']:.3f} | {ours['color']['full']['bad_frac'] * 100:.1f}% | "
-            f"{ours['color']['full']['largest_blob'] * 100:.1f}% | {ours['boundary']['shapes']['recall']:.2f} | {ours['boundary']['shapes']['precision']:.2f} |"
-        )
-        for tool, t in entry["tools"].items():
-            m = t["matched"]
+    for _title, group in _groups(meta, names):
+        for name in group:
+            entry = summary[name]
+            ours = our_row(name)["record"]
             lines.append(
-                f"| | {tool}（{t['matched_setting']}） | {m['complexity']['shape_count']} | "
-                f"{m['color']['full']['mean']:.3f}（{m['color']['full']['mean'] - ours['color']['full']['mean']:+.3f}） | "
-                f"{m['color']['full']['bad_frac'] * 100:.1f}%（{(m['color']['full']['bad_frac'] - ours['color']['full']['bad_frac']) * 100:+.1f}） | "
-                f"{m['color']['full']['largest_blob'] * 100:.1f}%（{(m['color']['full']['largest_blob'] - ours['color']['full']['largest_blob']) * 100:+.1f}） | "
-                f"{m['boundary']['shapes']['recall']:.2f}（{m['boundary']['shapes']['recall'] - ours['boundary']['shapes']['recall']:+.2f}） | "
-                f"{m['boundary']['shapes']['precision']:.2f}（{m['boundary']['shapes']['precision'] - ours['boundary']['shapes']['precision']:+.2f}） |"
+                f"| {_label(meta, name)} | 我們 | {entry['ours_shape_count']} | {ours['color']['full']['mean']:.3f} | {ours['color']['full']['bad_frac'] * 100:.1f}% | "
+                f"{ours['color']['full']['largest_blob'] * 100:.1f}% | {ours['boundary']['shapes']['recall']:.2f} | {ours['boundary']['shapes']['precision']:.2f} |"
             )
-    lines += ["", "## 達到 >0.10 佔比低於 10% / 5% 所需的最少色塊數", "", "只在掃描到的設置裡找；「未達」表示掃描範圍內沒有一行低於門檻。", ""]
+            for tool, t in entry["tools"].items():
+                m = t["matched"]
+                lines.append(
+                    f"| | {tool}（{t['matched_setting']}） | {m['complexity']['shape_count']} | "
+                    f"{m['color']['full']['mean']:.3f}（{m['color']['full']['mean'] - ours['color']['full']['mean']:+.3f}） | "
+                    f"{m['color']['full']['bad_frac'] * 100:.1f}%（{(m['color']['full']['bad_frac'] - ours['color']['full']['bad_frac']) * 100:+.1f}） | "
+                    f"{m['color']['full']['largest_blob'] * 100:.1f}%（{(m['color']['full']['largest_blob'] - ours['color']['full']['largest_blob']) * 100:+.1f}） | "
+                    f"{m['boundary']['shapes']['recall']:.2f}（{m['boundary']['shapes']['recall'] - ours['boundary']['shapes']['recall']:+.2f}） | "
+                    f"{m['boundary']['shapes']['precision']:.2f}（{m['boundary']['shapes']['precision'] - ours['boundary']['shapes']['precision']:+.2f}） |"
+                )
+    lines.append("")
+    lines += anchors_section(results, summary, meta)
+    lines += ["## 達到 >0.10 佔比低於 10% / 5% 所需的最少色塊數", "", "只在掃描到的設置裡找；「未達」表示掃描範圍內沒有一行低於門檻。", ""]
     lines += ["| 樣張 | 工具 | < 10% | < 5% |", "|---|---|---|---|"]
-    for name, entry in summary.items():
-        for tool, t in entry["tools"].items():
-            n = t["need_shapes"]
-            lines.append(f"| {name} | {tool} | {n['10%'] if n['10%'] is not None else '未達'} | {n['5%'] if n['5%'] is not None else '未達'} |")
+    for _title, group in _groups(meta, names):
+        for name in group:
+            for tool, t in summary[name]["tools"].items():
+                n = t["need_shapes"]
+                lines.append(f"| {_label(meta, name)} | {tool} | {n['10%'] if n['10%'] is not None else '未達'} | {n['5%'] if n['5%'] is not None else '未達'} |")
     lines += ["", "## 各行設置（復現用）", "", "| 工具 | 設置 | 命令 / 參數 |", "|---|---|---|"]
     for tool, plan in (("rustorizer", RUST_SWEEP), ("vtracer", VT_SWEEP)):
         for label, _ in plan:
             lines.append(f"| {tool} | {label} | {settings_text(tool, label)} |")
     lines += [
         "",
-        "復現：`.venv/bin/python backend/run_baselines.py --write-docs`（rustorizer 路徑用 `--rustorizer-bin` 或環境變量 `RUSTORIZER_BIN`）。",
+        "復現：`.venv/bin/python backend/run_baselines.py --set all --write-docs`（rustorizer 路徑用 `--rustorizer-bin` 或環境變量 `RUSTORIZER_BIN`）。",
         "",
     ]
     return "\n".join(lines)
@@ -337,9 +435,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--rustorizer-bin", help="rustorizer 的 CLI 二进制（vector-cli）；缺省读 RUSTORIZER_BIN，再查 PATH")
     ap.add_argument("--rustorizer-src", help="rustorizer 源码目录，只用来取 git commit")
     ap.add_argument("--tools", nargs="+", default=["rustorizer", "vtracer"], choices=["rustorizer", "vtracer"])
-    ap.add_argument("--samples", nargs="+", help="只跑这些样张（短名）")
+    ap.add_argument("--set", dest="sample_set", choices=["builtin", "tune", "holdout", "all"], default="builtin",
+                    help="按 samples/manifest.json 选样张（默认 builtin）")
+    ap.add_argument("--samples", nargs="+", help="只跑这些样张（清单 id）")
     ap.add_argument("--out", default=str(OUT_DIR), help="输出目录（默认 outputs/baselines）")
-    ap.add_argument("--ours-dir", default=str(ROOT / "outputs" / "metrics"), help="我们自己的 SVG（<短名>.svg），联系表用")
+    ap.add_argument("--ours-dir", default=str(ROOT / "outputs" / "metrics"), help="我们自己的 SVG（<id>.svg），联系表用")
     ap.add_argument("--write-docs", action="store_true", help="另写 docs/metrics/external-baselines-<日期>.{json,md}")
     args = ap.parse_args(argv)
     out_dir = Path(args.out)
@@ -366,7 +466,9 @@ def main(argv: list[str] | None = None) -> int:
         print("沒有可用的工具", flush=True)
         return 1
 
-    inputs = make_inputs(out_dir)
+    chosen = select_samples(args.sample_set)
+    meta = {x["id"]: {"short": x["short"], "split": x["split"], "builtin": bool(x["builtin"])} for x in chosen}
+    inputs = make_inputs(out_dir, chosen)
     results = sweep(tools, inputs, out_dir, args.samples)
     summary = matched_summary(results)
 
@@ -378,9 +480,9 @@ def main(argv: list[str] | None = None) -> int:
                 print("聯絡表", path, flush=True)
 
     payload = {"date": DATE, "versions": versions, "renderer": "resvg_py",
-               "ours_baseline": str(BASELINE.relative_to(ROOT)), "samples": results, "matched": summary}
+               "ours_baseline": str(BASELINE.relative_to(ROOT)), "set": args.sample_set, "meta": meta, "samples": results, "matched": summary}
     (out_dir / "external-baselines.json").write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
-    md = build_md(results, summary, versions)
+    md = build_md(results, summary, versions, meta)
     (out_dir / "external-baselines.md").write_text(md, encoding="utf-8")
     if args.write_docs:
         (DOCS_DIR / f"external-baselines-{DATE}.json").write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")

@@ -67,11 +67,12 @@ npm run build    # 產出 web/dist
 .venv/bin/python -m pytest
 ```
 
-保真度指標（約 35 秒）。它用獨立渲染器柵格化導出的 SVG，量色彩保真、邊界覆蓋、筆畫連續性和複雜度，並可與存下的基線對比；各指標的含義見 [`docs/metrics/README.md`](docs/metrics/README.md)：
+保真度指標（原有 4 張約 35 秒）。它用獨立渲染器柵格化導出的 SVG，量色彩保真、邊界覆蓋、筆畫連續性和複雜度，並可與存下的基線對比；各指標的含義見 [`docs/metrics/README.md`](docs/metrics/README.md)：
 
 ```bash
-.venv/bin/python backend/run_metrics.py
-.venv/bin/python backend/run_metrics.py --compare docs/metrics/baseline-2026-12-03.json
+.venv/bin/python backend/run_metrics.py                      # 原有 4 張
+.venv/bin/python backend/run_metrics.py --set all --overview   # 全部 15 張，並輸出總覽圖（約 2 分半）
+.venv/bin/python backend/run_metrics.py --set all --compare docs/metrics/current.json   # 與最近一次合入後的結果對比
 ```
 
 ## 目錄結構

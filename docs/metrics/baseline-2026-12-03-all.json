@@ -1,8 +1,364 @@
 {
   "date": "2026-12-03",
-  "mode": "images",
+  "mode": "set:all",
   "renderer": "resvg_py 0.5.0 (resvg 0.48.1)",
   "samples": {
+    "knight": {
+      "canvas": [
+        683,
+        1024
+      ],
+      "color": {
+        "full": {
+          "mean": 0.07536,
+          "p90": 0.15817,
+          "bad_frac": 0.2206,
+          "largest_blob": 0.02056
+        },
+        "shapes": {
+          "mean": 0.07463,
+          "p90": 0.15586,
+          "bad_frac": 0.21853,
+          "largest_blob": 0.02073
+        }
+      },
+      "complexity": {
+        "shape_count": 38,
+        "shape_count_bg": 23,
+        "shape_count_fg": 15,
+        "shape_count_other": 0,
+        "shape_anchors": 381,
+        "stroke_paths": 59,
+        "stroke_anchors": 196,
+        "ground_rects": 1,
+        "svg_bytes": 29185
+      },
+      "boundary": {
+        "tau": 3.072,
+        "all": {
+          "recall": 0.27381,
+          "precision": 0.81893,
+          "f1": 0.41041,
+          "ref_px": 28450,
+          "cand_px": 10863
+        },
+        "shapes": {
+          "recall": 0.22035,
+          "precision": 0.77668,
+          "f1": 0.3433,
+          "ref_px": 28450,
+          "cand_px": 8217
+        },
+        "strokes": {
+          "recall": 0.11627,
+          "precision": 0.95442,
+          "f1": 0.20729,
+          "ref_px": 28450,
+          "cand_px": 3006
+        }
+      },
+      "strokes": {
+        "path_count": 435,
+        "total_length": 20949.6,
+        "median_length": 36.29,
+        "mean_length": 48.16,
+        "closed_count": 10,
+        "closed_ratio": 0.02299,
+        "dangling_endpoints": 483,
+        "long_length_share": 0.52619,
+        "ink_recall": 0.73487,
+        "ink_precision": 0.93386
+      },
+      "consistency": {
+        "final": {
+          "mean": 0.00456,
+          "frac_gt_005": 0.02131
+        },
+        "shapes": {
+          "mean": 0.00262,
+          "frac_gt_005": 0.01091
+        }
+      },
+      "timings_ms": {
+        "metrics": 876.7
+      },
+      "pipeline_stats": {
+        "shape_count": {
+          "bg": 23,
+          "fg": 15
+        },
+        "shape_anchors": 381,
+        "stroke_paths": 59,
+        "stage3_ms": 2999.81
+      }
+    },
+    "tile": {
+      "canvas": [
+        617,
+        1024
+      ],
+      "color": {
+        "full": {
+          "mean": 0.09498,
+          "p90": 0.21646,
+          "bad_frac": 0.32294,
+          "largest_blob": 0.08096
+        },
+        "shapes": {
+          "mean": 0.09407,
+          "p90": 0.21498,
+          "bad_frac": 0.31902,
+          "largest_blob": 0.10851
+        }
+      },
+      "complexity": {
+        "shape_count": 42,
+        "shape_count_bg": 4,
+        "shape_count_fg": 38,
+        "shape_count_other": 0,
+        "shape_anchors": 584,
+        "stroke_paths": 171,
+        "stroke_anchors": 483,
+        "ground_rects": 1,
+        "svg_bytes": 61680
+      },
+      "boundary": {
+        "tau": 3.072,
+        "all": {
+          "recall": 0.55039,
+          "precision": 0.86682,
+          "f1": 0.67328,
+          "ref_px": 19259,
+          "cand_px": 15318
+        },
+        "shapes": {
+          "recall": 0.30235,
+          "precision": 0.77413,
+          "f1": 0.43486,
+          "ref_px": 19259,
+          "cand_px": 8080
+        },
+        "strokes": {
+          "recall": 0.44426,
+          "precision": 0.97316,
+          "f1": 0.61003,
+          "ref_px": 19259,
+          "cand_px": 8086
+        }
+      },
+      "strokes": {
+        "path_count": 291,
+        "total_length": 14122.8,
+        "median_length": 33.43,
+        "mean_length": 48.53,
+        "closed_count": 6,
+        "closed_ratio": 0.02062,
+        "dangling_endpoints": 340,
+        "long_length_share": 0.59709,
+        "ink_recall": 0.71951,
+        "ink_precision": 0.93797
+      },
+      "consistency": {
+        "final": {
+          "mean": 0.00896,
+          "frac_gt_005": 0.04992
+        },
+        "shapes": {
+          "mean": 0.00214,
+          "frac_gt_005": 0.01068
+        }
+      },
+      "timings_ms": {
+        "metrics": 956.2
+      },
+      "pipeline_stats": {
+        "shape_count": {
+          "bg": 4,
+          "fg": 38
+        },
+        "shape_anchors": 580,
+        "stroke_paths": 171,
+        "stage3_ms": 1964.9
+      }
+    },
+    "beach": {
+      "canvas": [
+        735,
+        979
+      ],
+      "color": {
+        "full": {
+          "mean": 0.0664,
+          "p90": 0.15499,
+          "bad_frac": 0.19751,
+          "largest_blob": 0.04692
+        },
+        "shapes": {
+          "mean": 0.06439,
+          "p90": 0.15026,
+          "bad_frac": 0.18947,
+          "largest_blob": 0.04674
+        }
+      },
+      "complexity": {
+        "shape_count": 33,
+        "shape_count_bg": 7,
+        "shape_count_fg": 26,
+        "shape_count_other": 0,
+        "shape_anchors": 604,
+        "stroke_paths": 146,
+        "stroke_anchors": 447,
+        "ground_rects": 1,
+        "svg_bytes": 57190
+      },
+      "boundary": {
+        "tau": 2.937,
+        "all": {
+          "recall": 0.59879,
+          "precision": 0.71413,
+          "f1": 0.65139,
+          "ref_px": 17133,
+          "cand_px": 17879
+        },
+        "shapes": {
+          "recall": 0.36042,
+          "precision": 0.57931,
+          "f1": 0.44437,
+          "ref_px": 17133,
+          "cand_px": 11241
+        },
+        "strokes": {
+          "recall": 0.43804,
+          "precision": 0.94247,
+          "f1": 0.5981,
+          "ref_px": 17133,
+          "cand_px": 7370
+        }
+      },
+      "strokes": {
+        "path_count": 255,
+        "total_length": 13601.6,
+        "median_length": 34.05,
+        "mean_length": 53.34,
+        "closed_count": 8,
+        "closed_ratio": 0.03137,
+        "dangling_endpoints": 247,
+        "long_length_share": 0.59478,
+        "ink_recall": 0.71406,
+        "ink_precision": 0.85983
+      },
+      "consistency": {
+        "final": {
+          "mean": 0.00827,
+          "frac_gt_005": 0.0432
+        },
+        "shapes": {
+          "mean": 0.00223,
+          "frac_gt_005": 0.0112
+        }
+      },
+      "timings_ms": {
+        "metrics": 1084.9
+      },
+      "pipeline_stats": {
+        "shape_count": {
+          "bg": 7,
+          "fg": 26
+        },
+        "shape_anchors": 604,
+        "stroke_paths": 146,
+        "stage3_ms": 2975.28
+      }
+    },
+    "toy": {
+      "canvas": [
+        736,
+        981
+      ],
+      "color": {
+        "full": {
+          "mean": 0.07093,
+          "p90": 0.15855,
+          "bad_frac": 0.17346,
+          "largest_blob": 0.0237
+        },
+        "shapes": {
+          "mean": 0.06871,
+          "p90": 0.14557,
+          "bad_frac": 0.16427,
+          "largest_blob": 0.02494
+        }
+      },
+      "complexity": {
+        "shape_count": 47,
+        "shape_count_bg": 10,
+        "shape_count_fg": 37,
+        "shape_count_other": 0,
+        "shape_anchors": 740,
+        "stroke_paths": 173,
+        "stroke_anchors": 520,
+        "ground_rects": 1,
+        "svg_bytes": 67970
+      },
+      "boundary": {
+        "tau": 2.943,
+        "all": {
+          "recall": 0.77998,
+          "precision": 0.83202,
+          "f1": 0.80516,
+          "ref_px": 19098,
+          "cand_px": 21967
+        },
+        "shapes": {
+          "recall": 0.53147,
+          "precision": 0.77473,
+          "f1": 0.63045,
+          "ref_px": 19098,
+          "cand_px": 14276
+        },
+        "strokes": {
+          "recall": 0.47623,
+          "precision": 0.93836,
+          "f1": 0.63181,
+          "ref_px": 19098,
+          "cand_px": 8955
+        }
+      },
+      "strokes": {
+        "path_count": 242,
+        "total_length": 14505.2,
+        "median_length": 36.36,
+        "mean_length": 59.94,
+        "closed_count": 3,
+        "closed_ratio": 0.0124,
+        "dangling_endpoints": 282,
+        "long_length_share": 0.66138,
+        "ink_recall": 0.69981,
+        "ink_precision": 0.86776
+      },
+      "consistency": {
+        "final": {
+          "mean": 0.00906,
+          "frac_gt_005": 0.04865
+        },
+        "shapes": {
+          "mean": 0.00271,
+          "frac_gt_005": 0.01468
+        }
+      },
+      "timings_ms": {
+        "metrics": 1259.1
+      },
+      "pipeline_stats": {
+        "shape_count": {
+          "bg": 10,
+          "fg": 37
+        },
+        "shape_anchors": 725,
+        "stroke_paths": 173,
+        "stage3_ms": 2676.28
+      }
+    },
     "mj01_felt_wolf": {
       "canvas": [
         615,
@@ -981,6 +1337,154 @@
         "stroke_paths": 171,
         "stage3_ms": 2747.71
       }
+    }
+  },
+  "meta": {
+    "knight": {
+      "short": "骑士",
+      "split": "tune",
+      "kind": "painting",
+      "file": "1webp.webp"
+    },
+    "tile": {
+      "short": "蓝砖",
+      "split": "tune",
+      "kind": "photo",
+      "file": "d8f5338163ae2544623ba480c39f80b1.jpg"
+    },
+    "beach": {
+      "short": "海滩",
+      "split": "tune",
+      "kind": "photo",
+      "file": "3ea9607179248d8eab1ef166f047c49b.jpg"
+    },
+    "toy": {
+      "short": "潮玩",
+      "split": "tune",
+      "kind": "object",
+      "file": "397974f785f4416252dfa74b507c6a4f.jpg"
+    },
+    "mj01_felt_wolf": {
+      "short": "毛氈狼",
+      "split": "holdout",
+      "kind": "object",
+      "file": "samples/mj01_felt_wolf.jpg"
+    },
+    "mj02_ink_cartoon": {
+      "short": "藍墨漫畫",
+      "split": "tune",
+      "kind": "illustration",
+      "file": "samples/mj02_ink_cartoon.jpg"
+    },
+    "mj03_piano_portrait": {
+      "short": "暗場鋼琴",
+      "split": "tune",
+      "kind": "photo",
+      "file": "samples/mj03_piano_portrait.jpg"
+    },
+    "mj04_silk_dancer": {
+      "short": "絲綢舞者",
+      "split": "holdout",
+      "kind": "photo",
+      "file": "samples/mj04_silk_dancer.jpg"
+    },
+    "mj05_sofa_girls": {
+      "short": "沙發女孩",
+      "split": "tune",
+      "kind": "photo",
+      "file": "samples/mj05_sofa_girls.jpg"
+    },
+    "mj06_jaguar_skull": {
+      "short": "豹頭骨",
+      "split": "tune",
+      "kind": "illustration",
+      "file": "samples/mj06_jaguar_skull.jpg"
+    },
+    "mj07_tiger_samurai": {
+      "short": "白虎武士",
+      "split": "holdout",
+      "kind": "illustration",
+      "file": "samples/mj07_tiger_samurai.jpg"
+    },
+    "mj08_jar_still_life": {
+      "short": "香氛靜物",
+      "split": "tune",
+      "kind": "object",
+      "file": "samples/mj08_jar_still_life.jpg"
+    },
+    "mj09_bubblegum": {
+      "short": "泡泡糖",
+      "split": "holdout",
+      "kind": "photo",
+      "file": "samples/mj09_bubblegum.jpg"
+    },
+    "mj10_neon_car": {
+      "short": "霓虹跑車",
+      "split": "tune",
+      "kind": "scene",
+      "file": "samples/mj10_neon_car.jpg"
+    },
+    "mj11_seaside_garden": {
+      "short": "海邊花園",
+      "split": "holdout",
+      "kind": "scene",
+      "file": "samples/mj11_seaside_garden.jpg"
+    }
+  },
+  "aggregate": {
+    "tune": {
+      "n": 10,
+      "color.full.mean": 0.07949500000000001,
+      "color.full.p90": 0.196941,
+      "color.full.bad_frac": 0.253648,
+      "color.full.largest_blob": 0.042692,
+      "boundary.all.recall": 0.579153,
+      "boundary.all.precision": 0.779489,
+      "boundary.shapes.recall": 0.39414899999999997,
+      "strokes.path_count": 306.9,
+      "strokes.closed_ratio": 0.033134,
+      "strokes.dangling_endpoints": 341.9,
+      "strokes.ink_recall": 0.7204810000000001,
+      "complexity.shape_count": 40.3,
+      "complexity.shape_anchors": 642.5,
+      "complexity.svg_bytes": 55501.6,
+      "consistency.final.mean": 0.008105
+    },
+    "holdout": {
+      "n": 5,
+      "color.full.mean": 0.077736,
+      "color.full.p90": 0.177,
+      "color.full.bad_frac": 0.26208200000000004,
+      "color.full.largest_blob": 0.051514000000000004,
+      "boundary.all.recall": 0.425662,
+      "boundary.all.precision": 0.711442,
+      "boundary.shapes.recall": 0.276052,
+      "strokes.path_count": 362.0,
+      "strokes.closed_ratio": 0.021842,
+      "strokes.dangling_endpoints": 424.0,
+      "strokes.ink_recall": 0.7329640000000001,
+      "complexity.shape_count": 39.8,
+      "complexity.shape_anchors": 594.0,
+      "complexity.svg_bytes": 46862.0,
+      "consistency.final.mean": 0.005408
+    },
+    "all": {
+      "n": 15,
+      "color.full.mean": 0.07890866666666667,
+      "color.full.p90": 0.19029400000000005,
+      "color.full.bad_frac": 0.2564593333333333,
+      "color.full.largest_blob": 0.04563266666666666,
+      "boundary.all.recall": 0.5279893333333334,
+      "boundary.all.precision": 0.7568066666666665,
+      "boundary.shapes.recall": 0.3547833333333334,
+      "strokes.path_count": 325.26666666666665,
+      "strokes.closed_ratio": 0.02937,
+      "strokes.dangling_endpoints": 369.26666666666665,
+      "strokes.ink_recall": 0.7246419999999999,
+      "complexity.shape_count": 40.13333333333333,
+      "complexity.shape_anchors": 626.3333333333334,
+      "complexity.svg_bytes": 52621.73333333333,
+      "consistency.final.mean": 0.007206
     }
   }
 }

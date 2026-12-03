@@ -19,7 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from pipeline import StageCache, get_diagnosis, load_rgb, public_diagnosis, resize_max, run_phase1
-from presets import ROOT, SAMPLES, merge_params, preset_payloads
+from presets import ROOT, merge_params, preset_payloads, workbench_samples
 from stage2 import vectorize as run_vectorize
 from stage3 import illustrate as run_illustrate
 
@@ -35,6 +35,7 @@ _PNG_CACHE: OrderedDict[str, bytes] = OrderedDict()
 _SVG_CACHE: OrderedDict[str, tuple[str, str]] = OrderedDict()
 _SOURCE_CACHE: OrderedDict[str, dict] = OrderedDict()
 _UPLOADS: dict[str, dict] = {}
+SAMPLES = workbench_samples()  # 四张内置 + samples/manifest.json 里的其余样张
 
 
 class ExtractBody(BaseModel):
@@ -65,7 +66,7 @@ class IllustrateBody(BaseModel):
 def _builtin_path(image_id: str) -> Path | None:
     for sample in SAMPLES:
         if sample["id"] == image_id:
-            return ROOT / sample["filename"]
+            return Path(sample["path"])
     return None
 
 

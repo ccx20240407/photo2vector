@@ -4,15 +4,24 @@
 
 ## 怎麼跑
 
+樣張清單是 `samples/manifest.json`：15 張，每張有 `id`、`short`（短名）、`split`（`tune` 調參集 10 張、`holdout` 留出集 5 張）、`builtin`（最早的四張）。指標記錄一律以 `id` 作鍵（`knight`、`tile`、`beach`、`toy`、`mj01_felt_wolf` …），表格顯示短名和所屬集合。留出集只用於驗收，不參與調參。
+
 ```bash
-.venv/bin/python backend/run_metrics.py                         # 四張樣張，寫 outputs/metrics/latest.{json,md} 和熱圖
-.venv/bin/python backend/run_metrics.py --images a.jpg b.png     # 任意圖片走我們的管線
+.venv/bin/python backend/run_metrics.py                         # 等同 --set builtin：四張內置，寫 outputs/metrics/latest.{json,md} 和熱圖
+.venv/bin/python backend/run_metrics.py --set all               # builtin / tune / holdout / all
+.venv/bin/python backend/run_metrics.py --set all --overview    # 另寫 outputs/metrics/overview_latest.png（每張一對「原圖 | 獨立渲染」）
+.venv/bin/python backend/run_metrics.py --set tune --stage3 palette_k=12 --stage2 fit_tol=1.5   # 參數覆蓋（值按 JSON 解析，否則當字符串；未知鍵報錯）
+.venv/bin/python backend/run_metrics.py --images a.jpg b.png     # 任意圖片走我們的管線（以文件名主幹作鍵）
 .venv/bin/python backend/run_metrics.py --svg x.svg --image x.jpg  # 給任何外部 SVG 打分（不假設圖層 id）
-.venv/bin/python backend/run_metrics.py --compare docs/metrics/baseline-2026-12-03.json   # 與基線對比，有回歸則退出碼 1
-.venv/bin/python backend/run_metrics.py --save-baseline docs/metrics/baseline-YYYY-MM-DD.json
+.venv/bin/python backend/run_metrics.py --set all --compare docs/metrics/current.json   # 對比，有回歸則退出碼 1
+.venv/bin/python backend/run_metrics.py --set all --save-baseline docs/metrics/current.json
 ```
 
-`--svg` 模式下，SVG 會被渲染到與我們管線相同的畫布尺寸（長邊不超過 1024），邊界參考仍用我們的階段一線稿（`--no-ink` 可跳過），這樣外部矢量化工具和我們的結果能直接比較。四張樣張的默認運行約 35 秒。
+- 摘要表在每個樣張之後附三行均值（調參集、留出集、全部），同樣存在 JSON 的 `aggregate` 裡；`meta` 記每個鍵的短名和集合。
+- 用了 `--stage2` / `--stage3` 時，覆蓋的參數記在 JSON 的 `overrides` 裡。
+- `--compare` 只比兩邊共有的樣張鍵，並列出兩邊各跳過了哪些；沒有任何共同鍵時視為失敗。
+
+`--svg` 模式下，SVG 會被渲染到與我們管線相同的畫布尺寸（長邊不超過 1024），邊界參考仍用我們的階段一線稿（`--no-ink` 可跳過），這樣外部矢量化工具和我們的結果能直接比較。四張內置樣張的默認運行約 35 秒，15 張約 3 分鐘。
 
 ## 共同約定
 
@@ -126,10 +135,12 @@
 
 管線是確定性的：兩次獨立進程運行，所有指標完全相同，所以容差只需覆蓋有意的改動，不需要覆蓋隨機波動。
 
-## 基線
+## 基線與當前快照
 
-- `baseline-2026-12-03.json` / `.md`：接手當天的結果。
-- 已知問題在數值上的體現：
+- `baseline-2026-12-03-all.json` / `.md`：**凍結的起點**，15 張樣張（按清單 id 作鍵）。是接手當天、幾何錯誤修正**之前**的結果，由原先兩份凍結基線（四張內置、十一張新增）原樣合併而來，只改了鍵名，數值沒有重算。用來回答「我們一共走了多遠」，不再更新。
+- `current.json` / `.md`：**移動快照**，同樣 15 張。統籌者每接受一次改動就更新一次（`--set all --save-baseline docs/metrics/current.json`），用來抓步驟之間的回歸：每次改動先 `--compare docs/metrics/current.json`，通過並被接受後再覆蓋它。
+- 日常驗證：`--set builtin --compare docs/metrics/baseline-2026-12-03-all.json` 看有沒有比起點更差；`--set all --compare docs/metrics/current.json` 看有沒有比上一步更差（兩邊鍵相同、管線確定，沒有改動時差值全為零）。
+- 凍結基線在數值上體現的已知問題（四張內置）：
   - 藍磚：`bad_frac` 0.32（四張最高），最大壞塊 8%，熱圖顯示正好是丟失的粉色奶昔；夾克條紋併進藍牆也是一片紅。
   - 潮玩：最大壞塊是被黑髮吞掉的臉。
   - 騎士：`bad_frac` 0.22，但最大壞塊只有 2%（劍），因為深棕色塊與深色盔甲、背景的色差多在 0.05–0.10 之間，錯誤被切成碎片；整體塌陷主要體現在邊界召回只有 0.27（四張最低，只看色塊時 0.22）。
@@ -137,9 +148,9 @@
 
 ## 外部基線（rustorizer、VTracer）
 
-`backend/run_baselines.py` 讓兩個傳統位圖描摹器在同樣的畫布尺寸（長邊 ≤ 1024）下掃一組複雜度設置，用上面同一套指標打分；結果見 `external-baselines-2026-12-03.{json,md}`。
+`backend/run_baselines.py` 讓兩個傳統位圖描摹器在同樣的畫布尺寸（長邊 ≤ 1024）下掃一組複雜度設置，用上面同一套指標打分；結果見 `external-baselines-2026-12-03.{json,md}`（15 張樣張，內置四張與新增樣張分開列，留出集標「留出」；「我們」一行取自凍結基線）。
 
 - VTracer：`.venv/bin/pip install vtracer`（Python 綁定，未安裝時腳本跳過它）。
 - rustorizer：在其倉庫裡 `cargo build --release`，二進制是 `target/release/vector-cli`。用 `--rustorizer-bin` 或環境變量 `RUSTORIZER_BIN` 指定；否則查 PATH，找不到就跳過。
-- 運行：`.venv/bin/python backend/run_baselines.py`（輸出在 `outputs/baselines/`，含聯絡表）；加 `--write-docs` 才會寫 `docs/metrics/` 的結果文件。全部約 3 分鐘。
+- 運行：`.venv/bin/python backend/run_baselines.py --set all`（默認 `--set builtin`；輸出在 `outputs/baselines/`，含聯絡表）；加 `--write-docs` 才會寫 `docs/metrics/` 的結果文件，「讀『同複雜度比較』時要注意錨點數」一節也由數據生成。四張約 3 分鐘，15 張約 10 分鐘。
 - 邊界參考仍是我們自己的階段一線稿，外部工具的邊界精確/召回只宜看大趨勢。

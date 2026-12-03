@@ -1,26 +1,241 @@
 # 保真度指標 2026-12-03
 
-渲染器：resvg_py 0.5.0 (resvg 0.48.1)；模式：images。指標說明見 `docs/metrics/README.md`。
+渲染器：resvg_py 0.5.0 (resvg 0.48.1)；模式：set:all。指標說明見 `docs/metrics/README.md`。
 
 ## 摘要
 
-| 樣張 | ΔE均值 | ΔE p90 | >0.10 | 最大壞塊 | 邊界召回 | 邊界精確 | 色塊召回 | 路徑 | 閉合率 | 懸空端點 | 墨線召回 | 色塊 | 錨點 | SVG KB | 一致性 |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| mj01_felt_wolf | 0.073 | 0.191 | 0.241 | 0.032 | 0.598 | 0.800 | 0.392 | 276 | 0.018 | 326 | 0.681 | 42 | 585 | 47.4 | 0.006 |
-| mj02_ink_cartoon | 0.062 | 0.232 | 0.167 | 0.010 | 0.598 | 0.679 | 0.464 | 350 | 0.063 | 469 | 0.693 | 38 | 748 | 60.8 | 0.011 |
-| mj03_piano_portrait | 0.045 | 0.121 | 0.141 | 0.031 | 0.437 | 0.685 | 0.376 | 231 | 0.026 | 284 | 0.727 | 48 | 578 | 30.4 | 0.003 |
-| mj04_silk_dancer | 0.076 | 0.155 | 0.278 | 0.040 | 0.276 | 0.625 | 0.246 | 337 | 0.018 | 496 | 0.708 | 35 | 602 | 31.3 | 0.003 |
-| mj05_sofa_girls | 0.097 | 0.223 | 0.352 | 0.067 | 0.596 | 0.766 | 0.381 | 342 | 0.023 | 334 | 0.726 | 39 | 692 | 60.3 | 0.008 |
-| mj06_jaguar_skull | 0.079 | 0.204 | 0.321 | 0.029 | 0.817 | 0.845 | 0.575 | 214 | 0.061 | 260 | 0.757 | 38 | 705 | 63.7 | 0.012 |
-| mj07_tiger_samurai | 0.083 | 0.189 | 0.275 | 0.019 | 0.385 | 0.791 | 0.222 | 575 | 0.016 | 637 | 0.761 | 40 | 542 | 52.0 | 0.007 |
-| mj08_jar_still_life | 0.112 | 0.321 | 0.320 | 0.075 | 0.654 | 0.786 | 0.391 | 369 | 0.030 | 347 | 0.718 | 38 | 724 | 69.0 | 0.010 |
-| mj09_bubblegum | 0.061 | 0.136 | 0.154 | 0.028 | 0.389 | 0.649 | 0.260 | 211 | 0.028 | 249 | 0.827 | 29 | 512 | 32.8 | 0.005 |
-| mj10_neon_car | 0.093 | 0.180 | 0.320 | 0.043 | 0.487 | 0.802 | 0.340 | 340 | 0.041 | 373 | 0.715 | 42 | 669 | 46.8 | 0.006 |
-| mj11_seaside_garden | 0.096 | 0.214 | 0.362 | 0.139 | 0.480 | 0.692 | 0.259 | 411 | 0.029 | 412 | 0.689 | 53 | 729 | 65.4 | 0.007 |
+| 樣張 | 集 | ΔE均值 | ΔE p90 | >0.10 | 最大壞塊 | 邊界召回 | 邊界精確 | 色塊召回 | 路徑 | 閉合率 | 懸空端點 | 墨線召回 | 色塊 | 錨點 | SVG KB | 一致性 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 骑士 | tune | 0.075 | 0.158 | 0.221 | 0.021 | 0.274 | 0.819 | 0.220 | 435 | 0.023 | 483 | 0.735 | 38 | 381 | 28.5 | 0.005 |
+| 蓝砖 | tune | 0.095 | 0.216 | 0.323 | 0.081 | 0.550 | 0.867 | 0.302 | 291 | 0.021 | 340 | 0.720 | 42 | 584 | 60.2 | 0.009 |
+| 海滩 | tune | 0.066 | 0.155 | 0.198 | 0.047 | 0.599 | 0.714 | 0.360 | 255 | 0.031 | 247 | 0.714 | 33 | 604 | 55.8 | 0.008 |
+| 潮玩 | tune | 0.071 | 0.159 | 0.173 | 0.024 | 0.780 | 0.832 | 0.531 | 242 | 0.012 | 282 | 0.700 | 47 | 740 | 66.4 | 0.009 |
+| 毛氈狼 | holdout | 0.073 | 0.191 | 0.241 | 0.032 | 0.598 | 0.800 | 0.392 | 276 | 0.018 | 326 | 0.681 | 42 | 585 | 47.4 | 0.006 |
+| 藍墨漫畫 | tune | 0.062 | 0.232 | 0.167 | 0.010 | 0.598 | 0.679 | 0.464 | 350 | 0.063 | 469 | 0.693 | 38 | 748 | 60.8 | 0.011 |
+| 暗場鋼琴 | tune | 0.045 | 0.121 | 0.141 | 0.031 | 0.437 | 0.685 | 0.376 | 231 | 0.026 | 284 | 0.727 | 48 | 578 | 30.4 | 0.003 |
+| 絲綢舞者 | holdout | 0.076 | 0.155 | 0.278 | 0.040 | 0.276 | 0.625 | 0.246 | 337 | 0.018 | 496 | 0.708 | 35 | 602 | 31.3 | 0.003 |
+| 沙發女孩 | tune | 0.097 | 0.223 | 0.352 | 0.067 | 0.596 | 0.766 | 0.381 | 342 | 0.023 | 334 | 0.726 | 39 | 692 | 60.3 | 0.008 |
+| 豹頭骨 | tune | 0.079 | 0.204 | 0.321 | 0.029 | 0.817 | 0.845 | 0.575 | 214 | 0.061 | 260 | 0.757 | 38 | 705 | 63.7 | 0.012 |
+| 白虎武士 | holdout | 0.083 | 0.189 | 0.275 | 0.019 | 0.385 | 0.791 | 0.222 | 575 | 0.016 | 637 | 0.761 | 40 | 542 | 52.0 | 0.007 |
+| 香氛靜物 | tune | 0.112 | 0.321 | 0.320 | 0.075 | 0.654 | 0.786 | 0.391 | 369 | 0.030 | 347 | 0.718 | 38 | 724 | 69.0 | 0.010 |
+| 泡泡糖 | holdout | 0.061 | 0.136 | 0.154 | 0.028 | 0.389 | 0.649 | 0.260 | 211 | 0.028 | 249 | 0.827 | 29 | 512 | 32.8 | 0.005 |
+| 霓虹跑車 | tune | 0.093 | 0.180 | 0.320 | 0.043 | 0.487 | 0.802 | 0.340 | 340 | 0.041 | 373 | 0.715 | 42 | 669 | 46.8 | 0.006 |
+| 海邊花園 | holdout | 0.096 | 0.214 | 0.362 | 0.139 | 0.480 | 0.692 | 0.259 | 411 | 0.029 | 412 | 0.689 | 53 | 729 | 65.4 | 0.007 |
+| 均值·調參集（10） |  | 0.079 | 0.197 | 0.254 | 0.043 | 0.579 | 0.779 | 0.394 | 307 | 0.033 | 342 | 0.720 | 40 | 642 | 54.2 | 0.008 |
+| 均值·留出集（5） |  | 0.078 | 0.177 | 0.262 | 0.052 | 0.426 | 0.711 | 0.276 | 362 | 0.022 | 424 | 0.733 | 40 | 594 | 45.8 | 0.005 |
+| 均值·全部（15） |  | 0.079 | 0.190 | 0.256 | 0.046 | 0.528 | 0.757 | 0.355 | 325 | 0.029 | 369 | 0.725 | 40 | 626 | 51.4 | 0.007 |
 
 ## 全部數值
 
-### mj01_felt_wolf
+### knight（骑士，tune）
+
+| 指標 | 值 |
+|---|---|
+| `color.full.mean` | 0.07536 |
+| `color.full.p90` | 0.15817 |
+| `color.full.bad_frac` | 0.2206 |
+| `color.full.largest_blob` | 0.02056 |
+| `color.shapes.mean` | 0.07463 |
+| `color.shapes.p90` | 0.15586 |
+| `color.shapes.bad_frac` | 0.21853 |
+| `color.shapes.largest_blob` | 0.02073 |
+| `complexity.shape_count` | 38 |
+| `complexity.shape_count_bg` | 23 |
+| `complexity.shape_count_fg` | 15 |
+| `complexity.shape_count_other` | 0 |
+| `complexity.shape_anchors` | 381 |
+| `complexity.stroke_paths` | 59 |
+| `complexity.stroke_anchors` | 196 |
+| `complexity.ground_rects` | 1 |
+| `complexity.svg_bytes` | 29185 |
+| `boundary.tau` | 3.072 |
+| `boundary.all.recall` | 0.27381 |
+| `boundary.all.precision` | 0.81893 |
+| `boundary.all.f1` | 0.41041 |
+| `boundary.all.ref_px` | 28450 |
+| `boundary.all.cand_px` | 10863 |
+| `boundary.shapes.recall` | 0.22035 |
+| `boundary.shapes.precision` | 0.77668 |
+| `boundary.shapes.f1` | 0.3433 |
+| `boundary.shapes.ref_px` | 28450 |
+| `boundary.shapes.cand_px` | 8217 |
+| `boundary.strokes.recall` | 0.11627 |
+| `boundary.strokes.precision` | 0.95442 |
+| `boundary.strokes.f1` | 0.20729 |
+| `boundary.strokes.ref_px` | 28450 |
+| `boundary.strokes.cand_px` | 3006 |
+| `strokes.path_count` | 435 |
+| `strokes.total_length` | 20949.6 |
+| `strokes.median_length` | 36.29 |
+| `strokes.mean_length` | 48.16 |
+| `strokes.closed_count` | 10 |
+| `strokes.closed_ratio` | 0.02299 |
+| `strokes.dangling_endpoints` | 483 |
+| `strokes.long_length_share` | 0.52619 |
+| `strokes.ink_recall` | 0.73487 |
+| `strokes.ink_precision` | 0.93386 |
+| `consistency.final.mean` | 0.00456 |
+| `consistency.final.frac_gt_005` | 0.02131 |
+| `consistency.shapes.mean` | 0.00262 |
+| `consistency.shapes.frac_gt_005` | 0.01091 |
+
+### tile（蓝砖，tune）
+
+| 指標 | 值 |
+|---|---|
+| `color.full.mean` | 0.09498 |
+| `color.full.p90` | 0.21646 |
+| `color.full.bad_frac` | 0.32294 |
+| `color.full.largest_blob` | 0.08096 |
+| `color.shapes.mean` | 0.09407 |
+| `color.shapes.p90` | 0.21498 |
+| `color.shapes.bad_frac` | 0.31902 |
+| `color.shapes.largest_blob` | 0.10851 |
+| `complexity.shape_count` | 42 |
+| `complexity.shape_count_bg` | 4 |
+| `complexity.shape_count_fg` | 38 |
+| `complexity.shape_count_other` | 0 |
+| `complexity.shape_anchors` | 584 |
+| `complexity.stroke_paths` | 171 |
+| `complexity.stroke_anchors` | 483 |
+| `complexity.ground_rects` | 1 |
+| `complexity.svg_bytes` | 61680 |
+| `boundary.tau` | 3.072 |
+| `boundary.all.recall` | 0.55039 |
+| `boundary.all.precision` | 0.86682 |
+| `boundary.all.f1` | 0.67328 |
+| `boundary.all.ref_px` | 19259 |
+| `boundary.all.cand_px` | 15318 |
+| `boundary.shapes.recall` | 0.30235 |
+| `boundary.shapes.precision` | 0.77413 |
+| `boundary.shapes.f1` | 0.43486 |
+| `boundary.shapes.ref_px` | 19259 |
+| `boundary.shapes.cand_px` | 8080 |
+| `boundary.strokes.recall` | 0.44426 |
+| `boundary.strokes.precision` | 0.97316 |
+| `boundary.strokes.f1` | 0.61003 |
+| `boundary.strokes.ref_px` | 19259 |
+| `boundary.strokes.cand_px` | 8086 |
+| `strokes.path_count` | 291 |
+| `strokes.total_length` | 14122.8 |
+| `strokes.median_length` | 33.43 |
+| `strokes.mean_length` | 48.53 |
+| `strokes.closed_count` | 6 |
+| `strokes.closed_ratio` | 0.02062 |
+| `strokes.dangling_endpoints` | 340 |
+| `strokes.long_length_share` | 0.59709 |
+| `strokes.ink_recall` | 0.71951 |
+| `strokes.ink_precision` | 0.93797 |
+| `consistency.final.mean` | 0.00896 |
+| `consistency.final.frac_gt_005` | 0.04992 |
+| `consistency.shapes.mean` | 0.00214 |
+| `consistency.shapes.frac_gt_005` | 0.01068 |
+
+### beach（海滩，tune）
+
+| 指標 | 值 |
+|---|---|
+| `color.full.mean` | 0.0664 |
+| `color.full.p90` | 0.15499 |
+| `color.full.bad_frac` | 0.19751 |
+| `color.full.largest_blob` | 0.04692 |
+| `color.shapes.mean` | 0.06439 |
+| `color.shapes.p90` | 0.15026 |
+| `color.shapes.bad_frac` | 0.18947 |
+| `color.shapes.largest_blob` | 0.04674 |
+| `complexity.shape_count` | 33 |
+| `complexity.shape_count_bg` | 7 |
+| `complexity.shape_count_fg` | 26 |
+| `complexity.shape_count_other` | 0 |
+| `complexity.shape_anchors` | 604 |
+| `complexity.stroke_paths` | 146 |
+| `complexity.stroke_anchors` | 447 |
+| `complexity.ground_rects` | 1 |
+| `complexity.svg_bytes` | 57190 |
+| `boundary.tau` | 2.937 |
+| `boundary.all.recall` | 0.59879 |
+| `boundary.all.precision` | 0.71413 |
+| `boundary.all.f1` | 0.65139 |
+| `boundary.all.ref_px` | 17133 |
+| `boundary.all.cand_px` | 17879 |
+| `boundary.shapes.recall` | 0.36042 |
+| `boundary.shapes.precision` | 0.57931 |
+| `boundary.shapes.f1` | 0.44437 |
+| `boundary.shapes.ref_px` | 17133 |
+| `boundary.shapes.cand_px` | 11241 |
+| `boundary.strokes.recall` | 0.43804 |
+| `boundary.strokes.precision` | 0.94247 |
+| `boundary.strokes.f1` | 0.5981 |
+| `boundary.strokes.ref_px` | 17133 |
+| `boundary.strokes.cand_px` | 7370 |
+| `strokes.path_count` | 255 |
+| `strokes.total_length` | 13601.6 |
+| `strokes.median_length` | 34.05 |
+| `strokes.mean_length` | 53.34 |
+| `strokes.closed_count` | 8 |
+| `strokes.closed_ratio` | 0.03137 |
+| `strokes.dangling_endpoints` | 247 |
+| `strokes.long_length_share` | 0.59478 |
+| `strokes.ink_recall` | 0.71406 |
+| `strokes.ink_precision` | 0.85983 |
+| `consistency.final.mean` | 0.00827 |
+| `consistency.final.frac_gt_005` | 0.0432 |
+| `consistency.shapes.mean` | 0.00223 |
+| `consistency.shapes.frac_gt_005` | 0.0112 |
+
+### toy（潮玩，tune）
+
+| 指標 | 值 |
+|---|---|
+| `color.full.mean` | 0.07093 |
+| `color.full.p90` | 0.15855 |
+| `color.full.bad_frac` | 0.17346 |
+| `color.full.largest_blob` | 0.0237 |
+| `color.shapes.mean` | 0.06871 |
+| `color.shapes.p90` | 0.14557 |
+| `color.shapes.bad_frac` | 0.16427 |
+| `color.shapes.largest_blob` | 0.02494 |
+| `complexity.shape_count` | 47 |
+| `complexity.shape_count_bg` | 10 |
+| `complexity.shape_count_fg` | 37 |
+| `complexity.shape_count_other` | 0 |
+| `complexity.shape_anchors` | 740 |
+| `complexity.stroke_paths` | 173 |
+| `complexity.stroke_anchors` | 520 |
+| `complexity.ground_rects` | 1 |
+| `complexity.svg_bytes` | 67970 |
+| `boundary.tau` | 2.943 |
+| `boundary.all.recall` | 0.77998 |
+| `boundary.all.precision` | 0.83202 |
+| `boundary.all.f1` | 0.80516 |
+| `boundary.all.ref_px` | 19098 |
+| `boundary.all.cand_px` | 21967 |
+| `boundary.shapes.recall` | 0.53147 |
+| `boundary.shapes.precision` | 0.77473 |
+| `boundary.shapes.f1` | 0.63045 |
+| `boundary.shapes.ref_px` | 19098 |
+| `boundary.shapes.cand_px` | 14276 |
+| `boundary.strokes.recall` | 0.47623 |
+| `boundary.strokes.precision` | 0.93836 |
+| `boundary.strokes.f1` | 0.63181 |
+| `boundary.strokes.ref_px` | 19098 |
+| `boundary.strokes.cand_px` | 8955 |
+| `strokes.path_count` | 242 |
+| `strokes.total_length` | 14505.2 |
+| `strokes.median_length` | 36.36 |
+| `strokes.mean_length` | 59.94 |
+| `strokes.closed_count` | 3 |
+| `strokes.closed_ratio` | 0.0124 |
+| `strokes.dangling_endpoints` | 282 |
+| `strokes.long_length_share` | 0.66138 |
+| `strokes.ink_recall` | 0.69981 |
+| `strokes.ink_precision` | 0.86776 |
+| `consistency.final.mean` | 0.00906 |
+| `consistency.final.frac_gt_005` | 0.04865 |
+| `consistency.shapes.mean` | 0.00271 |
+| `consistency.shapes.frac_gt_005` | 0.01468 |
+
+### mj01_felt_wolf（毛氈狼，holdout）
 
 | 指標 | 值 |
 |---|---|
@@ -72,7 +287,7 @@
 | `consistency.shapes.mean` | 0.00191 |
 | `consistency.shapes.frac_gt_005` | 0.01137 |
 
-### mj02_ink_cartoon
+### mj02_ink_cartoon（藍墨漫畫，tune）
 
 | 指標 | 值 |
 |---|---|
@@ -124,7 +339,7 @@
 | `consistency.shapes.mean` | 0.00683 |
 | `consistency.shapes.frac_gt_005` | 0.01992 |
 
-### mj03_piano_portrait
+### mj03_piano_portrait（暗場鋼琴，tune）
 
 | 指標 | 值 |
 |---|---|
@@ -176,7 +391,7 @@
 | `consistency.shapes.mean` | 0.00192 |
 | `consistency.shapes.frac_gt_005` | 0.01072 |
 
-### mj04_silk_dancer
+### mj04_silk_dancer（絲綢舞者，holdout）
 
 | 指標 | 值 |
 |---|---|
@@ -228,7 +443,7 @@
 | `consistency.shapes.mean` | 0.00178 |
 | `consistency.shapes.frac_gt_005` | 0.01008 |
 
-### mj05_sofa_girls
+### mj05_sofa_girls（沙發女孩，tune）
 
 | 指標 | 值 |
 |---|---|
@@ -280,7 +495,7 @@
 | `consistency.shapes.mean` | 0.0029 |
 | `consistency.shapes.frac_gt_005` | 0.01439 |
 
-### mj06_jaguar_skull
+### mj06_jaguar_skull（豹頭骨，tune）
 
 | 指標 | 值 |
 |---|---|
@@ -332,7 +547,7 @@
 | `consistency.shapes.mean` | 0.00423 |
 | `consistency.shapes.frac_gt_005` | 0.01929 |
 
-### mj07_tiger_samurai
+### mj07_tiger_samurai（白虎武士，holdout）
 
 | 指標 | 值 |
 |---|---|
@@ -384,7 +599,7 @@
 | `consistency.shapes.mean` | 0.00283 |
 | `consistency.shapes.frac_gt_005` | 0.01302 |
 
-### mj08_jar_still_life
+### mj08_jar_still_life（香氛靜物，tune）
 
 | 指標 | 值 |
 |---|---|
@@ -436,7 +651,7 @@
 | `consistency.shapes.mean` | 0.00374 |
 | `consistency.shapes.frac_gt_005` | 0.01591 |
 
-### mj09_bubblegum
+### mj09_bubblegum（泡泡糖，holdout）
 
 | 指標 | 值 |
 |---|---|
@@ -488,7 +703,7 @@
 | `consistency.shapes.mean` | 0.00276 |
 | `consistency.shapes.frac_gt_005` | 0.01145 |
 
-### mj10_neon_car
+### mj10_neon_car（霓虹跑車，tune）
 
 | 指標 | 值 |
 |---|---|
@@ -540,7 +755,7 @@
 | `consistency.shapes.mean` | 0.00209 |
 | `consistency.shapes.frac_gt_005` | 0.01311 |
 
-### mj11_seaside_garden
+### mj11_seaside_garden（海邊花園，holdout）
 
 | 指標 | 值 |
 |---|---|
