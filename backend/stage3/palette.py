@@ -31,16 +31,19 @@ from stage3.edge_routing import lab_to_hex
 # pal_shadow_hue、pal_shadow_mix cool 策略的阴影色相（OKLab 度）和向它偏移的比例；
 # pal_accents 点睛色个数上限，pal_accent_de 区域颜色离调色盘至少这么远才算点睛色候选；
 # pal_keep_de 相邻的不同材质原色差至少这么大时，配色后不许同色（0 关闭）；pal_merge 是否合并同色相邻区域；
-# pal_hue_tol 彩色区域配色后与提取色的最大色相差（度），色度也不许掉到一半以下（180 关闭）。
+# pal_hue_tol 彩色区域配色后与提取色的最大色相差（度），色度也不许掉到一半以下（180 关闭）；
+# pal_fid_de、pal_fid_l 配色后与提取色的最大 OKLab 色差、最大明度差（小区域放宽、主体收紧，见 _Fidelity；1 即关闭），
+# pal_fid_c 彩色区域配色后色度最多掉多少（比例）；pal_step_fit 定明度档数时每个区域的明度容差占 pal_fid_l 的比例。
 PAL_DEFAULTS = {
     "palette_mode": "off",
     "pal_families": 6,
     "pal_family_hue": 25.0,
     "pal_family_sat": 1.35,
     "pal_group_hue": 40.0,
-    "pal_steps": 3,
+    "pal_steps": 5,
     "pal_step_gap": 0.07,
-    "pal_colors": 14,
+    "pal_colors": 20,
+    "pal_budget": 0,
     "pal_neutral": 0.02,
     "pal_chroma": 0.25,
     "pal_chroma_floor": 0.035,
@@ -52,6 +55,10 @@ PAL_DEFAULTS = {
     "pal_keep_de": 0.05,
     "pal_merge": True,
     "pal_hue_tol": 20.0,
+    "pal_fid_de": 0.10,
+    "pal_fid_l": 0.08,
+    "pal_fid_c": 0.3,
+    "pal_step_fit": 0.5,
 }
 
 PAL_RANGES = {
@@ -62,6 +69,7 @@ PAL_RANGES = {
     "pal_steps": (1, 8),
     "pal_step_gap": (0.0, 0.5),
     "pal_colors": (2, 64),
+    "pal_budget": (0, 64),
     "pal_neutral": (0.0, 0.1),
     "pal_chroma": (0.0, 2.0),
     "pal_chroma_floor": (0.0, 0.2),
@@ -71,8 +79,12 @@ PAL_RANGES = {
     "pal_accent_de": (0.0, 1.0),
     "pal_keep_de": (0.0, 1.0),
     "pal_hue_tol": (1.0, 180.0),
+    "pal_fid_de": (0.01, 1.0),
+    "pal_fid_l": (0.01, 1.0),
+    "pal_fid_c": (0.0, 1.0),
+    "pal_step_fit": (0.1, 10.0),
 }
-PAL_INTS = {"pal_families", "pal_steps", "pal_colors", "pal_accents"}
+PAL_INTS = {"pal_families", "pal_steps", "pal_colors", "pal_budget", "pal_accents"}
 PAL_MODES = {"off", "design"}
 SHADE_MODES = {"darken", "cool"}
 
@@ -88,6 +100,14 @@ _ACCENT_AREA = 0.03  # 点睛色区域的面积上限（占画布）
 _ACCENT_CHROMA = 0.08  # 点睛色的最低色度（或主体度 ≥ 0.6）
 _HUE_STAT_C = 0.04  # 统计色相偏移时，提取色度不低于它的区域算彩色
 _BIG_SHADE = 0.15  # cool 策略下面积超过画布这么多的「阴影」按 darken 处理（多半是背景，不是投影）
+_FID_SMALL = 0.003  # 面积小于画布这么多的区域，保真界限随面积放宽
+_FID_RELAX = 0.5  # 面积趋于 0 时界限放宽的比例
+_FID_TIGHT = 0.2  # 主体度为 1 时界限收紧的比例
+_FID_DH = 0.5  # ΔH 界限占色差界限的比例
+_WHITE_L = 0.9  # 明度不低于它的中性色算白
+_BUDGET_EXTRA = 4  # 预算 = 不同固有色数 + 这么多（阴影档、点睛色的余量）
+_BUDGET_MIN = 8  # 预算下限
+_SHARE_DE = 0.05  # 修补时，别的色相组里与区域色差小于它的档也可以用（几乎同色，不必另开一档）
 
 
 def key(params: dict) -> tuple:
@@ -152,10 +172,15 @@ def design(partition: dict, params: dict) -> tuple[dict, dict | None]:
     for i in np.where(is_shade)[0]:
         family[i] = family[parent[i]] if family[parent[i]] != -2 else -1
 
+    # 保真：每个区域配到的颜色必须仍认得出是它自己的颜色（见 _Fidelity）；cool 阴影按设计换色相，不查
+    faithful = _Fidelity(color, share, sal, is_shade, parent, alive & ~cool, opts)
+
     # 二、三：明度档与档色；点睛色先剔掉再算一次
     accent = np.zeros(count, bool)
+    # 定档数时只看面积不小于 _FID_SMALL 的区域（零星小块离档太远时由保真修补处理）
+    step_tol = np.where(share >= _FID_SMALL, faithful.tol_l * float(opts["pal_step_fit"]), np.inf)
     for _round in range(2):
-        entries, entry_of = _steps(color, weight, family, alive & ~accent & ~cool, fam_group, opts)
+        entries, entry_of = _steps(color, weight, family, alive & ~accent & ~cool, fam_group, opts, step_tol)
         if _round == 1:
             break
         accent = _accents(color, chroma, share, sal, weight, entries, entry_of, lit & ~accent, opts)
@@ -170,23 +195,15 @@ def design(partition: dict, params: dict) -> tuple[dict, dict | None]:
         if kind != "shadow" and alive[a] and alive[b] and length >= _KEEP_LEN * diag
         and _de(color[a], color[b]) >= float(opts["pal_keep_de"])
     ]
-    # 色相保真：彩色区域配到的颜色与提取色的色相差不超过 pal_hue_tol、色度不掉一半；阴影以所属材质的色相为准，cool 阴影不查
-    ref_h = hue.copy()
-    ref_c = chroma.copy()
-    for i in np.where(is_shade)[0]:
-        ref_h[i] = hue[parent[i]]
-    ref_c[cool | ~alive] = 0.0
-    hue_tol = float(opts["pal_hue_tol"])
-
-    def faithful(i, lab):
-        return _hue_ok(ref_h[i], ref_c[i], lab, hue_tol)
-
-    _keep_contrast(entries, entry_of, color, weight, conflicts, faithful)
-    _repair_hue(entries, entry_of, color, weight, lit & ~accent & ~cool, faithful)
+    for entry in entries:
+        _finish(entry, opts)
+    _repair(entries, entry_of, color, weight, lit & ~accent & ~cool, faithful, opts)
+    _keep_contrast(entries, entry_of, color, weight, conflicts, faithful, opts)
     # 五：阴影
     # darken 策略的全部阴影，以及 cool 策略下被排除的大块「阴影」，都按同色系压暗
     if np.any(is_shade & ~cool):
         _darken_shades(entries, entry_of, color, weight, is_shade & ~cool, parent, opts)
+        _repair(entries, entry_of, color, weight, is_shade & ~cool, faithful, opts)
     if np.any(cool):
         _cool_shades(entries, entry_of, color, weight, cool, parent, opts)
     # 六：点睛色（相近的并成一种）
@@ -201,15 +218,24 @@ def design(partition: dict, params: dict) -> tuple[dict, dict | None]:
             hit = len(entries) - 1
         entries[hit]["weight"] += float(weight[i])
         entry_of[i] = hit
-    # 四：色度整理（点睛色、中性色不动，阴影色在推出时已整理）
+    # 四：色度整理（点睛色、中性色不动；每个条目只整理一次）
     for entry in entries:
-        if entry["role"] != "accent" and entry["family"] >= 0:
-            entry["lab"] = _clean(entry["lab"], float(opts["pal_chroma"]), float(opts["pal_chroma_floor"]))
-        entry["lab"] = _gamut(entry["lab"])
+        _finish(entry, opts)
     # 七：总色数
     # 阴影块与受光部也不该因为凑色数被并成同色
     shade_pairs = [(int(i), int(parent[i]), 0.0) for i in np.where(is_shade)[0]]
-    entries, entry_of = _budget(entries, entry_of, int(opts["pal_colors"]), conflicts + shade_pairs, faithful)
+    distinct = _distinct(color, share, sal, lit & np.array([k == "material" for k in kinds]), faithful)
+    hard = int(opts["pal_colors"])
+    budget = int(opts["pal_budget"]) or _auto_budget(distinct, hard)
+    budget = min(budget, hard)
+    fid_l, fid_de = float(opts["pal_fid_l"]), float(opts["pal_fid_de"])
+
+    def close(p, q):
+        return abs(float(p[0]) - float(q[0])) <= fid_l and _de(p, q) <= fid_de
+
+    entries, entry_of = _budget(entries, entry_of, budget, hard, conflicts + shade_pairs, faithful, weight, close)
+    # 相邻、提取色几乎相同的两块不因配色多出一条边界
+    _unify(entries, entry_of, color, weight, pairs, alive, faithful, float(opts["pal_keep_de"]), is_shade, parent, conflicts)
     fill = color.astype(np.float32)
     for i in np.where(alive)[0]:
         fill[i] = entries[entry_of[i]]["lab"]
@@ -223,6 +249,8 @@ def design(partition: dict, params: dict) -> tuple[dict, dict | None]:
     # 只看受光（非阴影）区域：阴影的颜色按设计由所属材质推出，色相跟材质走
     design_info["hue_shift"]["lit"] = _hue_shift(color, fill, area, alive & ~is_shade)
     design_info["hue_shift"]["violations"] = int(sum(1 for i in np.where(alive)[0] if not faithful(i, fill[i])))
+    design_info["fidelity"] = faithful.report(fill, share, alive)
+    design_info["budget"] = {"distinct": distinct, "budget": budget, "hard": hard}
     return out, design_info
 
 
@@ -348,8 +376,10 @@ def _hue_gap(a: float, b: float) -> float:
 # 二、三：明度档
 
 
-def _steps(color, weight, family, use, fam_group, opts):
+def _steps(color, weight, family, use, fam_group, opts, tol=None):
     """按色相组分明度档（组内各色系共用同一组明度），每个（色系, 档）一种颜色。
+    档数跟着组里的明度分布走：取使每个成员离所在档的明度差都不超过 tol（每个区域一个值）的最少档数，
+    最多 pal_steps 档（中性色系和主色相组多一档），相邻档至少差 pal_step_gap。
     返回 (调色盘条目, 区域 → 条目)。use 为 False 的区域不参与（之后另行指定）。"""
     entries: list[dict] = []
     entry_of = np.full(len(color), -1, np.int64)
@@ -360,7 +390,7 @@ def _steps(color, weight, family, use, fam_group, opts):
         idx = np.where(valid & (group == g))[0]
         # 中性色系（黑、白之间）和占画面大半的主色相组多给一档
         cap = int(opts["pal_steps"]) + (1 if g == -1 or weight[idx].sum() >= _DOMINANT * weight[valid].sum() else 0)
-        steps = _jenks(color[idx, 0], np.maximum(weight[idx], 1e-9), cap, gap)
+        steps = _jenks(color[idx, 0], np.maximum(weight[idx], 1e-9), cap, gap, None if tol is None else tol[idx])
         for step, members in enumerate(steps):
             sel = idx[members]
             w_all = np.maximum(weight[sel], 1e-9)
@@ -375,8 +405,10 @@ def _steps(color, weight, family, use, fam_group, opts):
     return entries, entry_of
 
 
-def _jenks(values: np.ndarray, weight: np.ndarray, cap: int, gap: float) -> list[np.ndarray]:
-    """一维加权最优分段（动态规划）：取最多 cap 段、相邻段中心差都不小于 gap 的最大段数。返回按明度从暗到亮的成员下标。"""
+def _jenks(values: np.ndarray, weight: np.ndarray, cap: int, gap: float, tol: np.ndarray | None = None) -> list[np.ndarray]:
+    """一维加权最优分段（动态规划）：段数从 1 往上加，到 cap 为止，相邻段中心差小于 gap 时停在上一个段数；
+    给了 tol（每个值的容差）时，一旦每个值离所在段中心都不超过自己的容差就停（够用的最少段数）。
+    返回按明度从暗到亮的成员下标。"""
     order = np.argsort(values, kind="stable")
     v, w = values[order], weight[order]
     n = len(v)
@@ -407,8 +439,6 @@ def _jenks(values: np.ndarray, weight: np.ndarray, cap: int, gap: float) -> list
                 if c < cost[k, j]:
                     cost[k, j] = c
                     back[k, j] = i
-        if k == 1:
-            continue
         cuts = [n]
         j = n
         for kk in range(k, 0, -1):
@@ -416,10 +446,13 @@ def _jenks(values: np.ndarray, weight: np.ndarray, cap: int, gap: float) -> list
             cuts.append(j)
         cuts = np.array(cuts[::-1])
         centres = [mean(cuts[t], cuts[t + 1]) for t in range(k)]
-        if min(np.diff(centres)) >= gap:
-            best = cuts
-        else:
+        if k > 1 and min(np.diff(centres)) < gap:
             break
+        best = cuts
+        if tol is not None:
+            dev = np.abs(v - np.repeat(centres, np.diff(cuts)))
+            if np.all(dev <= tol[order]):
+                break
     cuts = best if isinstance(best, np.ndarray) else best[0]
     return [order[cuts[t]:cuts[t + 1]] for t in range(len(cuts) - 1)]
 
@@ -481,9 +514,153 @@ def _gamut(lab: np.ndarray) -> np.ndarray:
     return np.array([lab[0], lab[1] * lo, lab[2] * lo])
 
 
-def _keep_contrast(entries, entry_of, color, weight, conflicts, faithful=None) -> None:
+class _Fidelity:
+    """配色保真：区域 i 配到颜色 lab 后是否仍认得出是它自己的颜色。四条界限（都对提取色量）：
+    - 类别：中性 / 彩色不互换，色度以 pal_neutral 为界（与色系划分同一判据）；
+    - 明度：|ΔL| ≤ pal_fid_l · s；
+    - 色差：OKLab ΔE ≤ pal_fid_de · s；
+    - 色相：提取色度 ≥ _HUE_STAT_C 的，色相差 ≤ pal_hue_tol · s、色度不低于一半；所有区域的 ΔH ≤ _FID_DH 倍色差界限；
+      阴影块以所属材质的色相为准；
+    - 色度：提取色度 ≥ _HUE_STAT_C 的，色度最多掉 pal_fid_c（比例；鲜艳的红不许变成发灰的褐）。
+    s 是区域的容差系数（乘在明度、色差、色相三条界限上）：面积小于 _FID_SMALL 画布时随面积线性放宽到 1 + _FID_RELAX
+    （白色不放宽）；主体度高于 0.5 时线性收紧到 1 − _FID_TIGHT。
+    check 为假的区域（cool 阴影、空区域）不查。"""
+
+    NAMES = ("category", "light", "de", "hue", "chroma")
+
+    def __init__(self, color, share, sal, is_shade, parent, check, opts):
+        self.color = np.asarray(color, np.float64)
+        self.chroma = np.hypot(self.color[:, 1], self.color[:, 2])
+        hue = np.degrees(np.arctan2(self.color[:, 2], self.color[:, 1])) % 360.0
+        self.ref_h = hue.copy()
+        for i in np.where(is_shade)[0]:
+            self.ref_h[i] = hue[parent[i]]
+        self.check = np.asarray(check, bool)
+        self.neutral = float(opts["pal_neutral"])
+        self.hue_tol = float(opts["pal_hue_tol"])
+        small = np.clip(1.0 - np.asarray(share, np.float64) / _FID_SMALL, 0.0, 1.0)
+        # 白（亮的中性色：白框、鞋、领子、纸）再小也不放宽，设计上要保持干净的白
+        small[(self.chroma < self.neutral) & (self.color[:, 0] >= _WHITE_L)] = 0.0
+        salient = np.clip((np.asarray(sal, np.float64) - 0.5) / 0.5, 0.0, 1.0)
+        scale = (1.0 + _FID_RELAX * small) * (1.0 - _FID_TIGHT * salient)
+        self.tol_l = float(opts["pal_fid_l"]) * scale
+        self.tol_de = float(opts["pal_fid_de"]) * scale
+        self.tol_h = np.minimum(self.hue_tol * scale, 180.0) if self.hue_tol < 180.0 else np.full(len(scale), 180.0)
+        self.keep_c = 1.0 - float(opts["pal_fid_c"])
+
+    def broken(self, i, lab) -> tuple:
+        """违反的界限名（空元组 = 保真）。"""
+        if not self.check[i]:
+            return ()
+        lab = np.asarray(lab, np.float64)
+        ref = self.color[i]
+        c = math.hypot(lab[1], lab[2])
+        out = []
+        if (c < self.neutral) != (self.chroma[i] < self.neutral):
+            out.append("category")
+        if abs(lab[0] - ref[0]) > self.tol_l[i]:
+            out.append("light")
+        if math.sqrt(float(((lab - ref) ** 2).sum())) > self.tol_de[i]:
+            out.append("de")
+        # 色相差按 CIE 的 ΔH = 2·√(C1·C2)·sin(Δh/2) 再量一次：弱彩色（暖灰）被配成明显的冷色也算丢了色相
+        dh = 2.0 * math.sqrt(self.chroma[i] * c) * abs(math.sin(0.5 * math.radians(_hue_gap(self.ref_h[i], math.degrees(math.atan2(lab[2], lab[1]))))))
+        if not _hue_ok(self.ref_h[i], self.chroma[i], lab, self.tol_h[i]) or dh > _FID_DH * self.tol_de[i]:
+            out.append("hue")
+        if self.chroma[i] >= _HUE_STAT_C and c < self.keep_c * self.chroma[i]:
+            out.append("chroma")
+        return tuple(out)
+
+    def __call__(self, i, lab) -> bool:
+        return not self.broken(i, lab)
+
+    def report(self, fill, share, alive) -> dict:
+        """最终配色的保真统计：提取色与配到颜色的最大 / 按面积加权平均 ΔE，以及违反每条界限的区域面积（占画布）。"""
+        idx = [i for i in np.where(alive)[0]]
+        if not idx:
+            return {"de_max": 0.0, "de_mean": 0.0, "violations": {name: 0.0 for name in self.NAMES}, "regions": 0}
+        fill = np.asarray(fill, np.float64)
+        de = np.linalg.norm(fill[idx] - self.color[idx], axis=1)
+        w = np.asarray(share, np.float64)[idx]
+        bad = {name: 0.0 for name in self.NAMES}
+        count = 0
+        for i in idx:
+            names = self.broken(i, fill[i])
+            count += bool(names)
+            for name in names:
+                bad[name] += float(share[i])
+        return {
+            "de_max": round(float(de.max()), 4),
+            "de_mean": round(float((de * w).sum() / max(w.sum(), 1e-12)), 4),
+            "violations": {name: round(value, 5) for name, value in bad.items()},
+            "regions": int(count),
+        }
+
+
+def _finish(entry: dict, opts: dict) -> None:
+    """条目的色度整理与色域（每个条目只做一次）：彩色档提纯，点睛色、中性色不动。"""
+    if entry.get("done"):
+        return
+    if entry["role"] != "accent" and entry["family"] >= 0:
+        entry["lab"] = _clean(entry["lab"], float(opts["pal_chroma"]), float(opts["pal_chroma_floor"]))
+    entry["lab"] = _gamut(entry["lab"])
+    entry["done"] = True
+
+
+def _own_entry(entries, i, color, base: dict, faithful, opts, snap: bool = True) -> int:
+    """区域 i 自成一档：用自己的颜色（整理后仍保真才整理）；snap 时明度与同组已有的档相差不到 pal_step_gap 就对齐到那一档
+    （组内同档同明度），对齐后不保真就不对齐。返回新条目号。"""
+    gap = float(opts["pal_step_gap"])
+    grp = base.get("group")
+    lab = np.asarray(color[i], np.float64).copy()
+    levels = [float(entry["lab"][0]) for entry in entries if entry.get("group") == grp and entry["role"] != "accent"]
+    if levels and snap:
+        near = min(levels, key=lambda v: abs(v - lab[0]))
+        if abs(near - lab[0]) < gap:
+            snapped = lab.copy()
+            snapped[0] = near
+            if faithful(i, snapped):
+                lab = snapped
+    entry = {"family": base["family"], "group": grp, "step": -1, "lab": lab, "weight": 0.0,
+             "role": base["role"] if base["role"] in ("lit", "shade") else "lit"}
+    _finish(entry, opts)
+    if not faithful(i, entry["lab"]):
+        entry["lab"] = _gamut(lab)
+    entries.append(entry)
+    return len(entries) - 1
+
+
+def _move(entries, entry_of, weight, i, target) -> None:
+    e = int(entry_of[i])
+    if e >= 0:
+        entries[e]["weight"] -= float(weight[i])
+    entries[target]["weight"] += float(weight[i])
+    entry_of[i] = target
+
+
+def _repair(entries, entry_of, color, weight, cand, faithful, opts) -> None:
+    """保真修补（色相、明度、类别、色差一起查）：配到的档不保真的区域，按权重从大到小，改用最近的保真档——
+    同一色相组里的任何一档，或别的组里与它几乎同色（ΔE < _SHARE_DE）的档；都没有就自成一档，之后的违例区域可以共用它。"""
+    for i in sorted(np.where(cand & (entry_of >= 0))[0], key=lambda j: -weight[j]):
+        e = int(entry_of[i])
+        if faithful(i, entries[e]["lab"]):
+            continue
+        grp = entries[e].get("group")
+        best, best_d = -1, math.inf
+        for f, entry in enumerate(entries):
+            if entry["role"] == "accent":
+                continue
+            d = _de(color[i], entry["lab"])
+            if d >= best_d or (entry.get("group") != grp and d >= _SHARE_DE) or not faithful(i, entry["lab"]):
+                continue
+            best, best_d = f, d
+        if best < 0:
+            best = _own_entry(entries, i, color, entries[e], faithful, opts)
+        _move(entries, entry_of, weight, i, best)
+
+
+def _keep_contrast(entries, entry_of, color, weight, conflicts, faithful, opts) -> None:
     """相邻的两个不同材质落到同一档时，拟合得差的一侧换到同一色相组里最近的、不与它任何这类邻居同色、
-    且色相保真（faithful）的另一档；差得太远（比原来多 0.03 以上）就用自己的颜色自成一档。"""
+    且保真（faithful）的另一档；差得太远（比原来多 0.03 以上）就用自己的颜色自成一档。"""
     nbrs: dict[int, set[int]] = {}
     for a, b, _length in conflicts:
         nbrs.setdefault(a, set()).add(b)
@@ -500,16 +677,36 @@ def _keep_contrast(entries, entry_of, color, weight, conflicts, faithful=None) -
         options = [
             (f, _de(color[r], entry["lab"]))
             for f, entry in enumerate(entries)
-            if f not in taken and entry["role"] != "accent" and entry.get("group") == grp
-            and (faithful is None or faithful(r, entry["lab"]))
+            if f not in taken and entry["role"] != "accent" and entry.get("group") == grp and faithful(r, entry["lab"])
         ]
         pick = min(options, key=lambda item: item[1]) if options else None
         if pick is None or pick[1] > max(da, db) + 0.03:
-            entries.append({"family": entries[e]["family"], "group": entries[e].get("group"), "step": -1, "lab": color[r].copy(), "weight": 0.0, "role": "lit"})
-            pick = (len(entries) - 1, 0.0)
-        entries[e]["weight"] -= float(weight[r])
-        entries[pick[0]]["weight"] += float(weight[r])
-        entry_of[r] = pick[0]
+            # 不对齐明度：拆开的目的就是与邻居分得清
+            pick = (_own_entry(entries, r, color, entries[e], faithful, opts, snap=False), 0.0)
+        _move(entries, entry_of, weight, r, pick[0])
+
+
+def _unify(entries, entry_of, color, weight, pairs, alive, faithful, de_max, is_shade, parent, conflicts=()) -> None:
+    """相邻、提取色几乎相同（ΔE < de_max）的两块配到了不同颜色时，能保真就改成同一种（轻的一块跟重的一块走）：
+    同一材质的细微差别不该变成一条看得见的边界。阴影块与所属材质不并。"""
+    keep = {(min(a, b), max(a, b)) for a, b, _len in conflicts}
+    for a, b, _kind, _length in sorted(pairs, key=lambda item: -item[3]):
+        if not (alive[a] and alive[b]) or entry_of[a] == entry_of[b] or entry_of[a] < 0 or entry_of[b] < 0:
+            continue
+        if (min(a, b), max(a, b)) in keep:
+            continue
+        if (is_shade[a] and parent[a] == b) or (is_shade[b] and parent[b] == a):
+            continue
+        if _de(color[a], color[b]) >= de_max:
+            continue
+        ea, eb = int(entry_of[a]), int(entry_of[b])
+        if entries[ea]["role"] == "accent" or entries[eb]["role"] == "accent":
+            continue
+        heavy, light = (a, b) if entries[ea]["weight"] >= entries[eb]["weight"] else (b, a)
+        for src, dst in ((light, heavy), (heavy, light)):
+            if faithful(src, entries[int(entry_of[dst])]["lab"]):
+                _move(entries, entry_of, weight, src, int(entry_of[dst]))
+                break
 
 
 def _hue_ok(ref_h: float, ref_c: float, lab, tol: float) -> bool:
@@ -520,29 +717,6 @@ def _hue_ok(ref_h: float, ref_c: float, lab, tol: float) -> bool:
     if c < 0.5 * ref_c:
         return False
     return _hue_gap(math.degrees(math.atan2(float(lab[2]), float(lab[1]))), ref_h) <= tol
-
-
-def _repair_hue(entries, entry_of, color, weight, cand, faithful) -> None:
-    """档色（色系的加权中位色相）离某个成员太远时，该成员改用同一色相组里最近的保真档；
-    没有足够近的（比原来多 0.03 以上）就用自己的颜色自成一档，同色系后来的违例区域可以共用它。"""
-    for i in sorted(np.where(cand & (entry_of >= 0))[0], key=lambda j: -weight[j]):
-        e = int(entry_of[i])
-        if faithful(i, entries[e]["lab"]):
-            continue
-        base = _de(color[i], entries[e]["lab"])
-        grp = entries[e].get("group")
-        options = [
-            (f, _de(color[i], entry["lab"]))
-            for f, entry in enumerate(entries)
-            if entry["role"] != "accent" and entry.get("group") == grp and faithful(i, entry["lab"])
-        ]
-        pick = min(options, key=lambda item: item[1]) if options else None
-        if pick is None or pick[1] > base + 0.03:
-            entries.append({"family": entries[e]["family"], "group": grp, "step": -1, "lab": color[i].copy(), "weight": 0.0, "role": "lit"})
-            pick = (len(entries) - 1, 0.0)
-        entries[e]["weight"] -= float(weight[i])
-        entries[pick[0]]["weight"] += float(weight[i])
-        entry_of[i] = pick[0]
 
 
 # ---------------------------------------------------------------------------
@@ -584,7 +758,7 @@ def _darken_shades(entries, entry_of, color, weight, is_shade, parent, opts) -> 
             if k not in made:
                 lab = np.asarray(base, np.float64) * (level / max(lit_l, 1e-3))
                 lab[0] = level
-                entries.append({"family": fam, "group": grp, "step": -1, "lab": _gamut(lab), "weight": 0.0, "role": "shade"})
+                entries.append({"family": fam, "group": grp, "step": -1, "lab": _gamut(lab), "weight": 0.0, "role": "shade", "done": True})
                 made[k] = len(entries) - 1
             pick = made[k]
         if own >= 0:
@@ -670,9 +844,12 @@ def _de(a, b) -> float:
 # 七：总色数
 
 
-def _budget(entries, entry_of, limit: int, conflicts=(), faithful=None):
-    """总色数超限时反复并最接近的两种颜色；会让某个成员丢掉色相（faithful 为假）的合并跳过，
-    只有所有合并都会丢色相时才退回最接近的一对（总色数上限是硬的）。"""
+def _budget(entries, entry_of, limit: int, hard: int, conflicts=(), faithful=None, weight=None, close=None):
+    """总色数超过预算 limit 时反复合并两种颜色，按 Ward 代价（合并后加权平方误差的增量，w_a·w_b/(w_a+w_b)·d²，
+    d 是色相加倍的色差，跨色系再乘 _CROSS_FAMILY）从小到大挑：先并小面积、相近的颜色，大面积的不同档留着。
+    会让某个成员不再保真（faithful 为假）的合并跳过；会让相邻的不同材质（或阴影与受光部）同色的合并排到最后。
+    close(lab_a, lab_b) 为假的两种颜色（彼此不能互相保真地代表，即两种「不同的固有色」）也不为凑预算合并。
+    没有这样的合并可做时：总色数不超过硬上限 hard 就停（预算让位于保真），超过就取破坏最少（不保真成员的权重最小）的一对。"""
     used = sorted(set(entry_of[entry_of >= 0].tolist()))
     remap = {e: k for k, e in enumerate(used)}
     entries = [entries[e] for e in used]
@@ -683,26 +860,35 @@ def _budget(entries, entry_of, limit: int, conflicts=(), faithful=None):
         fam = np.array([entry["family"] for entry in entries])
         # 先并同一色系里的相邻档，跨色系（会改掉一种材质的色相）的合并代价加大
         d = np.where(fam[:, None] != fam[None, :], d * _CROSS_FAMILY, d)
-        # 会让相邻的不同材质（或阴影与受光部）同色的合并排到最后
+        w = np.array([max(entry["weight"], 1e-9) for entry in entries])
+        cost = d * d * (w[:, None] * w[None, :]) / (w[:, None] + w[None, :])
         for x, y, _len in conflicts:
             ex, ey = entry_of[x], entry_of[y]
             if ex >= 0 and ey >= 0 and ex != ey:
-                d[ex, ey] = d[ey, ex] = d[ex, ey] + 1.0 if d[ex, ey] < 1.0 else d[ex, ey]
+                cost[ex, ey] = cost[ey, ex] = cost[ex, ey] + 1e3
         accent = np.array([entry["role"] == "accent" for entry in entries])
-        d[accent, :] = np.inf
-        d[:, accent] = np.inf
-        np.fill_diagonal(d, np.inf)
-        if not np.isfinite(d).any():
+        cost[accent, :] = np.inf
+        cost[:, accent] = np.inf
+        np.fill_diagonal(cost, np.inf)
+        if not np.isfinite(cost).any():
             break
-        a, b = divmod(int(np.argmin(d)), len(entries))
+        a, b = divmod(int(np.argmin(cost)), len(entries))
         if faithful is not None:
-            for flat in np.argsort(d, axis=None, kind="stable"):
+            over = len(entries) > max(hard, 1)
+            least = math.inf
+            for flat in np.argsort(cost, axis=None, kind="stable"):
                 x, y = divmod(int(flat), len(entries))
-                if x >= y or not np.isfinite(d[x, y]):
+                if x >= y or not np.isfinite(cost[x, y]):
                     continue
-                if _merge_ok(entries, entry_of, x, y, faithful):
-                    a, b = x, y
+                if not over and close is not None and not close(entries[x]["lab"], entries[y]["lab"]):
+                    continue
+                lost = _merge_loss(entries, entry_of, x, y, faithful, weight)
+                if lost < least:
+                    a, b, least = x, y, lost
+                if lost <= 0.0:
                     break
+            if least > 0.0 and not over:
+                break
         keep, drop = (a, b) if entries[a]["weight"] >= entries[b]["weight"] else (b, a)
         wa, wb = max(entries[keep]["weight"], 1e-9), max(entries[drop]["weight"], 1e-9)
         entries[keep]["lab"] = (entries[keep]["lab"] * wa + entries[drop]["lab"] * wb) / (wa + wb)
@@ -713,10 +899,32 @@ def _budget(entries, entry_of, limit: int, conflicts=(), faithful=None):
     return entries, entry_of
 
 
-def _merge_ok(entries, entry_of, a, b, faithful) -> bool:
+def _distinct(color, share, sal, use, faithful) -> int:
+    """画面里有几种「不同的固有色」：受光的材质区域按权重从大到小做领头聚类，能被已有领头色保真地代表
+    （faithful：色差、明度、类别、色相都在界内）的并入，否则自成一类；只数面积不小于 _FID_SMALL 的类。
+    同一种颜色的许多块（两张脸的肤色）只算一种，所以它跟着画面内容走，不跟着区域数走。"""
+    idx = sorted(np.where(use)[0], key=lambda j: -share[j] * (0.25 + sal[j]))
+    leaders: list[int] = []
+    mass: list[float] = []
+    for i in idx:
+        home = next((k for k, j in enumerate(leaders) if faithful(i, color[j])), None)
+        if home is None:
+            leaders.append(int(i))
+            mass.append(float(share[i]))
+        else:
+            mass[home] += float(share[i])
+    return int(sum(1 for m in mass if m >= _FID_SMALL))
+
+
+def _auto_budget(distinct: int, hard: int) -> int:
+    return int(min(max(distinct + _BUDGET_EXTRA, _BUDGET_MIN), hard))
+
+
+def _merge_loss(entries, entry_of, a, b, faithful, weight) -> float:
+    """两档合并后不再保真的成员的权重之和（0 = 合并不破坏保真）。"""
     wa, wb = max(entries[a]["weight"], 1e-9), max(entries[b]["weight"], 1e-9)
     lab = (entries[a]["lab"] * wa + entries[b]["lab"] * wb) / (wa + wb)
-    return all(faithful(int(i), lab) for i in np.where((entry_of == a) | (entry_of == b))[0])
+    return float(sum(max(weight[i], 1e-12) for i in np.where((entry_of == a) | (entry_of == b))[0] if not faithful(int(i), lab)))
 
 
 def _hue_weighted(lab: np.ndarray) -> np.ndarray:
@@ -913,6 +1121,8 @@ def _describe(entries, entry_of, remap, out, fam_hue, fam_group, opts) -> dict:
                 "id": e,
                 "family": fam,
                 "role": entry["role"],
+                # 来源：明度档（step）、保真修补或拆开相邻材质时自成的一档（own）
+                "origin": "step" if entry.get("step", 0) >= 0 else "own",
                 "lab": [round(float(v), 4) for v in lab],
                 "hex": lab_to_hex(lab),
                 "chroma": round(float(math.hypot(lab[1], lab[2])), 4),

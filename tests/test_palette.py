@@ -187,6 +187,118 @@ def test_dark_teal_next_to_larger_cyan_keeps_teal_hue():
     assert abs((_hue(fill) - 195 + 180) % 360 - 180) <= 20.0 and math.hypot(fill[1], fill[2]) >= 0.05
     assert out["hex"][3] != out["hex"][2]
     assert info["hue_shift"]["violations"] == 0
-    # 关掉保真约束（旧行为）时深青被换成灰蓝：这个场景确实会出错
-    old, _info = design(part, _params(pal_merge=False, pal_steps=1, pal_hue_tol=180))
-    assert abs((_hue(old["fill"][3]) - 195 + 180) % 360 - 180) > 20.0
+    # 关掉全部保真约束时这个场景确实会出错：有区域被配到远离提取色的颜色
+    off = {"pal_hue_tol": 180, "pal_fid_de": 1.0, "pal_fid_l": 1.0, "pal_fid_c": 1.0}
+    old, _info = design(part, _params(pal_merge=False, pal_steps=1, **off))
+    colors = [grey_blue, dark, cyan, teal]
+    assert max(np.linalg.norm(np.asarray(old["fill"][i]) - np.asarray(colors[i])) for i in range(4)) > 0.1
+
+
+# ---------------------------------------------------------------------------
+# 保真保证与跟着画面走的预算（区域多时）
+
+
+def _grid(n_side=8, cell=15):
+    """n_side × n_side 的方格标签图，每格一个区域。"""
+    idx = np.arange(n_side * cell) // cell
+    return (idx[:, None] * n_side + idx[None, :]).astype(np.int32)
+
+
+def _jitter(rng, base, dl=0.02, dc=0.008, dh=3.0):
+    light, chroma, hue = base
+    return _lab(light + rng.uniform(-dl, dl), chroma + rng.uniform(-dc, dc), hue + rng.uniform(-dh, dh))
+
+
+def _assigned(out, labels, region):
+    """原区域 region 配到的颜色（配色后可能已与邻居合并）。"""
+    ys, xs = np.nonzero(labels == region)
+    return np.asarray(out["fill"][out["labels"][ys[0], xs[0]]], np.float64)
+
+
+def test_white_frame_among_many_skin_regions_stays_white():
+    rng = np.random.default_rng(1)
+    labels = _grid()
+    labels[50:54, 50:54] = 64  # 0.1% 画布的白框（略偏蓝，色度过了中性线），夹在 56 块肤色和 8 块浅蓝里
+    colors = [_jitter(rng, (0.70, 0.08, 50)) if i % 8 else _jitter(rng, (0.78, 0.06, 240)) for i in range(64)]
+    colors.append(_lab(0.93, 0.025, 240))
+    part = _partition(labels, colors, sal=0.5)
+    # 每个色相组只许一档时，白框所在的蓝色系只有一档浅蓝：旧做法把白框涂成浅蓝
+    for extra in ({}, {"pal_steps": 1}):
+        out, info = design(part, _params(**extra))
+        white = _assigned(out, labels, 64)
+        assert white[0] >= 0.88 and np.linalg.norm(white - np.asarray(colors[64])) <= 0.1
+        assert sum(info["fidelity"]["violations"].values()) == 0.0
+
+
+def test_dark_region_not_lightened_beyond_bound():
+    rng = np.random.default_rng(2)
+    labels = _grid()
+    colors = [_jitter(rng, (0.62 + 0.12 * (i % 2), 0.07, 45)) for i in range(64)]
+    colors[27] = _lab(0.30, 0.05, 45)  # 一块深色把手，同色相
+    part = _partition(labels, colors, sal=0.5)
+    for extra in ({}, {"pal_steps": 1}):
+        out, info = design(part, _params(**extra))
+        dark = _assigned(out, labels, 27)
+        assert abs(dark[0] - 0.30) <= 0.08
+        assert info["fidelity"]["violations"]["light"] == 0.0
+
+
+def test_neutral_grey_never_becomes_chromatic():
+    rng = np.random.default_rng(3)
+    labels = _grid()
+    colors = [_jitter(rng, (0.55, 0.10, 36 * (i % 10)), dl=0.04) for i in range(64)]
+    greys = (9, 30, 45)
+    for i in greys:
+        colors[i] = _lab(0.55, 0.006, 90)  # 与周围同明度的灰
+    part = _partition(labels, colors, sal=0.5)
+    # 总色数上限压得很紧时也不许把灰配成彩色、把彩色配成灰
+    for extra in ({}, {"pal_colors": 8}):
+        out, _info = design(part, _params(**extra))
+        for i in range(64):
+            c = math.hypot(*_assigned(out, labels, i)[1:])
+            assert (c < 0.02) == (i in greys)
+
+
+def test_many_regions_of_one_material_collapse_to_one_colour():
+    rng = np.random.default_rng(4)
+    labels = _grid()
+    colors = [_jitter(rng, (0.65, 0.09, 30), dl=0.012, dc=0.004, dh=2.0) for _ in range(64)]
+    part = _partition(labels, colors, sal=0.5)
+    out, info = design(part, _params())
+    assert out["region_count"] == 1
+    assert info["colors"] == 1
+
+
+def _materials(n_regions, n_materials, seed):
+    rng = np.random.default_rng(seed)
+    side = int(round(math.sqrt(n_regions)))
+    labels = _grid(side, 120 // side)
+    bases = [(0.35 + 0.5 * (k % 2), 0.09, 360.0 * k / n_materials) for k in range(n_materials)]
+    colors = [_jitter(rng, bases[i % n_materials], dl=0.01, dc=0.004, dh=2.0) for i in range(side * side)]
+    return _partition(labels, colors, sal=0.5)
+
+
+def test_budget_follows_distinct_materials_not_region_count():
+    few_many = design(_materials(64, 2, 5), _params())[1]["budget"]
+    few_some = design(_materials(16, 2, 6), _params())[1]["budget"]
+    lots = design(_materials(64, 7, 7), _params())[1]["budget"]
+    assert few_many["distinct"] == few_some["distinct"] == 2
+    assert few_many["budget"] == few_some["budget"]
+    assert lots["distinct"] == 7
+    assert lots["budget"] > few_many["budget"]
+    assert lots["budget"] <= lots["hard"] <= 20
+
+
+def test_small_saturated_accent_kept_among_sixty_regions():
+    rng = np.random.default_rng(8)
+    labels = _grid()
+    labels[95:100, 20:25] = 64  # 0.17% 画布的红点
+    colors = [_jitter(rng, (0.55 + 0.2 * (i % 3 == 0), 0.05, 220 + 30 * (i % 3))) for i in range(64)]
+    colors.append(_lab(0.58, 0.19, 25))
+    part = _partition(labels, colors, sal=0.4)
+    part["saliency"][64] = 0.9
+    out, info = design(part, _params())
+    red = _assigned(out, labels, 64)
+    entry = info["entries"][info["region_entry"][int(out["labels"][97, 22])]]
+    assert entry["role"] == "accent"
+    assert np.linalg.norm(red - np.asarray(colors[64])) < 0.03

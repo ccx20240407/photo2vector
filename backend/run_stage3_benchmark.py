@@ -66,8 +66,8 @@ GATES: list[tuple[str, str, str, dict[str, float]]] = [
 
 # 插画预设的额外门槛。
 ILLUSTRATION_GATES: list[tuple[str, str, str, float]] = [
-    # 填色种数：配色设计应把颜色收在一个小色板内。今天 14，上限 16。
-    ("style.palette.fills", "填色数", "max", 16),
+    # 填色数上限。配色预算随画面里不同材质的多少变化，代码内硬上限 20。防止配色失控成一块一色。今天 16–20，上限 20。
+    ("style.palette.fills", "填色数", "max", 20),
     # 每个色系的明度档数均值：防止配色退回连续渐变式的细分。今天 4.5，上限 6.5（faithful 约 9）。
     ("style.palette.steps_mean", "明度档", "max", 6.5),
     # 无边缘支持的假轮廓长度（按画布对角线归一）。今天 0.84，上限 1.6（faithful 最高约 2.3）。
