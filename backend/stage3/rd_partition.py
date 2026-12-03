@@ -2,17 +2,23 @@
 
 - 数据项：像素加权的 OKLab 平方误差，合并代价即 Ward 增量 W_a·W_b/(W_a+W_b)·‖μ_a−μ_b‖²，明度全额计入。
 - 边界项：共享边界落在强边或二阶段笔画堤坝上时，合并代价按 1 + k_e·强度 + k_d·堤坝 放大（这类边界保留得便宜）。
+- 线稿保护：共享边界大半落在二阶段笔画堤坝上、较小一侧细长且大半被堤坝围住、两侧色差超过噪声底时，
+  合并代价再加 k_v 倍（细而高对比的东西面积小，Ward 代价本来很低）。
+- 发灰项：两块彩色并成一块灰色时（色相相消），按彩度损失额外计价。
 - 主体场只作为像素权重 w = w0 + s 分配误差预算，不做前景 / 背景硬开关。
+- 流域里跨着两种颜色的（比种子间距还窄的细框、细杆）先按颜色二分，再进合并。
 - 贪心合并得到一棵完整的层次树，任意预算都能从同一次运行里切出；切完再做几轮边界流域改投。
 """
 
 from __future__ import annotations
 
 import heapq
+import math
 from collections import OrderedDict
 
 import cv2
 import numpy as np
+from skimage.measure import label as label_components
 from skimage.morphology import h_minima
 from skimage.segmentation import watershed
 
@@ -22,7 +28,10 @@ from stage3.recursive_ucm import _cluster, _compact, _energy_field, _fill_zeros,
 
 # rd_regions 色块预算；rd_light 合并时明度相对色度的权重；rd_edge / rd_dam 强边、笔画堤坝的保留系数；
 # rd_sal_floor 主体权重 w = rd_sal_floor + s 的底；rd_seeds 流域种子目标数；rd_edge_light 流域能量里的明度梯度权重；
-# rd_refine 边界改投轮数；rd_stop_rms > 0 时改为误差停止（不低于 rd_min_regions）；rd_palette > 0 时吸附到 k 色调色盘。
+# rd_refine 边界改投轮数；rd_stop_rms > 0 时改为误差停止（不低于 rd_min_regions）；rd_palette > 0 时吸附到 k 色调色盘；
+# rd_split 流域二分的最小簇心色差（0 关闭）；rd_mud 发灰项系数；rd_veto 线稿保护倍数，rd_veto_dam / rd_veto_de /
+# rd_veto_enclose / rd_veto_elong 为其门槛（共享边堤坝覆盖率、色差、较小一侧周长的堤坝覆盖率、细长度）；
+# rd_dark > 0 时暗部像素加权（默认关）。
 RD_DEFAULTS = {
     "rd_regions": 58,
     "rd_light": 1.0,
@@ -35,6 +44,14 @@ RD_DEFAULTS = {
     "rd_stop_rms": 0.0,
     "rd_min_regions": 30,
     "rd_palette": 0,
+    "rd_split": 0.25,
+    "rd_mud": 20.0,
+    "rd_veto": 20.0,
+    "rd_veto_dam": 0.6,
+    "rd_veto_de": 0.08,
+    "rd_veto_enclose": 0.5,
+    "rd_veto_elong": 5.0,
+    "rd_dark": 0.0,
 }
 
 _OVERSEG: OrderedDict[tuple, dict] = OrderedDict()
@@ -54,11 +71,17 @@ def build(
     saliency = np.clip(np.asarray(saliency, dtype=np.float32), 0.0, 1.0)
     if saliency.shape[:2] != lab.shape[:2]:
         saliency = cv2.resize(saliency, (lab.shape[1], lab.shape[0]), interpolation=cv2.INTER_LINEAR)
-    token = None if cache_token is None else (*cache_token, int(opts["rd_seeds"]), round(float(opts["rd_edge_light"]), 4))
-    heavy = _overseg(lab, saliency, dams, params, energy_norm, int(opts["rd_seeds"]), float(opts["rd_edge_light"]), token)
+    split = float(opts["rd_split"])
+    token = None
+    if cache_token is not None:
+        token = (*cache_token, int(opts["rd_seeds"]), round(float(opts["rd_edge_light"]), 4), round(split, 4))
+    heavy = _overseg(lab, saliency, dams, params, energy_norm, int(opts["rd_seeds"]), float(opts["rd_edge_light"]), token, split)
     basins = heavy["labels"]
     count = int(basins.max()) + 1
     weight = (float(opts["rd_sal_floor"]) + saliency).astype(np.float64)
+    if float(opts["rd_dark"]) > 0:
+        # 暗部加权：明度低于 0.5 时误差按 1 + γ·(0.5−L)/0.5 计。
+        weight *= 1.0 + float(opts["rd_dark"]) * np.clip((0.5 - lab[..., 0]) / 0.5, 0.0, 1.0)
     tree = _Tree(basins, lab, weight, heavy["links"], opts)
     budget = int(opts["rd_regions"])
     tree.merge_to(budget)
@@ -84,7 +107,7 @@ def build(
     return _pack(final, fill, colors, area, smean, l0, l0_colors, heavy, count)
 
 
-def _overseg(lab, saliency, dams, params, energy_norm, seeds: int, light: float, token):
+def _overseg(lab, saliency, dams, params, energy_norm, seeds: int, light: float, token, split: float = 0.0):
     """P0 平涂后在同一能量上放更密的种子做分水岭；流域只是合并的起点，密一些才贴得住色边。"""
     if token is not None:
         found = _OVERSEG.get(token)
@@ -98,6 +121,8 @@ def _overseg(lab, saliency, dams, params, energy_norm, seeds: int, light: float,
     markers = _dense_markers(energy, barrier, seeds)
     basins = watershed(energy.astype(np.float64), markers, compactness=0.0005)
     basins = _compact(_fill_zeros(basins.astype(np.int32)))
+    if split > 0:
+        basins = _split_mixed(basins, lab, split)
     links, _dam_ratio = _oriented_links(basins, energy, barrier, tangent_x, tangent_y)
     field = {"labels": basins, "links": links, "p0_rgb": p0_rgb}
     if token is not None:
@@ -106,6 +131,44 @@ def _overseg(lab, saliency, dams, params, energy_norm, seeds: int, light: float,
         while len(_OVERSEG) > _OVERSEG_LIMIT:
             _OVERSEG.popitem(last=False)
     return field
+
+
+def _split_mixed(basins: np.ndarray, lab: np.ndarray, sep: float, min_px: int = 10) -> np.ndarray:
+    """跨在两种颜色上的流域按颜色二分（2-means），连通块各成一个流域；两簇中心相距不到 sep 的不动，
+    不足 min_px 的碎块并给邻居。细框、细杆比种子间距还窄时，分水岭常把它和两侧并成一个流域。"""
+    count = int(basins.max()) + 1
+    flat = basins.ravel()
+    order = np.argsort(flat, kind="stable")
+    bounds = np.searchsorted(flat[order], np.arange(count + 1))
+    pixels = lab.reshape(-1, 3)[order].astype(np.float32)
+    out = flat.copy()
+    fresh = count
+    for index in range(count):
+        lo, hi = bounds[index], bounds[index + 1]
+        if hi - lo < 2 * min_px:
+            continue
+        group = pixels[lo:hi]
+        dist = ((group - group.mean(axis=0)) ** 2).sum(axis=1)
+        if float(dist.max()) < (0.5 * sep) ** 2:
+            continue
+        first = group[int(np.argmax(dist))]
+        second = group[int(np.argmax(((group - first) ** 2).sum(axis=1)))]
+        side = None
+        for _ in range(6):
+            side = ((group - second) ** 2).sum(axis=1) < ((group - first) ** 2).sum(axis=1)
+            if side.all() or not side.any():
+                break
+            first, second = group[~side].mean(axis=0), group[side].mean(axis=0)
+        if side is None or side.all() or not side.any() or float(((first - second) ** 2).sum()) < sep * sep:
+            continue
+        out[order[lo:hi][side]] = fresh
+        fresh += 1
+    if fresh == count:
+        return basins
+    parts = label_components(out.reshape(basins.shape) + 1, connectivity=1, background=0).astype(np.int32)
+    sizes = np.bincount(parts.ravel())
+    parts[sizes[parts] < min_px] = 0
+    return _compact(_fill_zeros(parts))
 
 
 def _dense_markers(energy: np.ndarray, barrier: np.ndarray, seeds: int) -> np.ndarray:
@@ -125,7 +188,7 @@ def _dense_markers(energy: np.ndarray, barrier: np.ndarray, seeds: int) -> np.nd
 
 
 class _Tree:
-    """加权 Ward 合并：mass 为像素权重和，mu 为加权均值；边记录长度、强度×长度、堤坝×长度。"""
+    """加权 Ward 合并：mass 为像素权重和，mu 为加权均值；边记录长度、强度×长度、堤坝×长度；另记每块的面积、周长和落在堤坝上的周长。"""
 
     def __init__(self, basins, lab, weight, links, opts):
         count = int(basins.max()) + 1
@@ -138,20 +201,36 @@ class _Tree:
         )
         self.mu = sums / np.maximum(self.mass[:, None], 1e-9)
         self.mass0 = self.mass.copy()
+        self.area = np.bincount(flat, minlength=count).astype(np.float64)
         self.total = float(self.mass.sum())
         self.sse = 0.0
         self.mu0 = self.mu.copy()
         self.scale = np.array([float(opts["rd_light"]), 1.0, 1.0], np.float64)
+        self.light = float(opts["rd_light"])
+        self._mu = self.mu.tolist()
+        self._mass = self.mass.tolist()
         self.edge_k = float(opts["rd_edge"])
         self.dam_k = float(opts["rd_dam"])
+        self.mud = float(opts["rd_mud"])
+        self.veto = float(opts["rd_veto"])
+        self.veto_dam = float(opts["rd_veto_dam"])
+        self.veto_de2 = float(opts["rd_veto_de"]) ** 2
+        self.veto_enclose = float(opts["rd_veto_enclose"])
+        self.veto_elong = float(opts["rd_veto_elong"])
         self.parent = np.arange(count, dtype=np.int32)
         self.alive = count
         self.version = np.zeros(count, np.int64)
         self.adj: list[dict[int, list[float]]] = [dict() for _ in range(count)]
+        # perim / dam_len：每块的边界总长和其中落在堤坝上的长度（画布边不计）。
+        self.perim = np.zeros(count, np.float64)
+        self.dam_len = np.zeros(count, np.float64)
         for (left, right), (strength, dam, length) in links.items():
             item = [float(length), float(strength) * float(length), float(dam) * float(length)]
             self.adj[left][right] = item
             self.adj[right][left] = item
+            for side in (left, right):
+                self.perim[side] += item[0]
+                self.dam_len[side] += item[2]
         self.heap: list[tuple[float, int, int, int, int]] = []
         for left in range(count):
             for right in self.adj[left]:
@@ -159,12 +238,35 @@ class _Tree:
                     self._push(left, right)
 
     def price(self, left: int, right: int) -> float:
+        # 热路径，全用 Python 浮点。
         length, strength_sum, dam_sum = self.adj[left][right]
         strength = strength_sum / max(length, 1e-6)
         dam = dam_sum / max(length, 1e-6)
         # 强边、笔画堤坝上的边界保留代价低：合并代价按边强度放大。
         keep = 1.0 + self.edge_k * strength + self.dam_k * dam
-        return self.ward(left, right) * keep
+        l_l, a_l, b_l = self._mu[left]
+        l_r, a_r, b_r = self._mu[right]
+        d_l = (l_l - l_r) * self.light
+        dist2 = d_l * d_l + (a_l - a_r) ** 2 + (b_l - b_r) ** 2
+        if self.veto > 0 and dam >= self.veto_dam and dist2 >= self.veto_de2 and self._outlined(left, right):
+            keep += self.veto
+        m_l, m_r = self._mass[left], self._mass[right]
+        both = max(m_l + m_r, 1e-9)
+        cost = m_l * m_r / both * dist2
+        if self.mud > 0:
+            # 色相相消：两块彩色并成一块灰色（并后彩度低于两块彩度的加权平均）就是「发灰」，按彩度损失计价。
+            mixed = math.hypot((a_l * m_l + a_r * m_r) / both, (b_l * m_l + b_r * m_r) / both)
+            loss = (math.hypot(a_l, b_l) * m_l + math.hypot(a_r, b_r) * m_r) / both - mixed
+            cost += self.mud * both * loss * loss
+        return cost * keep
+
+    def _outlined(self, left: int, right: int) -> bool:
+        """较小一侧细长（周长²/(4π·面积) ≥ elong，圆为 1、10:1 长条约 3.5），且周长大半落在堤坝上。"""
+        small = left if self._mass[left] <= self._mass[right] else right
+        perim = max(self.perim[small], 1e-6)
+        if perim * perim < self.veto_elong * 4.0 * np.pi * max(self.area[small], 1.0):
+            return False
+        return self.dam_len[small] >= self.veto_enclose * perim
 
     def _push(self, left: int, right: int) -> None:
         heapq.heappush(self.heap, (self.price(left, right), left, right, int(self.version[left]), int(self.version[right])))
@@ -197,6 +299,13 @@ class _Tree:
         total = self.mass[left] + self.mass[right]
         self.mu[left] = (self.mu[left] * self.mass[left] + self.mu[right] * self.mass[right]) / max(total, 1e-9)
         self.mass[left] = total
+        self._mu[left] = self.mu[left].tolist()
+        self._mass[left] = float(total)
+        self.area[left] += self.area[right]
+        shared = self.adj[left].get(right)
+        if shared is not None:
+            self.perim[left] += self.perim[right] - 2.0 * shared[0]
+            self.dam_len[left] += self.dam_len[right] - 2.0 * shared[2]
         self.parent[right] = left
         self.alive -= 1
         self.adj[left].pop(right, None)
@@ -208,7 +317,7 @@ class _Tree:
             if prev is None:
                 merged = list(item)
             else:
-                merged = [prev[0] + item[0], prev[1] + item[1], prev[2] + item[2]]
+                merged = [a + b for a, b in zip(prev, item)]
             self.adj[left][other] = merged
             self.adj[other][left] = merged
         self.adj[right] = {}

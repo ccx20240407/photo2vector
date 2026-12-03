@@ -54,6 +54,14 @@ _RANGES = {
     "rd_refine": (0, 20),
     "rd_min_regions": (2, 2000),
     "rd_stop_rms": (0.0, 0.5),
+    "rd_split": (0.0, 1.0),
+    "rd_mud": (0.0, 1000.0),
+    "rd_veto": (0.0, 1000.0),
+    "rd_veto_dam": (0.0, 1.0),
+    "rd_veto_de": (0.0, 1.0),
+    "rd_veto_enclose": (0.0, 1.0),
+    "rd_veto_elong": (1.0, 100.0),
+    "rd_dark": (0.0, 10.0),
 }
 
 _LOCK = threading.Lock()
