@@ -41,10 +41,7 @@ def measure(
     stats = _profile_batch(samples, normals, lab, saliency, sx, sy) if prepared else []
     measured = []
     for (path, pts, length, closed, _sample), (sigma_blur, delta_e, s_mean, darker, side_l) in zip(prepared, stats):
-        solidity = math.exp(-0.8 * sigma_blur) * float(np.clip(delta_e / 0.09, 0.0, 1.0)) * (0.35 + 0.65 * s_mean)
-        if side_l[0] > 0.78 and side_l[1] > 0.78 and delta_e < 0.045 and sigma_blur > 1.5:
-            solidity = 0.0
-        solidity = float(np.clip(solidity, 0.0, 1.0))
+        solidity = solidity_of(sigma_blur, delta_e, s_mean, side_l)
         tier = str(path.get("tier") or "secondary")
         long_primary = tier == "primary" and length >= max(48.0, 0.055 * diagonal) and delta_e >= 0.05
         strong_edge = delta_e >= 0.12 and tier == "primary" and length >= 24.0
@@ -69,6 +66,14 @@ def measure(
             }
         )
     return measured
+
+
+def solidity_of(sigma_blur: float, delta_e: float, s_mean: float, side_l) -> float:
+    """实度 = 锐度 × 反差 × 主体度；两侧都很亮、反差小又模糊的（高光边）记 0。"""
+    solidity = math.exp(-0.8 * sigma_blur) * float(np.clip(delta_e / 0.09, 0.0, 1.0)) * (0.35 + 0.65 * s_mean)
+    if side_l[0] > 0.78 and side_l[1] > 0.78 and delta_e < 0.045 and sigma_blur > 1.5:
+        solidity = 0.0
+    return float(np.clip(solidity, 0.0, 1.0))
 
 
 def select(measured: list[dict], gate: float, display_size: tuple[int, int]) -> list[dict]:

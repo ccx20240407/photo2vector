@@ -174,7 +174,13 @@ def rasterize(
                 cv2.fillPoly(canvas, cnts, color.tolist())
                 cv2.fillPoly(cover, cnts, 1)
     if draw_strokes:
+        # 描线模式的线：按 SVG 的像素中心约定、4 倍超采样画（线宽是小数，线又粗又黑，取整会让预览和导出差半个像素）
+        outline = [stroke for stroke in strokes if stroke.get("mode") == "outline"]
+        if outline:
+            _supersampled_strokes(canvas, outline)
         for stroke in strokes:
+            if stroke.get("mode") == "outline":
+                continue
             color = _hex_rgb(stroke.get("hex") or stroke_hex(stroke["darker_lab"], stroke.get("mode", "colored")))
             width_px = max(1, int(round(stroke["paint_width"])))
             for poly in _polygons(stroke["commands"], 2.0):
@@ -184,6 +190,27 @@ def rasterize(
                 cv2.polylines(canvas, [cnt], bool(stroke["closed"]), color.tolist(), width_px, cv2.LINE_AA)
     coverage = float(cover.mean()) if cover.size else 1.0
     return canvas, coverage
+
+
+def _supersampled_strokes(canvas: np.ndarray, strokes: list[dict], factor: int = 4) -> None:
+    """按颜色分组，在 factor 倍画布上画圆头圆角的线，面积平均成覆盖率后混合到画布上（就地修改）。"""
+    height, width = canvas.shape[:2]
+    by_color: dict[str, list[dict]] = {}
+    for stroke in strokes:
+        by_color.setdefault(stroke["hex"], []).append(stroke)
+    for hex_value, items in by_color.items():
+        mask = np.zeros((height * factor, width * factor), np.uint8)
+        for stroke in items:
+            thick = max(1, int(round(stroke["paint_width"] * factor)))
+            for poly in _polygons(stroke["commands"], 1.0):
+                if len(poly) < 2:
+                    continue
+                # SVG 坐标 (x, y) 落在超采样网格的 x·f − 0.5 处（像素中心约定）；shift=4 取到 1/16 像素
+                cnt = np.round((poly * factor - 0.5) * 16).astype(np.int32).reshape(-1, 1, 2)
+                cv2.polylines(mask, [cnt], bool(stroke["closed"]), 255, thick, cv2.LINE_8, shift=4)
+        alpha = cv2.resize(mask, (width, height), interpolation=cv2.INTER_AREA).astype(np.float32)[..., None] / 255.0
+        color = _hex_rgb(hex_value).astype(np.float32)
+        canvas[:] = np.clip(np.round(canvas * (1.0 - alpha) + color * alpha), 0, 255).astype(np.uint8)
 
 
 def _assign_groups(comps: list[dict]) -> None:
@@ -689,7 +716,8 @@ def _fill_path(shape: dict) -> str:
 
 
 def _stroke_path(stroke: dict, mode: str) -> str:
-    color = stroke_hex(stroke["darker_lab"], mode)
+    # 描线模式的记录自带线色；阶段二笔画的 hex 与 stroke_hex 的结果相同
+    color = stroke.get("hex") or stroke_hex(stroke["darker_lab"], mode)
     opacity = "" if stroke["opacity"] >= 0.995 else f' stroke-opacity="{stroke["opacity"]:.2f}"'
     return (
         f'<path id="ln{stroke["index"]}" d="{_d(stroke["commands"])}" fill="none" stroke="{color}" '

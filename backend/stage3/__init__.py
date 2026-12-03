@@ -14,6 +14,8 @@ from stage3 import arcs as arc_geometry
 from stage3.edge_routing import dam_polylines, measure, select, stroke_hex
 from stage3.material import MT_DEFAULTS
 from stage3.material import build as build_material
+from stage3.outline import LINE_COLORS, LINE_MODES, OUTLINE_DEFAULTS, OUTLINE_RANGES
+from stage3.outline import build as build_outline
 from stage3.palette import PAL_DEFAULTS, PAL_INTS, PAL_MODES, PAL_RANGES, SHADE_MODES
 from stage3.palette import design as design_palette
 from stage3.palette import key as palette_key
@@ -48,14 +50,16 @@ DEFAULTS = {
     **MT_DEFAULTS,
     # 配色（D-2）："design" 按色系 × 明度档重新配色，参数见 stage3/palette.py；"off"（默认）原样用分区的颜色。
     **PAL_DEFAULTS,
+    # 描线（D-4）："strokes" 阶段二笔画（默认，旧行为）；"outline" 轮廓线取共享弧，参数见 stage3/outline.py
+    **OUTLINE_DEFAULTS,
     # 预设：成套的参数，见 PRESETS；显式给出的参数优先于预设。
     "preset": "faithful",
 }
 
-# faithful：忠于照片的色块（当前默认）。illustration：固有色分区 + 配色设计，扁平插画的整套配置。
+# faithful：忠于照片的色块（当前默认）。illustration：固有色分区 + 配色设计 + 共享弧描线，扁平插画（勾线平涂）的整套配置。
 PRESETS = {
     "faithful": {},
-    "illustration": {"partition_mode": "material", "palette_mode": "design"},
+    "illustration": {"partition_mode": "material", "palette_mode": "design", "line_mode": "outline"},
 }
 
 _MODES = {"material", "rd", "legacy"}
@@ -122,6 +126,7 @@ _RANGES = {
     "mt_raw": (0.0, 10.0),
     "mt_raw_band": (0.0, 1.0),
     **PAL_RANGES,
+    **OUTLINE_RANGES,
 }
 
 _INTS = {"palette_k", "rd_regions", "rd_palette", "rd_seeds", "rd_refine", "rd_min_regions",
@@ -158,6 +163,10 @@ def parse_params(raw: dict | None) -> dict:
         params["palette_mode"] = DEFAULTS["palette_mode"]
     if params["pal_shade"] not in SHADE_MODES:
         params["pal_shade"] = DEFAULTS["pal_shade"]
+    if params["line_mode"] not in LINE_MODES:
+        params["line_mode"] = DEFAULTS["line_mode"]
+    if params["line_color"] not in LINE_COLORS:
+        params["line_color"] = DEFAULTS["line_color"]
     return params
 
 
@@ -214,6 +223,15 @@ def illustrate(
         stroke["index"] = index
         stroke["mode"] = mode
         stroke["hex"] = stroke_hex(stroke["darker_lab"], mode)
+    outline_stats = None
+    outline_ms = 0.0
+    if user["line_mode"] == "outline" and arc_data is not None:
+        # 描线：轮廓线取共享弧本身（材质边画、阴影边不画），阶段二笔画只留内部特征线
+        t0 = time.perf_counter()
+        kept, outline_stats = build_outline(arc_data, partition, measured, kept, lab, saliency, user, (disp_w, disp_h))
+        # 与 SVG 的图层顺序一致：内部线在下、轮廓线在上
+        kept = [item for item in kept if item["paint_tier"] != "primary"] + [item for item in kept if item["paint_tier"] == "primary"]
+        outline_ms = (time.perf_counter() - t0) * 1000.0
     visible = kept if mode != "none" and user["show_strokes"] else []
     svg = assemble(shapes, kept, user, (disp_w, disp_h), ground)
     paint_shapes = shapes if user["show_bg_shapes"] or user["show_fg_shapes"] else []
@@ -290,6 +308,8 @@ def illustrate(
         "extraction": extraction,
         # 配色设计（palette_mode="design" 时）：色系、明度档、颜色和每个区域用哪一种；off 时为 None
         "palette_design": palette_design,
+        # 描线统计（line_mode="outline" 时）：线总长、材质边与阴影边画线的长度比例、路径数和长度、内部线的取舍；否则为 None
+        "outline_stats": outline_stats,
         "params": user,
         "cache": hits,
         "timings_ms": {
@@ -298,6 +318,7 @@ def illustrate(
             "palette": round(region_ms, 2),
             "palette_design": round(palette_ms, 2),
             "geometry": round(geometry_ms, 2),
+            "outline": round(outline_ms, 2),
             "stage3": round(elapsed, 2),
         },
         "size": {"width": disp_w, "height": disp_h},
@@ -477,6 +498,12 @@ def _coerce(key: str, value, fallback):
         if key == "pal_shade":
             text = str(value).strip().lower()
             return text if text in SHADE_MODES else fallback
+        if key == "line_mode":
+            text = str(value).strip().lower()
+            return text if text in LINE_MODES else fallback
+        if key == "line_color":
+            text = str(value).strip().lower()
+            return text if text in LINE_COLORS else fallback
         if key == "pal_merge":
             if isinstance(value, str):
                 return value.strip().lower() in {"1", "true", "yes", "on"}
