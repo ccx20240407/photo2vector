@@ -409,3 +409,34 @@ def test_no_details_output_unchanged_by_detail_handling():
     assert "details" not in info_a and "details" not in info_b
     assert out_a["hex"] == out_b["hex"]
     assert np.array_equal(out_a["labels"], out_b["labels"])
+
+
+# ---------------------------------------------------------------------------
+# 总色数的硬上限跟着色相种类走
+
+
+def _ladder_scene(hues, seed):
+    """64 块：每种色相（None 为中性灰）的区域明度从暗到亮铺开，只差明暗的颜色很多。"""
+    rng = np.random.default_rng(seed)
+    labels = _grid()
+    colors = []
+    for i in range(64):
+        hue = hues[i % len(hues)]
+        light = 0.15 + 0.75 * ((i // len(hues)) % 16) / 15.0 + rng.uniform(-0.01, 0.01)
+        colors.append(_lab(light, 0.005, 0.0) if hue is None else _lab(light, 0.07, hue + rng.uniform(-3, 3)))
+    return labels, colors
+
+
+def test_few_hue_families_get_a_smaller_hard_cap():
+    labels, colors = _ladder_scene([60, None], 21)  # 暗调单色：一种暖褐加灰，只差明暗
+    out, info = design(_partition(labels, colors, sal=0.5), _params())
+    assert info["budget"]["groups"] == 2
+    assert info["budget"]["hard"] == 14
+    assert info["colors"] <= 14
+
+
+def test_many_hue_families_keep_the_full_cap():
+    labels, colors = _ladder_scene([30, 100, 170, 240, 310], 22)
+    _out, info = design(_partition(labels, colors, sal=0.5), _params())
+    assert info["budget"]["groups"] >= 3
+    assert info["budget"]["hard"] == 20

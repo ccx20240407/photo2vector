@@ -8,47 +8,47 @@
 
 | 樣張 | 集 | ΔE均值 | ΔE p90 | >0.10 | 最大壞塊 | 邊界召回 | 邊界精確 | 色塊召回 | 路徑 | 閉合率 | 懸空端點 | 墨線召回 | 色塊 | 錨點 | SVG KB | 一致性 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 骑士 | tune | 0.062 | 0.125 | 0.139 | 0.006 | 0.524 | 0.678 | 0.497 | 344 | 0.096 | 298 | 0.921 | 118 | 1039 | 50.4 | 0.003 |
+| 骑士 | tune | 0.063 | 0.129 | 0.144 | 0.006 | 0.524 | 0.678 | 0.497 | 344 | 0.096 | 298 | 0.921 | 118 | 1039 | 50.4 | 0.003 |
 | 蓝砖 | tune | 0.066 | 0.137 | 0.161 | 0.011 | 0.579 | 0.705 | 0.519 | 253 | 0.103 | 244 | 0.959 | 80 | 679 | 42.5 | 0.003 |
 | 海滩 | tune | 0.075 | 0.132 | 0.146 | 0.019 | 0.567 | 0.651 | 0.466 | 201 | 0.119 | 111 | 0.891 | 52 | 784 | 44.8 | 0.004 |
 | 潮玩 | tune | 0.062 | 0.120 | 0.127 | 0.004 | 0.735 | 0.736 | 0.659 | 178 | 0.096 | 143 | 0.931 | 73 | 705 | 47.1 | 0.004 |
 | 毛氈狼 | tune | 0.057 | 0.117 | 0.132 | 0.004 | 0.646 | 0.678 | 0.565 | 270 | 0.119 | 218 | 0.920 | 60 | 490 | 33.6 | 0.003 |
 | 藍墨漫畫 | tune | 0.058 | 0.199 | 0.155 | 0.003 | 0.616 | 0.551 | 0.563 | 324 | 0.133 | 361 | 0.897 | 98 | 1238 | 72.2 | 0.008 |
-| 暗場鋼琴 | tune | 0.034 | 0.076 | 0.061 | 0.003 | 0.544 | 0.625 | 0.523 | 228 | 0.101 | 186 | 0.935 | 64 | 457 | 24.4 | 0.002 |
+| 暗場鋼琴 | tune | 0.034 | 0.076 | 0.060 | 0.003 | 0.544 | 0.625 | 0.523 | 228 | 0.101 | 186 | 0.935 | 64 | 457 | 24.4 | 0.002 |
 | 絲綢舞者 | holdout | 0.076 | 0.149 | 0.241 | 0.057 | 0.277 | 0.663 | 0.258 | 331 | 0.042 | 426 | 0.935 | 30 | 219 | 12.4 | 0.002 |
 | 沙發女孩 | tune | 0.080 | 0.155 | 0.216 | 0.008 | 0.679 | 0.755 | 0.612 | 274 | 0.117 | 190 | 0.930 | 108 | 887 | 55.0 | 0.003 |
 | 豹頭骨 | tune | 0.080 | 0.187 | 0.219 | 0.014 | 0.831 | 0.696 | 0.783 | 177 | 0.130 | 180 | 0.955 | 105 | 820 | 58.8 | 0.004 |
 | 白虎武士 | holdout | 0.065 | 0.136 | 0.150 | 0.006 | 0.518 | 0.687 | 0.475 | 484 | 0.095 | 427 | 0.910 | 101 | 990 | 53.1 | 0.004 |
-| 香氛靜物 | tune | 0.069 | 0.162 | 0.179 | 0.005 | 0.626 | 0.689 | 0.573 | 298 | 0.097 | 175 | 0.909 | 103 | 1139 | 61.3 | 0.004 |
+| 香氛靜物 | tune | 0.069 | 0.162 | 0.182 | 0.004 | 0.624 | 0.682 | 0.575 | 298 | 0.097 | 175 | 0.909 | 104 | 1160 | 61.2 | 0.004 |
 | 泡泡糖 | holdout | 0.051 | 0.091 | 0.083 | 0.010 | 0.389 | 0.766 | 0.339 | 200 | 0.075 | 196 | 0.947 | 27 | 282 | 18.1 | 0.001 |
 | 霓虹跑車 | tune | 0.081 | 0.151 | 0.238 | 0.029 | 0.609 | 0.747 | 0.545 | 344 | 0.105 | 305 | 0.915 | 84 | 843 | 46.3 | 0.003 |
-| 海邊花園 | holdout | 0.085 | 0.166 | 0.250 | 0.051 | 0.586 | 0.677 | 0.508 | 383 | 0.115 | 299 | 0.895 | 91 | 738 | 48.3 | 0.003 |
-| 均值·調參集（11） |  | 0.066 | 0.142 | 0.161 | 0.010 | 0.632 | 0.683 | 0.573 | 263 | 0.110 | 219 | 0.924 | 86 | 826 | 48.8 | 0.004 |
-| 均值·留出集（4） |  | 0.070 | 0.135 | 0.181 | 0.031 | 0.442 | 0.698 | 0.395 | 350 | 0.082 | 337 | 0.922 | 62 | 557 | 33.0 | 0.002 |
-| 均值·全部（15） |  | 0.067 | 0.140 | 0.166 | 0.015 | 0.582 | 0.687 | 0.526 | 286 | 0.103 | 251 | 0.923 | 80 | 754 | 44.6 | 0.003 |
+| 海邊花園 | holdout | 0.086 | 0.167 | 0.257 | 0.051 | 0.586 | 0.677 | 0.508 | 383 | 0.115 | 299 | 0.895 | 91 | 738 | 48.3 | 0.003 |
+| 均值·調參集（11） |  | 0.066 | 0.142 | 0.162 | 0.010 | 0.632 | 0.682 | 0.573 | 263 | 0.110 | 219 | 0.924 | 86 | 827 | 48.8 | 0.004 |
+| 均值·留出集（4） |  | 0.070 | 0.136 | 0.183 | 0.031 | 0.442 | 0.698 | 0.395 | 350 | 0.082 | 337 | 0.922 | 62 | 557 | 33.0 | 0.002 |
+| 均值·全部（15） |  | 0.067 | 0.141 | 0.167 | 0.015 | 0.582 | 0.686 | 0.526 | 286 | 0.103 | 251 | 0.923 | 80 | 755 | 44.6 | 0.003 |
 
 ## 風格指標（繪制層，只供參考）
 
 | 樣張 | 集 | 填色 | 色·90% | 色·95% | 色系·95% | 明度檔 | 假輪廓 | 假輪廓長 | 直線 | 圓弧 | 拐點/100px | 多餘轉角 | 錨點/塊 | 線寬眾數 | 有線邊界 | 線在邊界 | 平塗 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 骑士 | tune | 26 | 6 | 10 | 2 | 7.277 | 0.082 | 1.426 | 0.490 | 0.195 | 1.505 | 109 | 8.810 | 0.881 | 0.390 | 0.930 | 0.818 |
+| 骑士 | tune | 18 | 5 | 8 | 2 | 4.544 | 0.082 | 1.426 | 0.490 | 0.195 | 1.505 | 109 | 8.810 | 0.881 | 0.390 | 0.930 | 0.820 |
 | 蓝砖 | tune | 23 | 6 | 9 | 4 | 5.517 | 0.083 | 1.035 | 0.557 | 0.184 | 1.120 | 87 | 8.490 | 0.861 | 0.711 | 0.921 | 0.830 |
 | 海滩 | tune | 20 | 5 | 7 | 3 | 4.292 | 0.149 | 1.582 | 0.550 | 0.174 | 1.357 | 119 | 15 | 0.818 | 0.776 | 0.867 | 0.860 |
 | 潮玩 | tune | 24 | 8 | 11 | 4 | 3.726 | 0.033 | 0.466 | 0.480 | 0.225 | 1.265 | 82 | 9.660 | 0.847 | 0.620 | 0.890 | 0.829 |
-| 毛氈狼 | tune | 20 | 7 | 8 | 2 | 6.000 | 0.072 | 0.816 | 0.391 | 0.333 | 1.040 | 76 | 8.170 | 0.789 | 0.522 | 0.864 | 0.846 |
+| 毛氈狼 | tune | 18 | 7 | 8 | 2 | 6.000 | 0.072 | 0.816 | 0.391 | 0.333 | 1.040 | 76 | 8.170 | 0.789 | 0.522 | 0.864 | 0.846 |
 | 藍墨漫畫 | tune | 10 | 2 | 2 | 2 | 2.160 | 0.037 | 0.595 | 0.335 | 0.192 | 1.571 | 161 | 13 | 0.765 | 0.354 | 0.882 | 0.830 |
 | 暗場鋼琴 | tune | 16 | 4 | 5 | 2 | 5.077 | 0.141 | 1.364 | 0.358 | 0.260 | 1.103 | 71 | 7.140 | 0.869 | 0.212 | 0.927 | 0.891 |
-| 絲綢舞者 | holdout | 10 | 3 | 5 | 1 | 6.000 | 0.098 | 0.633 | 0.408 | 0.324 | 0.873 | 78 | 7.300 | 0.845 | 0.344 | 0.905 | 0.918 |
+| 絲綢舞者 | holdout | 9 | 3 | 5 | 1 | 6.000 | 0.098 | 0.633 | 0.408 | 0.324 | 0.873 | 78 | 7.300 | 0.845 | 0.344 | 0.905 | 0.918 |
 | 沙發女孩 | tune | 26 | 9 | 11 | 3 | 4.665 | 0.037 | 0.564 | 0.562 | 0.185 | 1.079 | 80 | 8.200 | 0.862 | 0.725 | 0.918 | 0.818 |
 | 豹頭骨 | tune | 26 | 12 | 14 | 5 | 4.303 | 0.027 | 0.424 | 0.429 | 0.244 | 1.370 | 111 | 7.810 | 0.928 | 0.826 | 0.965 | 0.753 |
-| 白虎武士 | holdout | 19 | 6 | 7 | 2 | 4.514 | 0.060 | 1.105 | 0.462 | 0.209 | 1.377 | 127 | 9.800 | 0.835 | 0.485 | 0.912 | 0.802 |
-| 香氛靜物 | tune | 26 | 8 | 10 | 2 | 6.460 | 0.042 | 0.628 | 0.512 | 0.175 | 1.328 | 120 | 11 | 0.890 | 0.646 | 0.930 | 0.826 |
+| 白虎武士 | holdout | 18 | 6 | 7 | 2 | 4.514 | 0.060 | 1.105 | 0.462 | 0.209 | 1.377 | 127 | 9.800 | 0.835 | 0.485 | 0.912 | 0.802 |
+| 香氛靜物 | tune | 18 | 8 | 10 | 2 | 5.484 | 0.043 | 0.653 | 0.504 | 0.180 | 1.360 | 123 | 11 | 0.903 | 0.640 | 0.936 | 0.825 |
 | 泡泡糖 | holdout | 14 | 6 | 6 | 4 | 2.276 | 0.080 | 0.454 | 0.585 | 0.208 | 0.753 | 66 | 10 | 0.816 | 0.643 | 0.876 | 0.912 |
 | 霓虹跑車 | tune | 26 | 10 | 13 | 3 | 4.841 | 0.057 | 0.739 | 0.578 | 0.099 | 1.464 | 112 | 10 | 0.822 | 0.595 | 0.883 | 0.819 |
-| 海邊花園 | holdout | 26 | 7 | 8 | 3 | 3.611 | 0.050 | 0.592 | 0.561 | 0.209 | 1.221 | 97 | 8.110 | 0.851 | 0.714 | 0.903 | 0.816 |
-| 均值·調參集（11） |  | 22 | 7.000 | 9.091 | 2.909 | 4.938 | 0.069 | 0.876 | 0.477 | 0.206 | 1.291 | 103 | 9.733 | 0.848 | 0.580 | 0.907 | 0.829 |
-| 均值·留出集（4） |  | 17 | 5.500 | 6.500 | 2.500 | 4.100 | 0.072 | 0.696 | 0.504 | 0.238 | 1.056 | 92 | 8.912 | 0.837 | 0.546 | 0.899 | 0.862 |
-| 均值·全部（15） |  | 21 | 6.600 | 8.400 | 2.800 | 4.715 | 0.070 | 0.828 | 0.484 | 0.215 | 1.228 | 100 | 9.514 | 0.845 | 0.571 | 0.905 | 0.838 |
+| 海邊花園 | holdout | 18 | 8 | 9 | 3 | 3.776 | 0.050 | 0.592 | 0.561 | 0.209 | 1.221 | 97 | 8.110 | 0.851 | 0.714 | 0.903 | 0.816 |
+| 均值·調參集（11） |  | 20 | 6.909 | 8.909 | 2.909 | 4.601 | 0.069 | 0.879 | 0.476 | 0.207 | 1.294 | 103 | 9.744 | 0.850 | 0.579 | 0.907 | 0.829 |
+| 均值·留出集（4） |  | 15 | 5.750 | 6.750 | 2.500 | 4.141 | 0.072 | 0.696 | 0.504 | 0.238 | 1.056 | 92 | 8.912 | 0.837 | 0.546 | 0.899 | 0.862 |
+| 均值·全部（15） |  | 19 | 6.600 | 8.333 | 2.800 | 4.478 | 0.070 | 0.830 | 0.483 | 0.215 | 1.231 | 100 | 9.522 | 0.846 | 0.570 | 0.905 | 0.838 |
 
 ## 全部數值
 
@@ -56,13 +56,13 @@
 
 | 指標 | 值 |
 |---|---|
-| `color.full.mean` | 0.06198 |
-| `color.full.p90` | 0.12509 |
-| `color.full.bad_frac` | 0.13859 |
-| `color.full.largest_blob` | 0.00601 |
-| `color.shapes.mean` | 0.05246 |
-| `color.shapes.p90` | 0.11262 |
-| `color.shapes.bad_frac` | 0.12387 |
+| `color.full.mean` | 0.06273 |
+| `color.full.p90` | 0.1288 |
+| `color.full.bad_frac` | 0.14396 |
+| `color.full.largest_blob` | 0.00592 |
+| `color.shapes.mean` | 0.05334 |
+| `color.shapes.p90` | 0.11609 |
+| `color.shapes.bad_frac` | 0.12984 |
 | `color.shapes.largest_blob` | 0.00541 |
 | `complexity.shape_count` | 118 |
 | `complexity.shape_count_bg` | 47 |
@@ -75,20 +75,20 @@
 | `complexity.svg_bytes` | 51615 |
 | `boundary.tau` | 3.072 |
 | `boundary.all.recall` | 0.52425 |
-| `boundary.all.precision` | 0.67836 |
-| `boundary.all.f1` | 0.59143 |
+| `boundary.all.precision` | 0.67837 |
+| `boundary.all.f1` | 0.59144 |
 | `boundary.all.ref_px` | 28450 |
-| `boundary.all.cand_px` | 25594 |
+| `boundary.all.cand_px` | 25595 |
 | `boundary.shapes.recall` | 0.49722 |
 | `boundary.shapes.precision` | 0.66151 |
 | `boundary.shapes.f1` | 0.56772 |
 | `boundary.shapes.ref_px` | 28450 |
 | `boundary.shapes.cand_px` | 23250 |
 | `boundary.strokes.recall` | 0.24049 |
-| `boundary.strokes.precision` | 0.77943 |
+| `boundary.strokes.precision` | 0.77945 |
 | `boundary.strokes.f1` | 0.36757 |
 | `boundary.strokes.ref_px` | 28450 |
-| `boundary.strokes.cand_px` | 8963 |
+| `boundary.strokes.cand_px` | 8964 |
 | `strokes.path_count` | 344 |
 | `strokes.total_length` | 27109.9 |
 | `strokes.median_length` | 52.63 |
@@ -99,20 +99,20 @@
 | `strokes.long_length_share` | 0.79621 |
 | `strokes.ink_recall` | 0.9206 |
 | `strokes.ink_precision` | 0.95012 |
-| `consistency.final.mean` | 0.00315 |
-| `consistency.final.frac_gt_005` | 0.0198 |
-| `consistency.shapes.mean` | 0.00406 |
-| `consistency.shapes.frac_gt_005` | 0.02175 |
-| `style.palette.fills` | 26 |
-| `style.palette.fills_declared` | 26 |
-| `style.palette.colors` | 22 |
-| `style.palette.colors_90` | 6 |
-| `style.palette.colors_95` | 10 |
+| `consistency.final.mean` | 0.00306 |
+| `consistency.final.frac_gt_005` | 0.01925 |
+| `consistency.shapes.mean` | 0.004 |
+| `consistency.shapes.frac_gt_005` | 0.02128 |
+| `style.palette.fills` | 18 |
+| `style.palette.fills_declared` | 18 |
+| `style.palette.colors` | 15 |
+| `style.palette.colors_90` | 5 |
+| `style.palette.colors_95` | 8 |
 | `style.palette.families` | 3 |
 | `style.palette.families_95` | 2 |
-| `style.palette.neutral_share` | 0.6641 |
-| `style.palette.steps_mean` | 7.277 |
-| `style.palette.steps_max` | 8 |
+| `style.palette.neutral_share` | 0.8022 |
+| `style.palette.steps_mean` | 4.544 |
+| `style.palette.steps_max` | 7 |
 | `style.false_contour.edge_de` | 0.03 |
 | `style.false_contour.boundary_per_diag` | 17.41 |
 | `style.false_contour.unsupported_share` | 0.0819 |
@@ -139,8 +139,8 @@
 | `style.geometry.strokes.primitive_share` | 0.6368 |
 | `style.geometry.strokes.straight_share_raw` | 0.4299 |
 | `style.geometry.strokes.arc_share_raw` | 0.2576 |
-| `style.geometry.strokes.inflections_per_100px` | 2.049 |
-| `style.geometry.strokes.excess_turn_deg_per_100px` | 150.46 |
+| `style.geometry.strokes.inflections_per_100px` | 2.025 |
+| `style.geometry.strokes.excess_turn_deg_per_100px` | 148.99 |
 | `style.geometry.strokes.mean_segment_len_diag` | 0.02344 |
 | `style.geometry.strokes.hv_share` | 0.0635 |
 | `style.geometry.strokes.parallel_top4` | 0.3875 |
@@ -166,19 +166,19 @@
 | `style.flat.images` | 0 |
 | `style.flat.fill_opacity_lt1` | 0 |
 | `style.flat.paint_server_fills` | 0 |
-| `style.raster.flat_share` | 0.8177 |
-| `style.raster.palette.colors` | 22 |
-| `style.raster.palette.colors_90` | 5 |
-| `style.raster.palette.colors_95` | 9 |
+| `style.raster.flat_share` | 0.8197 |
+| `style.raster.palette.colors` | 16 |
+| `style.raster.palette.colors_90` | 4 |
+| `style.raster.palette.colors_95` | 7 |
 | `style.raster.palette.families` | 3 |
 | `style.raster.palette.families_95` | 2 |
-| `style.raster.palette.neutral_share` | 0.7119 |
-| `style.raster.palette.steps_mean` | 6.525 |
+| `style.raster.palette.neutral_share` | 0.8488 |
+| `style.raster.palette.steps_mean` | 4.554 |
 | `style.raster.palette.steps_max` | 8 |
-| `style.raster.lines.dark_share` | 0.802 |
-| `style.raster.lines.thin_dark_share` | 0.0099 |
-| `style.raster.lines.thin_dark_length_diag` | 1.972 |
-| `style.raster.lines.thin_dark_width_px` | 2.86 |
+| `style.raster.lines.dark_share` | 0.7985 |
+| `style.raster.lines.thin_dark_share` | 0.0106 |
+| `style.raster.lines.thin_dark_length_diag` | 2.137 |
+| `style.raster.lines.thin_dark_width_px` | 2.81 |
 
 ### tile（蓝砖，tune）
 
@@ -574,7 +574,7 @@
 | `color.full.largest_blob` | 0.00356 |
 | `color.shapes.mean` | 0.04653 |
 | `color.shapes.p90` | 0.10592 |
-| `color.shapes.bad_frac` | 0.11307 |
+| `color.shapes.bad_frac` | 0.11308 |
 | `color.shapes.largest_blob` | 0.00344 |
 | `complexity.shape_count` | 60 |
 | `complexity.shape_count_bg` | 3 |
@@ -612,17 +612,17 @@
 | `strokes.ink_recall` | 0.92018 |
 | `strokes.ink_precision` | 0.94348 |
 | `consistency.final.mean` | 0.00281 |
-| `consistency.final.frac_gt_005` | 0.01876 |
+| `consistency.final.frac_gt_005` | 0.01877 |
 | `consistency.shapes.mean` | 0.00291 |
-| `consistency.shapes.frac_gt_005` | 0.01725 |
-| `style.palette.fills` | 20 |
-| `style.palette.fills_declared` | 20 |
-| `style.palette.colors` | 16 |
+| `consistency.shapes.frac_gt_005` | 0.01726 |
+| `style.palette.fills` | 18 |
+| `style.palette.fills_declared` | 18 |
+| `style.palette.colors` | 15 |
 | `style.palette.colors_90` | 7 |
 | `style.palette.colors_95` | 8 |
 | `style.palette.families` | 2 |
 | `style.palette.families_95` | 2 |
-| `style.palette.neutral_share` | 0.189 |
+| `style.palette.neutral_share` | 0.1889 |
 | `style.palette.steps_mean` | 6 |
 | `style.palette.steps_max` | 6 |
 | `style.false_contour.edge_de` | 0.03 |
@@ -679,7 +679,7 @@
 | `style.flat.fill_opacity_lt1` | 0 |
 | `style.flat.paint_server_fills` | 0 |
 | `style.raster.flat_share` | 0.8461 |
-| `style.raster.palette.colors` | 16 |
+| `style.raster.palette.colors` | 15 |
 | `style.raster.palette.colors_90` | 6 |
 | `style.raster.palette.colors_95` | 7 |
 | `style.raster.palette.families` | 2 |
@@ -824,13 +824,13 @@
 
 | 指標 | 值 |
 |---|---|
-| `color.full.mean` | 0.03429 |
-| `color.full.p90` | 0.07639 |
-| `color.full.bad_frac` | 0.06062 |
+| `color.full.mean` | 0.03421 |
+| `color.full.p90` | 0.07623 |
+| `color.full.bad_frac` | 0.06024 |
 | `color.full.largest_blob` | 0.00258 |
-| `color.shapes.mean` | 0.03058 |
-| `color.shapes.p90` | 0.07394 |
-| `color.shapes.bad_frac` | 0.05365 |
+| `color.shapes.mean` | 0.0305 |
+| `color.shapes.p90` | 0.07379 |
+| `color.shapes.bad_frac` | 0.05326 |
 | `color.shapes.largest_blob` | 0.00258 |
 | `complexity.shape_count` | 64 |
 | `complexity.shape_count_bg` | 17 |
@@ -868,9 +868,9 @@
 | `strokes.ink_recall` | 0.93481 |
 | `strokes.ink_precision` | 0.95612 |
 | `consistency.final.mean` | 0.00201 |
-| `consistency.final.frac_gt_005` | 0.01405 |
-| `consistency.shapes.mean` | 0.00218 |
-| `consistency.shapes.frac_gt_005` | 0.01434 |
+| `consistency.final.frac_gt_005` | 0.01402 |
+| `consistency.shapes.mean` | 0.00219 |
+| `consistency.shapes.frac_gt_005` | 0.01433 |
 | `style.palette.fills` | 16 |
 | `style.palette.fills_declared` | 16 |
 | `style.palette.colors` | 14 |
@@ -878,7 +878,7 @@
 | `style.palette.colors_95` | 5 |
 | `style.palette.families` | 2 |
 | `style.palette.families_95` | 2 |
-| `style.palette.neutral_share` | 0.641 |
+| `style.palette.neutral_share` | 0.6412 |
 | `style.palette.steps_mean` | 5.077 |
 | `style.palette.steps_max` | 7 |
 | `style.false_contour.edge_de` | 0.03 |
@@ -937,11 +937,11 @@
 | `style.raster.flat_share` | 0.8906 |
 | `style.raster.palette.colors` | 14 |
 | `style.raster.palette.colors_90` | 3 |
-| `style.raster.palette.colors_95` | 4 |
+| `style.raster.palette.colors_95` | 5 |
 | `style.raster.palette.families` | 2 |
 | `style.raster.palette.families_95` | 2 |
-| `style.raster.palette.neutral_share` | 0.6839 |
-| `style.raster.palette.steps_mean` | 4.265 |
+| `style.raster.palette.neutral_share` | 0.684 |
+| `style.raster.palette.steps_mean` | 4.264 |
 | `style.raster.palette.steps_max` | 7 |
 | `style.raster.lines.dark_share` | 0.8294 |
 | `style.raster.lines.thin_dark_share` | 0.0042 |
@@ -952,13 +952,13 @@
 
 | 指標 | 值 |
 |---|---|
-| `color.full.mean` | 0.07597 |
-| `color.full.p90` | 0.14928 |
-| `color.full.bad_frac` | 0.24059 |
+| `color.full.mean` | 0.07599 |
+| `color.full.p90` | 0.1493 |
+| `color.full.bad_frac` | 0.24081 |
 | `color.full.largest_blob` | 0.05723 |
-| `color.shapes.mean` | 0.07022 |
-| `color.shapes.p90` | 0.14421 |
-| `color.shapes.bad_frac` | 0.23268 |
+| `color.shapes.mean` | 0.07024 |
+| `color.shapes.p90` | 0.14423 |
+| `color.shapes.bad_frac` | 0.23292 |
 | `color.shapes.largest_blob` | 0.0556 |
 | `complexity.shape_count` | 30 |
 | `complexity.shape_count_bg` | 5 |
@@ -996,11 +996,11 @@
 | `strokes.ink_recall` | 0.93497 |
 | `strokes.ink_precision` | 0.95264 |
 | `consistency.final.mean` | 0.00165 |
-| `consistency.final.frac_gt_005` | 0.0109 |
+| `consistency.final.frac_gt_005` | 0.01089 |
 | `consistency.shapes.mean` | 0.00154 |
-| `consistency.shapes.frac_gt_005` | 0.00954 |
-| `style.palette.fills` | 10 |
-| `style.palette.fills_declared` | 10 |
+| `consistency.shapes.frac_gt_005` | 0.00949 |
+| `style.palette.fills` | 9 |
+| `style.palette.fills_declared` | 9 |
 | `style.palette.colors` | 6 |
 | `style.palette.colors_90` | 3 |
 | `style.palette.colors_95` | 5 |
@@ -1336,13 +1336,13 @@
 
 | 指標 | 值 |
 |---|---|
-| `color.full.mean` | 0.06517 |
-| `color.full.p90` | 0.13577 |
-| `color.full.bad_frac` | 0.15011 |
+| `color.full.mean` | 0.06518 |
+| `color.full.p90` | 0.13586 |
+| `color.full.bad_frac` | 0.15021 |
 | `color.full.largest_blob` | 0.00614 |
-| `color.shapes.mean` | 0.05256 |
-| `color.shapes.p90` | 0.11573 |
-| `color.shapes.bad_frac` | 0.12856 |
+| `color.shapes.mean` | 0.05257 |
+| `color.shapes.p90` | 0.11577 |
+| `color.shapes.bad_frac` | 0.12862 |
 | `color.shapes.largest_blob` | 0.00403 |
 | `complexity.shape_count` | 101 |
 | `complexity.shape_count_bg` | 14 |
@@ -1380,17 +1380,17 @@
 | `strokes.ink_recall` | 0.91011 |
 | `strokes.ink_precision` | 0.94482 |
 | `consistency.final.mean` | 0.00373 |
-| `consistency.final.frac_gt_005` | 0.02333 |
-| `consistency.shapes.mean` | 0.00436 |
+| `consistency.final.frac_gt_005` | 0.02332 |
+| `consistency.shapes.mean` | 0.00435 |
 | `consistency.shapes.frac_gt_005` | 0.024 |
-| `style.palette.fills` | 19 |
-| `style.palette.fills_declared` | 19 |
-| `style.palette.colors` | 15 |
+| `style.palette.fills` | 18 |
+| `style.palette.fills_declared` | 18 |
+| `style.palette.colors` | 14 |
 | `style.palette.colors_90` | 6 |
 | `style.palette.colors_95` | 7 |
 | `style.palette.families` | 2 |
 | `style.palette.families_95` | 2 |
-| `style.palette.neutral_share` | 0.7428 |
+| `style.palette.neutral_share` | 0.743 |
 | `style.palette.steps_mean` | 4.514 |
 | `style.palette.steps_max` | 6 |
 | `style.false_contour.edge_de` | 0.03 |
@@ -1447,12 +1447,12 @@
 | `style.flat.fill_opacity_lt1` | 0 |
 | `style.flat.paint_server_fills` | 0 |
 | `style.raster.flat_share` | 0.8022 |
-| `style.raster.palette.colors` | 16 |
+| `style.raster.palette.colors` | 15 |
 | `style.raster.palette.colors_90` | 5 |
 | `style.raster.palette.colors_95` | 7 |
 | `style.raster.palette.families` | 2 |
 | `style.raster.palette.families_95` | 2 |
-| `style.raster.palette.neutral_share` | 0.7874 |
+| `style.raster.palette.neutral_share` | 0.7873 |
 | `style.raster.palette.steps_mean` | 4 |
 | `style.raster.palette.steps_max` | 4 |
 | `style.raster.lines.dark_share` | 0.693 |
@@ -1464,39 +1464,39 @@
 
 | 指標 | 值 |
 |---|---|
-| `color.full.mean` | 0.06906 |
-| `color.full.p90` | 0.16172 |
-| `color.full.bad_frac` | 0.17895 |
-| `color.full.largest_blob` | 0.00451 |
-| `color.shapes.mean` | 0.05657 |
-| `color.shapes.p90` | 0.13741 |
-| `color.shapes.bad_frac` | 0.16007 |
-| `color.shapes.largest_blob` | 0.00418 |
-| `complexity.shape_count` | 103 |
+| `color.full.mean` | 0.06914 |
+| `color.full.p90` | 0.16175 |
+| `color.full.bad_frac` | 0.18155 |
+| `color.full.largest_blob` | 0.00437 |
+| `color.shapes.mean` | 0.0566 |
+| `color.shapes.p90` | 0.1377 |
+| `color.shapes.bad_frac` | 0.16263 |
+| `color.shapes.largest_blob` | 0.00413 |
+| `complexity.shape_count` | 104 |
 | `complexity.shape_count_bg` | 19 |
-| `complexity.shape_count_fg` | 84 |
+| `complexity.shape_count_fg` | 85 |
 | `complexity.shape_count_other` | 0 |
-| `complexity.shape_anchors` | 1139 |
-| `complexity.stroke_paths` | 99 |
-| `complexity.stroke_anchors` | 516 |
+| `complexity.shape_anchors` | 1160 |
+| `complexity.stroke_paths` | 95 |
+| `complexity.stroke_anchors` | 499 |
 | `complexity.ground_rects` | 1 |
-| `complexity.svg_bytes` | 62780 |
+| `complexity.svg_bytes` | 62668 |
 | `boundary.tau` | 3.072 |
-| `boundary.all.recall` | 0.62588 |
-| `boundary.all.precision` | 0.68904 |
-| `boundary.all.f1` | 0.65595 |
+| `boundary.all.recall` | 0.62414 |
+| `boundary.all.precision` | 0.68189 |
+| `boundary.all.f1` | 0.65174 |
 | `boundary.all.ref_px` | 23530 |
-| `boundary.all.cand_px` | 24476 |
-| `boundary.shapes.recall` | 0.5725 |
-| `boundary.shapes.precision` | 0.66526 |
-| `boundary.shapes.f1` | 0.61541 |
+| `boundary.all.cand_px` | 24595 |
+| `boundary.shapes.recall` | 0.57535 |
+| `boundary.shapes.precision` | 0.65943 |
+| `boundary.shapes.f1` | 0.61453 |
 | `boundary.shapes.ref_px` | 23530 |
-| `boundary.shapes.cand_px` | 20350 |
-| `boundary.strokes.recall` | 0.436 |
-| `boundary.strokes.precision` | 0.74237 |
-| `boundary.strokes.f1` | 0.54936 |
+| `boundary.shapes.cand_px` | 20639 |
+| `boundary.strokes.recall` | 0.43107 |
+| `boundary.strokes.precision` | 0.73874 |
+| `boundary.strokes.f1` | 0.54444 |
 | `boundary.strokes.ref_px` | 23530 |
-| `boundary.strokes.cand_px` | 14059 |
+| `boundary.strokes.cand_px` | 13898 |
 | `strokes.path_count` | 298 |
 | `strokes.total_length` | 22333.9 |
 | `strokes.median_length` | 47.46 |
@@ -1507,66 +1507,66 @@
 | `strokes.long_length_share` | 0.77413 |
 | `strokes.ink_recall` | 0.90918 |
 | `strokes.ink_precision` | 0.94965 |
-| `consistency.final.mean` | 0.00352 |
-| `consistency.final.frac_gt_005` | 0.02002 |
-| `consistency.shapes.mean` | 0.00469 |
-| `consistency.shapes.frac_gt_005` | 0.02181 |
-| `style.palette.fills` | 26 |
-| `style.palette.fills_declared` | 26 |
-| `style.palette.colors` | 22 |
+| `consistency.final.mean` | 0.00353 |
+| `consistency.final.frac_gt_005` | 0.01993 |
+| `consistency.shapes.mean` | 0.00467 |
+| `consistency.shapes.frac_gt_005` | 0.02177 |
+| `style.palette.fills` | 18 |
+| `style.palette.fills_declared` | 18 |
+| `style.palette.colors` | 17 |
 | `style.palette.colors_90` | 8 |
 | `style.palette.colors_95` | 10 |
-| `style.palette.families` | 3 |
+| `style.palette.families` | 2 |
 | `style.palette.families_95` | 2 |
-| `style.palette.neutral_share` | 0.5318 |
-| `style.palette.steps_mean` | 6.46 |
-| `style.palette.steps_max` | 7 |
+| `style.palette.neutral_share` | 0.5157 |
+| `style.palette.steps_mean` | 5.484 |
+| `style.palette.steps_max` | 6 |
 | `style.false_contour.edge_de` | 0.03 |
-| `style.false_contour.boundary_per_diag` | 15.07 |
-| `style.false_contour.unsupported_share` | 0.0417 |
-| `style.false_contour.unsupported_per_diag` | 0.628 |
-| `style.false_contour.supported_per_diag` | 14.442 |
-| `style.false_contour.unsupported_share_image_only` | 0.0757 |
-| `style.geometry.shapes.contour_length` | 46858 |
-| `style.geometry.shapes.segments` | 1056 |
-| `style.geometry.shapes.straight_share` | 0.5122 |
-| `style.geometry.shapes.arc_share` | 0.1752 |
-| `style.geometry.shapes.primitive_share` | 0.6874 |
-| `style.geometry.shapes.straight_share_raw` | 0.5358 |
-| `style.geometry.shapes.arc_share_raw` | 0.1764 |
-| `style.geometry.shapes.inflections_per_100px` | 1.328 |
-| `style.geometry.shapes.excess_turn_deg_per_100px` | 120.16 |
-| `style.geometry.shapes.mean_segment_len_diag` | 0.03468 |
-| `style.geometry.shapes.hv_share` | 0.0506 |
-| `style.geometry.shapes.parallel_top4` | 0.3154 |
-| `style.geometry.shapes.anchors_per_shape` | 11.03 |
-| `style.geometry.strokes.contour_length` | 13212.2 |
-| `style.geometry.strokes.segments` | 434 |
-| `style.geometry.strokes.straight_share` | 0.3712 |
-| `style.geometry.strokes.arc_share` | 0.243 |
-| `style.geometry.strokes.primitive_share` | 0.6143 |
-| `style.geometry.strokes.straight_share_raw` | 0.4134 |
-| `style.geometry.strokes.arc_share_raw` | 0.245 |
-| `style.geometry.strokes.inflections_per_100px` | 1.801 |
-| `style.geometry.strokes.excess_turn_deg_per_100px` | 157.74 |
-| `style.geometry.strokes.mean_segment_len_diag` | 0.02379 |
-| `style.geometry.strokes.hv_share` | 0.0903 |
-| `style.geometry.strokes.parallel_top4` | 0.2502 |
+| `style.false_contour.boundary_per_diag` | 15.27 |
+| `style.false_contour.unsupported_share` | 0.0428 |
+| `style.false_contour.unsupported_per_diag` | 0.653 |
+| `style.false_contour.supported_per_diag` | 14.617 |
+| `style.false_contour.unsupported_share_image_only` | 0.0767 |
+| `style.geometry.shapes.contour_length` | 46823.2 |
+| `style.geometry.shapes.segments` | 1076 |
+| `style.geometry.shapes.straight_share` | 0.504 |
+| `style.geometry.shapes.arc_share` | 0.1801 |
+| `style.geometry.shapes.primitive_share` | 0.6841 |
+| `style.geometry.shapes.straight_share_raw` | 0.5279 |
+| `style.geometry.shapes.arc_share_raw` | 0.1813 |
+| `style.geometry.shapes.inflections_per_100px` | 1.36 |
+| `style.geometry.shapes.excess_turn_deg_per_100px` | 123.4 |
+| `style.geometry.shapes.mean_segment_len_diag` | 0.03401 |
+| `style.geometry.shapes.hv_share` | 0.0526 |
+| `style.geometry.shapes.parallel_top4` | 0.3203 |
+| `style.geometry.shapes.anchors_per_shape` | 11.15 |
+| `style.geometry.strokes.contour_length` | 13060.6 |
+| `style.geometry.strokes.segments` | 423 |
+| `style.geometry.strokes.straight_share` | 0.3616 |
+| `style.geometry.strokes.arc_share` | 0.2519 |
+| `style.geometry.strokes.primitive_share` | 0.6136 |
+| `style.geometry.strokes.straight_share_raw` | 0.4016 |
+| `style.geometry.strokes.arc_share_raw` | 0.254 |
+| `style.geometry.strokes.inflections_per_100px` | 1.784 |
+| `style.geometry.strokes.excess_turn_deg_per_100px` | 160.23 |
+| `style.geometry.strokes.mean_segment_len_diag` | 0.02413 |
+| `style.geometry.strokes.hv_share` | 0.0938 |
+| `style.geometry.strokes.parallel_top4` | 0.2599 |
 | `style.geometry.primitives.circle` | 0 |
 | `style.geometry.primitives.ellipse` | 0 |
 | `style.geometry.primitives.rect` | 0 |
 | `style.geometry.primitives.area_share` | 0 |
-| `style.lines.count` | 99 |
+| `style.lines.count` | 95 |
 | `style.lines.envelopes` | 0 |
 | `style.lines.opacity_lt1` | 0 |
 | `style.lines.widths_distinct` | 2 |
 | `style.lines.width_modal` | 2.6 |
-| `style.lines.width_modal_share` | 0.8898 |
-| `style.lines.width_cv` | 0.0997 |
-| `style.lines.total_length_diag` | 10.326 |
+| `style.lines.width_modal_share` | 0.9026 |
+| `style.lines.width_cv` | 0.094 |
+| `style.lines.total_length_diag` | 10.207 |
 | `style.lines.colors` | 2 |
-| `style.lines.boundary_stroked_share` | 0.6464 |
-| `style.lines.stroke_on_boundary_share` | 0.9297 |
+| `style.lines.boundary_stroked_share` | 0.6402 |
+| `style.lines.stroke_on_boundary_share` | 0.9357 |
 | `style.flat.gradients` | 0 |
 | `style.flat.filters` | 0 |
 | `style.flat.masks` | 0 |
@@ -1574,18 +1574,18 @@
 | `style.flat.images` | 0 |
 | `style.flat.fill_opacity_lt1` | 0 |
 | `style.flat.paint_server_fills` | 0 |
-| `style.raster.flat_share` | 0.8259 |
-| `style.raster.palette.colors` | 23 |
-| `style.raster.palette.colors_90` | 8 |
-| `style.raster.palette.colors_95` | 10 |
-| `style.raster.palette.families` | 2 |
+| `style.raster.flat_share` | 0.8253 |
+| `style.raster.palette.colors` | 17 |
+| `style.raster.palette.colors_90` | 7 |
+| `style.raster.palette.colors_95` | 9 |
+| `style.raster.palette.families` | 3 |
 | `style.raster.palette.families_95` | 2 |
-| `style.raster.palette.neutral_share` | 0.5802 |
-| `style.raster.palette.steps_mean` | 6.42 |
-| `style.raster.palette.steps_max` | 7 |
-| `style.raster.lines.dark_share` | 0.25 |
-| `style.raster.lines.thin_dark_share` | 0.021 |
-| `style.raster.lines.thin_dark_length_diag` | 4.97 |
+| `style.raster.palette.neutral_share` | 0.5673 |
+| `style.raster.palette.steps_mean` | 5.395 |
+| `style.raster.palette.steps_max` | 6 |
+| `style.raster.lines.dark_share` | 0.2455 |
+| `style.raster.lines.thin_dark_share` | 0.0219 |
+| `style.raster.lines.thin_dark_length_diag` | 5.167 |
 | `style.raster.lines.thin_dark_width_px` | 2.6 |
 
 ### mj09_bubblegum（泡泡糖，holdout）
@@ -1848,14 +1848,14 @@
 
 | 指標 | 值 |
 |---|---|
-| `color.full.mean` | 0.08537 |
-| `color.full.p90` | 0.16565 |
-| `color.full.bad_frac` | 0.24991 |
-| `color.full.largest_blob` | 0.05088 |
-| `color.shapes.mean` | 0.06657 |
-| `color.shapes.p90` | 0.13708 |
-| `color.shapes.bad_frac` | 0.21924 |
-| `color.shapes.largest_blob` | 0.04918 |
+| `color.full.mean` | 0.08631 |
+| `color.full.p90` | 0.16674 |
+| `color.full.bad_frac` | 0.25719 |
+| `color.full.largest_blob` | 0.05089 |
+| `color.shapes.mean` | 0.06752 |
+| `color.shapes.p90` | 0.13889 |
+| `color.shapes.bad_frac` | 0.22666 |
+| `color.shapes.largest_blob` | 0.04917 |
 | `complexity.shape_count` | 91 |
 | `complexity.shape_count_bg` | 11 |
 | `complexity.shape_count_fg` | 80 |
@@ -1891,19 +1891,19 @@
 | `strokes.long_length_share` | 0.61134 |
 | `strokes.ink_recall` | 0.89527 |
 | `strokes.ink_precision` | 0.94695 |
-| `consistency.final.mean` | 0.00301 |
-| `consistency.final.frac_gt_005` | 0.02025 |
-| `consistency.shapes.mean` | 0.00286 |
-| `consistency.shapes.frac_gt_005` | 0.01876 |
-| `style.palette.fills` | 26 |
-| `style.palette.fills_declared` | 26 |
-| `style.palette.colors` | 20 |
-| `style.palette.colors_90` | 7 |
-| `style.palette.colors_95` | 8 |
+| `consistency.final.mean` | 0.00303 |
+| `consistency.final.frac_gt_005` | 0.02041 |
+| `consistency.shapes.mean` | 0.00289 |
+| `consistency.shapes.frac_gt_005` | 0.01889 |
+| `style.palette.fills` | 18 |
+| `style.palette.fills_declared` | 18 |
+| `style.palette.colors` | 16 |
+| `style.palette.colors_90` | 8 |
+| `style.palette.colors_95` | 9 |
 | `style.palette.families` | 4 |
 | `style.palette.families_95` | 3 |
-| `style.palette.neutral_share` | 0.0039 |
-| `style.palette.steps_mean` | 3.611 |
+| `style.palette.neutral_share` | 0.0041 |
+| `style.palette.steps_mean` | 3.776 |
 | `style.palette.steps_max` | 7 |
 | `style.false_contour.edge_de` | 0.03 |
 | `style.false_contour.boundary_per_diag` | 11.822 |
@@ -1958,16 +1958,16 @@
 | `style.flat.images` | 0 |
 | `style.flat.fill_opacity_lt1` | 0 |
 | `style.flat.paint_server_fills` | 0 |
-| `style.raster.flat_share` | 0.8159 |
-| `style.raster.palette.colors` | 21 |
+| `style.raster.flat_share` | 0.8155 |
+| `style.raster.palette.colors` | 16 |
 | `style.raster.palette.colors_90` | 7 |
 | `style.raster.palette.colors_95` | 8 |
-| `style.raster.palette.families` | 3 |
+| `style.raster.palette.families` | 4 |
 | `style.raster.palette.families_95` | 3 |
-| `style.raster.palette.neutral_share` | 0 |
-| `style.raster.palette.steps_mean` | 3.1 |
+| `style.raster.palette.neutral_share` | 0.001 |
+| `style.raster.palette.steps_mean` | 3.215 |
 | `style.raster.palette.steps_max` | 6 |
-| `style.raster.lines.dark_share` | 0.1844 |
-| `style.raster.lines.thin_dark_share` | 0.0403 |
-| `style.raster.lines.thin_dark_length_diag` | 7.416 |
-| `style.raster.lines.thin_dark_width_px` | 2.72 |
+| `style.raster.lines.dark_share` | 0.1874 |
+| `style.raster.lines.thin_dark_share` | 0.0404 |
+| `style.raster.lines.thin_dark_length_diag` | 7.418 |
+| `style.raster.lines.thin_dark_width_px` | 2.73 |

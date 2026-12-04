@@ -10,7 +10,8 @@
 - 五：阴影块（material 分区的 kind=shade）不按像素取色，按所属材质推出：darken 同色系更暗的一档；
   cool 向统一的阴影色相（pal_shadow_hue）偏移，所有阴影共用一个阴影色系。
 - 六：点睛色：小而鲜艳（或主体度高）、离所有调色盘颜色都远的区域保留自己的颜色，最多 pal_accents 个。
-- 七：总色数不超过 pal_colors，超出时先并最接近的两种。
+- 七：总色数：预算 = 不同固有色数 + 4，硬上限 = min(pal_colors, 7 × 画面里的色相组数)（色相少、只差明暗的画面用不满 20 种）；
+  超出时按 Ward 代价合并，保真优先于预算。
 - 八：重新上色后，相邻、同色、且不隔着材质边（阴影边；rd 分区没有边界类型，只看相邻）的区域并成一块。
 - 九：细节层（两轮提取的第二轮）的细节最后单独检查：细节和它的父区域用严格的保真界限（不因面积小放宽、不多提色度），
   细节与父区域配色后明暗方向不反、对比不低于提取时的 0.7 倍；不满足时先复用满足条件的已有颜色，没有才另开一种。
@@ -112,6 +113,8 @@ _FID_DH = 0.5  # ΔH 界限占色差界限的比例
 _WHITE_L = 0.9  # 明度不低于它的中性色算白
 _BUDGET_EXTRA = 4  # 预算 = 不同固有色数 + 这么多（阴影档、点睛色的余量）
 _BUDGET_MIN = 8  # 预算下限
+_GROUP_MIN = 0.03  # 色相组的大色块面积占画布至少这么多才算画面里的一个色系
+_PER_GROUP = 7  # 每个色系的颜色数：一列明度档（pal_steps，中性色或主色系多一档）再加一种阴影 / 点睛的余量
 _SHARE_DE = 0.05  # 修补时，别的色相组里与区域色差小于它的档也可以用（几乎同色，不必另开一档）
 _DET_SCALE = 0.75  # 细节的保真界限是普通区域的这么多倍（不因面积小放宽）
 _DET_LIFT, _DET_LIFT_ABS = 0.25, 0.01  # 细节及其父区域配色后的色度最多是 提取色度 ×(1 + _DET_LIFT) + _DET_LIFT_ABS
@@ -196,6 +199,7 @@ def design(partition: dict, params: dict) -> tuple[dict, dict | None]:
     fam_hue = np.array([_circ_mean(hue[family == f], weight[family == f]) for f in range(int(family.max()) + 1)])
     for i in np.where(is_shade)[0]:
         family[i] = family[parent[i]] if family[parent[i]] != -2 else -1
+    group_share = _group_shares(family, fam_group, share, alive & ~is_detail)
 
     # 保真：每个区域配到的颜色必须仍认得出是它自己的颜色（见 _Fidelity）；cool 阴影按设计换色相，不查
     faithful = _Fidelity(color, share, sal, is_shade, parent, alive_all & ~cool, opts, is_detail, is_parent)
@@ -250,7 +254,10 @@ def design(partition: dict, params: dict) -> tuple[dict, dict | None]:
     # 阴影块与受光部也不该因为凑色数被并成同色
     shade_pairs = [(int(i), int(parent[i]), 0.0) for i in np.where(is_shade)[0]]
     distinct = _distinct(color, share, sal, lit & np.array([k == "material" for k in kinds]), faithful)
-    hard = int(opts["pal_colors"])
+    # 硬上限跟着色相的种类走：每个占画面 _GROUP_MIN 以上的色相组（中性色算一组）给 _PER_GROUP 种颜色。
+    # 两三个色系的画面（暗调单色的骑士、罐子、毛毡狼）不再因为只差明暗的区域多而用满 pal_colors
+    hue_groups = sum(1 for v in group_share.values() if v >= _GROUP_MIN)
+    hard = int(min(int(opts["pal_colors"]), max(_BUDGET_MIN, _PER_GROUP * hue_groups)))
     budget = int(opts["pal_budget"]) or _auto_budget(distinct, hard)
     budget = min(budget, hard)
     fid_l, fid_de = float(opts["pal_fid_l"]), float(opts["pal_fid_de"])
@@ -280,7 +287,8 @@ def design(partition: dict, params: dict) -> tuple[dict, dict | None]:
     design_info["hue_shift"]["lit"] = _hue_shift(color, fill, area, alive & ~is_shade)
     design_info["hue_shift"]["violations"] = int(sum(1 for i in np.where(alive)[0] if not faithful(i, fill[i])))
     design_info["fidelity"] = faithful.report(fill, share, alive)
-    design_info["budget"] = {"distinct": distinct, "budget": budget, "hard": hard}
+    design_info["budget"] = {"distinct": distinct, "budget": budget, "hard": hard, "groups": hue_groups,
+                             "hue_groups": [round(v, 4) for v in sorted(group_share.values(), reverse=True)]}
     if detail_info is not None:
         design_info["details"] = {**detail_info, **_detail_report(color, fill, is_detail, dparent)}
     return out, design_info
@@ -779,7 +787,8 @@ def _place_details(entries, entry_of, color, weight, is_detail, is_parent, dpare
     明度能对齐到组内已有的档就对齐，仍要满足条件；自成的颜色之后的细节也可以复用。
     返回统计：复用、新开的颜色数，没能满足条件的细节数。"""
     kept = reused = made = failed = capped = 0
-    cap = hard + int(opts["pal_detail_colors"])
+    # 细节另开颜色的余量与大色块的硬上限同比例缩放
+    cap = hard + int(round(int(opts["pal_detail_colors"]) * hard / max(int(opts["pal_colors"]), 1)))
     order = sorted(np.where(is_detail | is_parent)[0], key=lambda j: (0 if is_parent[j] else dlevel[j], -weight[j]))
     for i in order:
         p = int(dparent[i]) if is_detail[i] else -1
@@ -1071,6 +1080,15 @@ def _distinct(color, share, sal, use, faithful) -> int:
         else:
             mass[home] += float(share[i])
     return int(sum(1 for m in mass if m >= _FID_SMALL))
+
+
+def _group_shares(family, fam_group, share, use) -> dict:
+    """每个色相组（中性色系算一组，记为 -1）占画布的面积比例（只数大色块）。"""
+    out: dict[int, float] = {}
+    for i in np.where(use & (family != -2))[0]:
+        g = int(fam_group[family[i]]) if family[i] >= 0 else -1
+        out[g] = out.get(g, 0.0) + float(share[i])
+    return out
 
 
 def _auto_budget(distinct: int, hard: int) -> int:
