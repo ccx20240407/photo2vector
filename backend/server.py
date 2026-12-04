@@ -102,6 +102,13 @@ _STAGE3_CONTROLS = [
         "requires": {"partition_mode": ["tone", "auto"]},
     },
     {
+        "key": "pal_fuse", "label": "平滑处并色", "kind": "range", "step": 0.005, "min": 0.0, "max": 0.15,
+        "hint": "天空、墙面、桌面这类缓渐变上没有真实边缘的色带并成一块，小而与周围差不多的杂斑也并掉；"
+                "数值是并后的颜色最多偏离原来几块的颜色多少（OKLab 色差）。调大更平、色块更少，颜色更概括；0 关闭。"
+                "只改绘制，不必重新提取。",
+        "requires": {"partition_mode": ["tone", "auto"]},
+    },
+    {
         "key": "mt_rate", "label": "区域合并门槛", "kind": "range", "step": 0.0005, "scale": "log", "min": 0.0001, "max": 0.3,
         "hint": "固有色分区的合并门槛（对数刻度）。越小，保留的区域越多越细；越大，合成越少的大块。",
         "requires": {"partition_mode": ["material", "auto"]},

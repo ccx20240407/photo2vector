@@ -92,7 +92,10 @@ _ILLUSTRATION = {"partition_mode": "material", "palette_mode": "design", "line_m
                  # 分析用的影调校正（P-2）：明度中位数低于 0.40 的图按明度分布拉开有轮廓的暗部再分区、找细节，颜色取原图
                  "tn_strength": 1.0,
                  # 线稿闭合分区（E-7）：被线稿围住的区域即使颜色相近也切开，参数见 stage3/linecells.py
-                 "lc_ball": 14.0}
+                 "lc_ball": 14.0,
+                 # 平滑处并色（T-3，绘制层）：缓渐变上没有真实边缘的色带、小杂斑并成一块，参数见 stage3/palette.py 的 fuse；
+                 # 只对记了边缘支持的分区（色调分离）起作用，固有色分区不变
+                 "pal_fuse": 0.07}
 PRESETS = {
     "faithful": {},
     "illustration": dict(_ILLUSTRATION),

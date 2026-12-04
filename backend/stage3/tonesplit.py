@@ -28,6 +28,8 @@ ts_max_regions 只是上限。T-1 的格子只按明度切细、色相只分少�
   类间方差比不低于 ts_shade_bimodal 即可。线稿闭合分区（lc_ball）、细节层（dt_levels，ts_total > 0 时只用区域数之外剩下的名额）
   照常；阶段二的线稿在这里起作用（不再切格子、也不挡合并）。区域颜色取原图（未去纹理、未做影调校正，轻度平滑后的中位数）。
   返回与 material.build 相同的结构。
+- 边缘支持（T-3，mark_support）：每条边界的像素对里原图两侧有台阶或压着线稿的比例，
+  提取本身不用它，留给绘制层的去无边色块（palette.fuse，pal_fuse）。
 
 reference_chain 复现用户的 Photoshop 操作（亮度对比度 → 彩块化 → 中间值 → 表面模糊 → 色调分离 2 档），只供对照。
 """
@@ -281,6 +283,8 @@ def build(
     if cells_info is not None:
         linecells.mark_boundaries(extraction["boundaries"], final, cells_info["walls"], opts)
         extraction["line_cells"] = int(cells_info["cells"].max()) + 1
+    # 每条边界上有真实边缘支持的长度（绘制层的去无边色块 pal_fuse 用它，提取本身不看）
+    mark_support(extraction["boundaries"], final, plab if praw is None else np.asarray(praw, np.float32), ink)
     if texture.enabled(opts):
         tex_hist = texture.histograms(basins, texture.fields(plab if praw is None else np.asarray(praw, np.float32), opts))
         per_region = np.zeros((region_n, tex_hist.shape[1]), np.float64)
@@ -465,6 +469,63 @@ def _texture_field(lab: np.ndarray, raw: np.ndarray | None) -> np.ndarray:
         return np.zeros(lab.shape[:2], np.float32)
     diff = np.sqrt(((raw - lab) ** 2).sum(axis=2)).astype(np.float32)
     return cv2.GaussianBlur(diff, (0, 0), 4.0)
+
+
+_EDGE_DE = 0.03  # 边界两侧（法向各约 5 像素处）原图色差至少这么大才算这一点上有真实的边
+_EDGE_ALONG = 0.015  # 取样窗口沿边界方向的长度（占长边，至少 9 像素）：把细纹理平均掉，只留两侧的系统性差别
+
+
+def mark_support(boundaries: list, labels: np.ndarray, img: np.ndarray, ink: np.ndarray | None) -> None:
+    """在提取信息的边界上记真实边缘的支持（原地修改）：edge_px 为边界的像素对数，supported_px 为其中有支持的个数，
+    support 为两者之比。一个像素对有支持：原图（σ 为长边 0.2% 的高斯平滑）在边界法向两侧各约 5 像素处的窗口均值
+    （法向 5 像素 × 切向 max(9, 长边 1.5%) 像素）色差不小于 _EDGE_DE，或者几个像素内压着线稿。
+    渐变被切开的边界（天空、墙面上的色带）几乎处处没有支持；物体的轮廓即使很淡（浅色皮肤对浅色墙），大部分长度上也有。"""
+    height, width = labels.shape
+    src = np.asarray(img, np.float32)
+    if src.shape[:2] != (height, width):
+        src = cv2.resize(src, (width, height), interpolation=cv2.INTER_AREA)
+    long_side = max(height, width)
+    sigma = 0.002 * long_side
+    if sigma > 0.3:
+        src = cv2.GaussianBlur(src, (0, 0), sigma)
+    tau = max(2.0, 0.003 * long_side)
+    s = int(round(tau)) + 2
+    along = max(9, int(round(_EDGE_ALONG * long_side))) | 1
+    near = None
+    if ink is not None and np.any(ink):
+        near = cv2.distanceTransform(np.where(ink, 0, 255).astype(np.uint8), cv2.DIST_L2, 3) <= tau
+    count = int(labels.max()) + 1
+    keys, hits = [], []
+    for axis in (1, 0):
+        a = labels[:, :-1] if axis == 1 else labels[:-1, :]
+        b = labels[:, 1:] if axis == 1 else labels[1:, :]
+        ys, xs = np.nonzero(a != b)
+        if len(ys) == 0:
+            continue
+        box = cv2.blur(src, (5, along) if axis == 1 else (along, 5), borderType=cv2.BORDER_REFLECT)
+        if axis == 1:
+            p, q = (ys, np.clip(xs - s + 1, 0, width - 1)), (ys, np.clip(xs + s, 0, width - 1))
+        else:
+            p, q = (np.clip(ys - s + 1, 0, height - 1), xs), (np.clip(ys + s, 0, height - 1), xs)
+        ok = np.sqrt(((box[p] - box[q]) ** 2).sum(axis=1)) >= _EDGE_DE
+        if near is not None:
+            ok |= near[ys, xs]
+        lo = np.minimum(a[ys, xs], b[ys, xs]).astype(np.int64)
+        hi = np.maximum(a[ys, xs], b[ys, xs]).astype(np.int64)
+        keys.append(lo * count + hi)
+        hits.append(ok.astype(np.float64))
+    if not keys:
+        return
+    uniq, inv = np.unique(np.concatenate(keys), return_inverse=True)
+    total = np.bincount(inv, minlength=len(uniq)).astype(np.float64)
+    good = np.bincount(inv, weights=np.concatenate(hits), minlength=len(uniq))
+    found = {int(k): (float(t), float(g)) for k, t, g in zip(uniq.tolist(), total, good)}
+    for item in boundaries:
+        lo, hi = min(int(item["a"]), int(item["b"])), max(int(item["a"]), int(item["b"]))
+        t, g = found.get(lo * count + hi, (0.0, 0.0))
+        item["edge_px"] = t
+        item["supported_px"] = g
+        item["support"] = round(g / t, 4) if t > 0 else 1.0
 
 
 def _class_colors(ana: np.ndarray, classes: np.ndarray) -> np.ndarray:

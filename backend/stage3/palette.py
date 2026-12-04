@@ -23,6 +23,9 @@
   （D-8 之前合并只在「会让成员不保真」的合并之间比代价：保真界限很宽，界内的合并再远也算免费，
   调色盘因此比同样颜色数的 k-means 多丢 4 个点的像素。）
 - 八：重新上色后，相邻、同色、且不隔着材质边（阴影边；rd 分区没有边界类型，只看相邻）的区域并成一块。
+  做了去无边色块（pal_fuse > 0、分区记了边缘支持）又不描轮廓线时，材质边两侧同色的也并（画出来本来看不出边）。
+- 去无边色块（T-3，pal_fuse，配色之前，palette_mode=off 时也做，见 fuse）：缓渐变上没有真实边缘的色带并成一块、
+  小而与周围差不多的杂斑并给邻居；依据是提取记在每条边界上的边缘支持（tonesplit.mark_support）。
 - 相邻：提取时颜色分得清的两个相邻区域（色差至少 pal_adj_de；主要差在明暗、又没有线稿隔开的至少 pal_keep_de），配色后色差至少保住提取时的 pal_adj_keep 倍、明暗方向不反
   （不把头发配成皮肤的颜色）：拟合明度档后，不满足的一侧换档或自成一档；重新分配时，原来分得清的一对换色后也要分得清；
   同色化（_unify）不拆这样的一对，也不把区域改配到离它自己的颜色超过 _UNIFY_DE 的颜色。
@@ -33,6 +36,7 @@
 from __future__ import annotations
 
 import copy
+import heapq
 import math
 import time
 
@@ -55,7 +59,9 @@ from stage3.edge_routing import lab_to_hex
 # pal_adj_de 相邻区域的提取色差至少这么大时（主要差在明暗、又没有线稿隔开的两块要到 pal_keep_de），配色后要保住其中的 pal_adj_keep 倍
 # （不低于 _ADJ_FLOOR）、明暗方向不反（0 关闭）；
 # pal_close 凑总色数之前，离配到的颜色超过它的区域改配到它以内最近的颜色，没有就自成一种（0 关闭）；
-# pal_refine 颜色数定下后重新分配的轮数（0 关闭），pal_swaps 其中「挪一种颜色」的次数上限（D-8）。
+# pal_refine 颜色数定下后重新分配的轮数（0 关闭），pal_swaps 其中「挪一种颜色」的次数上限（D-8）；
+# pal_fuse 去无边色块（T-3，在配色之前，palette_mode=off 时也做）：相邻两块之间的边界大部分长度上没有真实的边时并成一块，
+#   并后的颜色离每个成员自己的颜色最多这么远（OKLab；0 关闭）。只对记了边缘支持的分区（色调分离）起作用。
 PAL_DEFAULTS = {
     "palette_mode": "off",
     "pal_families": 6,
@@ -87,6 +93,7 @@ PAL_DEFAULTS = {
     "pal_close": 0.03,
     "pal_refine": 20,
     "pal_swaps": 10,
+    "pal_fuse": 0.0,
 }
 
 PAL_RANGES = {
@@ -117,6 +124,7 @@ PAL_RANGES = {
     "pal_close": (0.0, 1.0),
     "pal_refine": (0, 100),
     "pal_swaps": (0, 100),
+    "pal_fuse": (0.0, 0.3),
 }
 PAL_INTS = {"pal_families", "pal_steps", "pal_colors", "pal_budget", "pal_detail_colors", "pal_accents", "pal_refine", "pal_swaps"}
 PAL_MODES = {"off", "design"}
@@ -164,7 +172,7 @@ _UNIFY_DE = 0.04  # 同色化（_unify）改配后离区域的颜色最多这么
 def key(params: dict) -> tuple:
     """缓存键：配色参数。"""
     if params.get("palette_mode", "off") != "design":
-        return ("off",)
+        return ("off", round(float(params.get("pal_fuse", 0.0)), 5))
     return tuple(
         params[name] if isinstance(params[name], str) else round(float(params[name]), 5) for name in PAL_DEFAULTS
     )
@@ -173,6 +181,7 @@ def key(params: dict) -> tuple:
 def design(partition: dict, params: dict) -> tuple[dict, dict | None]:
     """返回 (重新上色的分区, palette_design)。palette_mode=off 时原样返回分区和 None。不修改传入的分区。"""
     opts = {**PAL_DEFAULTS, **{name: params[name] for name in PAL_DEFAULTS if name in params}}
+    partition = fuse(partition, float(opts["pal_fuse"]))
     if opts["palette_mode"] != "design":
         return partition, None
     started = time.perf_counter()
@@ -369,7 +378,10 @@ def design(partition: dict, params: dict) -> tuple[dict, dict | None]:
     for i in np.where(alive)[0]:
         fill[i] = entries[entry_of[i]]["lab"]
     # 八：同色相邻合并
-    groups = _merge_groups(count, pairs, entry_of, alive) if opts["pal_merge"] else np.arange(count)
+    # 做了去无边色块、又不描轮廓线（材质边上不画线）时，材质边两侧同色的两块也并：画出来本来看不出边，只是多一个形状
+    cross = (float(opts["pal_fuse"]) > 0 and params.get("line_mode") != "outline" and extraction is not None
+             and any("support" in item for item in extraction["boundaries"]))
+    groups = _merge_groups(count, pairs, entry_of, alive, cross) if opts["pal_merge"] else np.arange(count)
     out, remap = _rebuild(partition, fill, groups, extraction)
     design_info = _describe(entries, entry_of, remap, out, fam_hue, fam_group, opts)
     design_info["ms"] = round((time.perf_counter() - started) * 1000.0, 2)
@@ -1540,6 +1552,275 @@ def _hue_weighted(lab: np.ndarray) -> np.ndarray:
 
 
 # ---------------------------------------------------------------------------
+# 去无边色块（T-3）
+
+_FUSE_SUPPORT = 0.35  # 两块之间的边界有真实边缘支持的长度占比低于它，才算「没有边」（渐变被切开的色带）
+_FUSE_SMALL = 0.003  # 面积小于画布这么多的区域才按代价并给邻居（碎块）
+_FUSE_REF = 0.004  # 碎块的代价预算 = pal_fuse² × 它（面积 × 色差² 的单位）：面积占画布 0.4% 的碎块与邻居差 pal_fuse 以内才并，越小的放得越宽
+_FUSE_SAL = 4.0  # 碎块的代价按主体度加权（× 1 + 它 · 主体度）：脸、手上的小块难并
+_FUSE_EDGE = 1.0  # 碎块的代价按周边的边缘支持加权（× 1 + 它 · 支持比例）：轮廓清楚的小东西难并
+
+
+class _Fuser:
+    """去无边色块的并查集：每组记成员、面积、颜色和（成员颜色 × 面积）、主体度和；每组对每个邻居组记
+    [边界像素对数, 其中有真实边缘支持的个数]。"""
+
+    def __init__(self, partition: dict, limit: float):
+        extraction = partition["extraction"]
+        self.area = np.asarray(partition["area"], np.float64)
+        count = len(self.area)
+        alive = self.area > 0
+        self.limit = limit
+        self.fill = np.asarray(partition["fill"], np.float64)
+        self.root = np.arange(count)
+        self.members = {i: [i] for i in np.where(alive)[0].tolist()}
+        self.mass = self.area.copy()
+        self.total = self.fill * self.area[:, None]
+        self.sal = np.clip(np.asarray(partition["saliency"], np.float64), 0.0, 1.0) * self.area
+        self.canvas = max(float(self.area.sum()), 1.0)
+        self.version = np.zeros(count, np.int64)
+        self.adj: list[dict[int, list]] = [dict() for _ in range(count)]
+        for item in extraction["boundaries"]:
+            a, b = int(item["a"]), int(item["b"])
+            if a == b or not (alive[a] and alive[b]) or "edge_px" not in item:
+                continue
+            rec = self.adj[a].get(b)
+            if rec is None:
+                rec = [0.0, 0.0]
+                self.adj[a][b] = rec
+                self.adj[b][a] = rec
+            rec[0] += float(item["edge_px"])
+            rec[1] += float(item["supported_px"])
+
+    def colour(self, r: int) -> np.ndarray:
+        return self.total[r] / max(self.mass[r], 1e-9)
+
+    def stale(self, r: int, vr: int) -> bool:
+        return self.root[r] != r or vr != self.version[r]
+
+    def drift(self, group: list, lab: np.ndarray) -> float:
+        return float(np.max(np.linalg.norm(self.fill[group] - lab, axis=1)))
+
+    def mixed(self, r: int, s: int) -> np.ndarray:
+        return (self.total[r] + self.total[s]) / max(self.mass[r] + self.mass[s], 1e-9)
+
+    def unite(self, r: int, s: int) -> int:
+        """并 s 组和 r 组，留下较大一组的那一块。返回留下的组。"""
+        if self.mass[s] > self.mass[r]:
+            r, s = s, r
+        self.root[self.members[s]] = r
+        self.members[r] = self.members[r] + self.members.pop(s)
+        self.mass[r] += self.mass[s]
+        self.total[r] += self.total[s]
+        self.sal[r] += self.sal[s]
+        self.version[r] += 1
+        self.version[s] += 1
+        self.adj[r].pop(s, None)
+        for other, rec in self.adj[s].items():
+            if other == r:
+                continue
+            self.adj[other].pop(s, None)
+            prev = self.adj[r].get(other)
+            merged = [rec[0], rec[1]] if prev is None else [prev[0] + rec[0], prev[1] + rec[1]]
+            self.adj[r][other] = merged
+            self.adj[other][r] = merged
+        self.adj[s] = {}
+        return r
+
+    # -- 一：没有边的相邻两块
+
+    def _edgeless(self, rec) -> bool:
+        return rec[0] > 0 and rec[1] < _FUSE_SUPPORT * rec[0]
+
+    def _push_pairs(self, heap, r: int) -> None:
+        for s, rec in self.adj[r].items():
+            if self._edgeless(rec):
+                heapq.heappush(heap, (_de(self.colour(r), self.colour(s)), r, s, int(self.version[r]), int(self.version[s])))
+
+    def bands(self) -> None:
+        """从颜色最近的一对开始；并后的颜色离每个成员自己的颜色不超过 limit 才并。"""
+        heap: list = []
+        for r in list(self.members):
+            self._push_pairs(heap, r)
+        while heap:
+            _d, r, s, vr, vs = heapq.heappop(heap)
+            if self.stale(r, vr) or self.stale(s, vs):
+                continue
+            group = self.members[r] + self.members[s]
+            if self.drift(group, self.mixed(r, s)) > self.limit:
+                continue
+            self._push_pairs(heap, self.unite(r, s))
+
+    # -- 二：碎块
+
+    def _small(self, r: int):
+        """碎块 r 的 (代价, 并给哪个邻居)；不是碎块或没有邻居时 None。代价 = 面积占比 × 与邻居的色差²，
+        按主体度、周边的边缘支持加权；邻居取色差 / √(共享边界占周长的比例 + 0.05) 最小的（与 tonesplit 的碎块并法相同）。"""
+        share = self.mass[r] / self.canvas
+        if share >= _FUSE_SMALL or not self.adj[r]:
+            return None
+        perim = sum(rec[0] for rec in self.adj[r].values())
+        held = sum(rec[1] for rec in self.adj[r].values())
+        lab = self.colour(r)
+        best, best_key, best_de = None, math.inf, 0.0
+        for s, rec in self.adj[r].items():
+            de = _de(lab, self.colour(s))
+            key = de / math.sqrt(rec[0] / max(perim, 1.0) + 0.05)
+            if key < best_key:
+                best, best_key, best_de = s, key, de
+        sal = self.sal[r] / max(self.mass[r], 1e-9)
+        cost = share * best_de * best_de * (1.0 + _FUSE_SAL * sal) * (1.0 + _FUSE_EDGE * held / max(perim, 1.0))
+        return cost, best
+
+    def specks(self) -> None:
+        """代价从小到大，不超过 limit² × _FUSE_REF 的碎块并给它的邻居；邻居（大块）并后的颜色离它的成员不超过 limit。"""
+        budget = self.limit * self.limit * _FUSE_REF
+        heap = []
+        for r in list(self.members):
+            found = self._small(r)
+            if found is not None:
+                heap.append((found[0], r, int(self.version[r])))
+        heapq.heapify(heap)
+        while heap:
+            cost, r, vr = heapq.heappop(heap)
+            if cost > budget:
+                break
+            if self.stale(r, vr):
+                continue
+            found = self._small(r)
+            if found is None:
+                continue
+            if found[0] > cost + 1e-15:
+                heapq.heappush(heap, (found[0], r, vr))
+                continue
+            s = found[1]
+            if self.drift(self.members[s], self.mixed(r, s)) > self.limit:
+                continue
+            keep = self.unite(r, s)
+            for item in [keep, *self.adj[keep]]:
+                again = self._small(item)
+                if again is not None:
+                    heapq.heappush(heap, (again[0], item, int(self.version[item])))
+
+
+def fuse(partition: dict, limit: float) -> dict:
+    """去无边色块，在配色之前（palette_mode=off 时也做）：
+    一、相邻两块之间的边界（两块之间全部边界段合起来）有真实边缘支持的长度不到 _FUSE_SUPPORT 时并成一块：
+       天空、墙面、桌面这类缓渐变上被切开的色带没有边，并回去；物体的轮廓即使很淡（浅色皮肤对浅色墙），大部分长度上有边，不并。
+       从颜色最近的一对开始，并后的颜色（成员颜色按面积的均值）离每个成员自己的颜色不超过 limit 才并——
+       长渐变并成几条宽色带，而不是一个两头都不像的颜色。
+    二、碎块：面积不到 _FUSE_SMALL 的区域按代价（面积 × 与邻居的色差²，主体上、轮廓有边的加重）从小到大并给邻居，
+       代价预算 limit² × _FUSE_REF：小而与周围差不多的色块（纹理、杂斑）不单独画，小而醒目的（眼镜框、樱桃、嘴）留下。
+    边缘支持由提取记在边界上（tonesplit.mark_support），没有记的分区（material、rd）原样返回。区域编号不变：
+    并掉的区域面积记 0（与 detail.at_level 相同），留下的是较大一组的那一块（它的种类、所属材质）。不修改传入的分区。"""
+    extraction = partition.get("extraction")
+    if limit <= 0 or extraction is None or not any("support" in item for item in extraction["boundaries"]):
+        return partition
+    work = _Fuser(partition, limit)
+    before = len(work.members)
+    work.bands()
+    work.specks()
+    if len(work.members) == before:
+        return partition
+    target = work.root.copy()
+    return _fused(partition, target, {r: work.colour(r) for r in work.members})
+
+
+def _fused(partition: dict, target: np.ndarray, colours: dict) -> dict:
+    """按 target（旧区域 → 留下的区域）重建分区，编号不变，并掉的区域面积记 0；留下的区域颜色取 colours。"""
+    area = np.asarray(partition["area"], np.float64)
+    count = len(area)
+    labels = target.astype(np.int32)[partition["labels"]]
+    new_area = np.bincount(target, weights=area, minlength=count)
+    safe = np.maximum(new_area, 1e-9)
+
+    def pooled(values):
+        values = np.asarray(values, np.float64)
+        if values.ndim == 1:
+            return np.bincount(target, weights=area * values, minlength=count) / safe
+        return np.stack([np.bincount(target, weights=area * values[:, c], minlength=count) for c in range(values.shape[1])], 1) / safe[:, None]
+
+    fill = np.asarray(partition["fill"], np.float32).copy()
+    for r, lab in colours.items():
+        fill[r] = lab
+    alive = new_area > 0
+    hexes = list(partition["hex"])
+    for r in colours:
+        hexes[r] = lab_to_hex(fill[r])
+    buckets: dict[str, float] = {}
+    for i in np.where(alive)[0]:
+        buckets[hexes[i]] = buckets.get(hexes[i], 0.0) + float(new_area[i])
+    tot = float(new_area.sum()) + 1e-6
+    palette = [{"hex": key, "ratio": round(value / tot, 4)} for key, value in sorted(buckets.items(), key=lambda item: -item[1])]
+    extraction = partition["extraction"]
+    regions = []
+    for item in extraction["regions"]:
+        i = int(item["id"])
+        if not alive[i]:
+            continue
+        new = dict(item)
+        new["area"] = float(new_area[i])
+        if i in colours:
+            new["lab"] = [round(float(v), 4) for v in fill[i]]
+            new["hex"] = hexes[i]
+        material = int(target[int(item.get("material", i))])
+        new["material"] = material
+        if material == i and new.get("kind") == "shade":
+            new["kind"] = "material"
+        parent = int(item.get("parent", -1))
+        if parent >= 0:
+            parent = int(target[parent])
+            new["parent"] = parent if parent != i else -1
+        regions.append(new)
+    bounds: dict[tuple[int, int], dict] = {}
+    for item in extraction["boundaries"]:
+        a, b = int(target[item["a"]]), int(target[item["b"]])
+        if a == b:
+            continue
+        pair = (min(a, b), max(a, b))
+        prev = bounds.get(pair)
+        if prev is None:
+            new = dict(item)
+            new["a"], new["b"] = pair
+            bounds[pair] = new
+            continue
+        prev["length"] = float(prev.get("length", 0.0)) + float(item.get("length", 0.0))
+        if item["type"] == "material":
+            prev["type"] = "material"
+        if item.get("lined"):
+            prev["lined"] = True
+        if "edge_px" in item:
+            prev["edge_px"] = float(prev.get("edge_px", 0.0)) + float(item["edge_px"])
+            prev["supported_px"] = float(prev.get("supported_px", 0.0)) + float(item["supported_px"])
+            prev["support"] = round(prev["supported_px"] / max(prev["edge_px"], 1e-9), 4)
+    out = dict(partition)
+    out.update(
+        {
+            "labels": labels,
+            "fill": fill,
+            "mean": pooled(partition["mean"]).astype(np.float32),
+            "area": new_area,
+            "saliency": pooled(partition["saliency"]).astype(np.float32),
+            "chroma": pooled(partition["chroma"]).astype(np.float32),
+            "hex": hexes,
+            "palette": palette,
+            "region_count": int(np.count_nonzero(alive)),
+            "previews": {**partition["previews"], "l1": _paint(labels, fill)},
+            "extraction": {
+                **extraction,
+                "regions": regions,
+                "boundaries": list(bounds.values()),
+                "materials": int(sum(1 for item in regions if item["kind"] == "material")),
+                "shade_parts": int(sum(1 for item in regions if item["kind"] == "shade")),
+                "details": int(sum(1 for item in regions if item.get("layer") == "detail")),
+                "fused": int(count - np.count_nonzero(alive) - np.count_nonzero(np.asarray(partition["area"]) <= 0)),
+            },
+        }
+    )
+    return out
+
+
+# ---------------------------------------------------------------------------
 # 八：同色相邻合并
 
 
@@ -1558,7 +1839,8 @@ def _pairs(labels: np.ndarray, extraction: dict | None) -> list[tuple[int, int, 
     return [(int(k // count), int(k % count), "none", float(c)) for k, c in zip(uniq.tolist(), num.tolist())]
 
 
-def _merge_groups(count: int, pairs, entry_of, alive) -> np.ndarray:
+def _merge_groups(count: int, pairs, entry_of, alive, cross: bool = False) -> np.ndarray:
+    """同色相邻的区域并成一组；材质边两侧不并，除非 cross（不描轮廓线、做了去无边色块时：同色的两块画出来本来就看不出边）。"""
     root = np.arange(count)
 
     def find(x):
@@ -1568,7 +1850,7 @@ def _merge_groups(count: int, pairs, entry_of, alive) -> np.ndarray:
         return x
 
     for a, b, kind, _length in pairs:
-        if kind == "material" or not (alive[a] and alive[b]):
+        if (kind == "material" and not cross) or not (alive[a] and alive[b]):
             continue
         if entry_of[a] != entry_of[b] or entry_of[a] < 0:
             continue
