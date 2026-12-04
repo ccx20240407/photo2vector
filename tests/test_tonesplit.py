@@ -1,4 +1,4 @@
-"""色调分离分区（T-1，stage3/tonesplit.py）的合成图测试。"""
+"""色调分离分区（T-1、T-2，stage3/tonesplit.py）的合成图测试。"""
 
 import numpy as np
 
@@ -25,29 +25,39 @@ def _materials(part):
     return [r for r in regions if r["kind"] == "material"], [r for r in regions if r["kind"] == "shade"]
 
 
-def test_smooth_gradient_is_one_region():
-    # 天空式的缓渐变（整幅约 0.15 的色差，与假轮廓尺子的标定相同）：等值线把它切成好几条，去色带要并回一块
-    h, w = 200, 320
+def _gradient(left, right, h=200, w=320):
     t = np.linspace(0.0, 1.0, w, dtype=np.float32)[None, :, None]
-    rgb = (1 - t) * np.array([0.30, 0.50, 0.85]) + t * np.array([0.55, 0.72, 0.95])
-    lab = _lab(np.broadcast_to(rgb, (h, w, 3)))
-    part = build(lab, np.zeros((h, w), np.float32), [], _params())
-    assert part["region_count"] == 1
+    rgb = (1 - t) * np.array(left) + t * np.array(right)
+    return _lab(np.broadcast_to(rgb, (h, w, 3)))
 
 
-def test_long_gradient_is_at_most_two_flat_areas():
-    # 从深蓝到近白的长渐变：至多一块受光、一块背光，不是一条条色带
-    h, w = 200, 320
-    t = np.linspace(0.0, 1.0, w, dtype=np.float32)[None, :, None]
-    rgb = (1 - t) * np.array([0.20, 0.35, 0.75]) + t * np.array([0.80, 0.88, 0.98])
-    lab = _lab(np.broadcast_to(rgb, (h, w, 3)))
-    part = build(lab, np.zeros((h, w), np.float32), [], _params())
+def test_smooth_gradient_is_at_most_two_bands():
+    # 天空式的缓渐变（整幅约 0.17 的色差）：等值线把它切成好几条，去色带并回去，只留跨度不超过 ts_band_span 的宽带
+    lab = _gradient([0.30, 0.50, 0.85], [0.55, 0.72, 0.95])
+    part = build(lab, np.zeros(lab.shape[:2], np.float32), [], _params())
     assert part["region_count"] <= 2
-    materials, shades = _materials(part)
-    assert len(materials) == 1 and len(shades) <= 1
+    # 色带是竖直的条，不是碎块
+    labels = part["labels"]
+    assert all(len(np.unique(labels[:, x])) == 1 for x in range(0, labels.shape[1], 8))
 
 
-def test_shaded_disc_on_ground_is_disc_plus_at_most_one_shade():
+def test_long_gradient_is_a_few_wide_bands_each_true_to_its_colour():
+    # 从深蓝到近白的长渐变（约 0.42）：不是一条条窄色带（草稿每 0.045 一条），也不是一块平均色（整块失真）；
+    # 每条带所含格子平均色的跨度不超过 ts_band_span（像素的跨度再多一个格子宽），带数约为 总跨度 / ts_band_span
+    lab = _gradient([0.20, 0.35, 0.75], [0.80, 0.88, 0.98])
+    part = build(lab, np.zeros(lab.shape[:2], np.float32), [], _params())
+    labels = part["labels"]
+    span = float(TS_DEFAULTS["ts_band_span"])
+    assert 2 <= part["region_count"] <= int(np.ceil(0.43 / span)) + 1
+    for region in np.unique(labels):
+        cols = lab[labels == region]
+        assert np.linalg.norm(cols.max(axis=0) - cols.min(axis=0)) <= 1.5 * span
+    # 每条带至多偏离平均色 ts_band_span / 2 左右：整块涂平均色仍不失真
+    means = np.stack([lab[labels == r].mean(axis=0) for r in range(labels.max() + 1)])
+    assert np.percentile(np.linalg.norm(lab - means[labels], axis=-1), 95) < 0.06
+
+
+def test_shaded_disc_on_ground_keeps_ball_apart_with_few_tones():
     h, w = 260, 260
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
     rgb = np.ones((h, w, 3), np.float32) * np.array([0.85, 0.86, 0.88], np.float32)
@@ -65,14 +75,62 @@ def test_shaded_disc_on_ground_is_disc_plus_at_most_one_shade():
     sal = inside.astype(np.float32)
     part = build(lab, sal, [], _params())
     labels = part["labels"]
-    materials, shades = _materials(part)
+    _materials_, shades = _materials(part)
     assert len(shades) <= 1
-    # 地面一块，球（受光部）一块
-    assert len(materials) == 2
+    # 地面一块；球的明度跨约 0.33，分成至多三个色调，都不和地面并
     ground = np.bincount(labels[~inside]).argmax()
+    assert np.mean(labels[~inside] == ground) > 0.98
     # 球的轮廓上可以有一两个像素的出入
     assert np.mean(labels[inside] == ground) < 0.02
-    assert np.mean(labels[~inside] == ground) > 0.98
+    ball = np.unique(labels[inside], return_counts=True)
+    assert np.sum(ball[1] > 0.01 * inside.sum()) <= 3
+
+
+def test_merge_threshold_decides_what_stays_apart():
+    # 只差明度的两块平涂：色差不到 ts_merge 并成一块，超过就分开；调高门槛就并
+    h, w = 120, 200
+
+    def halves(d):
+        lab = np.empty((h, w, 3), np.float32)
+        lab[:, : w // 2] = (0.60, 0.02, 0.03)
+        lab[:, w // 2 :] = (0.60 + d, 0.02, 0.03)
+        return lab
+
+    sal = np.zeros((h, w), np.float32)
+    assert build(halves(0.04), sal, [], _params())["region_count"] == 1
+    assert build(halves(0.09), sal, [], _params())["region_count"] == 2
+    assert build(halves(0.09), sal, [], _params(ts_merge=0.1))["region_count"] == 1
+
+
+def test_close_colours_of_different_hue_stay_apart():
+    # 偏暖的浅肤色贴着偏冷的浅天空（海灘的手和背景）：OKLab 色差只有 0.058，不到门槛；
+    # 但色相不同比只差明暗更像两样东西（色差里 a、b 乘 ts_ab_weight），所以分开。ts_ab_weight=1 时就并了
+    h, w = 120, 200
+    rgb = np.empty((h, w, 3), np.float32)
+    rgb[:, : w // 2] = (0.95, 0.89, 0.82)
+    rgb[:, w // 2 :] = (0.84, 0.88, 0.95)
+    lab = _lab(rgb)
+    sal = np.zeros((h, w), np.float32)
+    assert build(lab, sal, [], _params())["region_count"] == 2
+    assert build(lab, sal, [], _params(ts_ab_weight=1.0))["region_count"] == 1
+
+
+def test_region_count_follows_the_picture():
+    # 块数是颜色门槛的结果：两种颜色的图两块，十二种颜色分明的方块十三块，没有固定的预算
+    rng = np.random.default_rng(0)
+    h, w = 300, 400
+    rgb = np.ones((h, w, 3), np.float32) * 0.85
+    rgb[:, w // 2 :] = (0.30, 0.45, 0.70)
+    sal = np.zeros((h, w), np.float32)
+    assert build(_lab(rgb), sal, [], _params())["region_count"] == 2
+    rgb = np.ones((h, w, 3), np.float32) * 0.85
+    cols = rng.random((12, 3)) * 0.7 + 0.1
+    k = 0
+    for i in range(3):
+        for j in range(4):
+            rgb[30 + i * 90 : 80 + i * 90, 30 + j * 95 : 80 + j * 95] = cols[k]
+            k += 1
+    assert build(_lab(rgb), sal, [], _params())["region_count"] == 13
 
 
 def test_equal_lightness_different_hue_are_two_regions():

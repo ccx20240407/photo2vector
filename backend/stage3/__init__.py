@@ -52,7 +52,7 @@ DEFAULTS = {
     "dust_scale": 1.0,
     "albedo_group": 0.40,
     "shade_threshold": 0.13,
-    # 分块后端："material" 固有色分区 + 阴影块；"tone" 色调分离分区（等值线切块再收拾，见 stage3/tonesplit.py）；
+    # 分块后端："material" 固有色分区 + 阴影块；"tone" 色调分离分区（细分色阶的格子按颜色差合并，见 stage3/tonesplit.py）；
     # "auto" 按图在 material 和 tone 之间选（两个连续统计量的得分，见 stage3/autoselect.py）；"rd" 率失真合并；"legacy" 旧的主体分区 + 定额合并。
     "partition_mode": "rd",
     # 色块几何："arcs" 共享边界弧（每段边界只拟合一次）；"stack" 旧的逐区域描轮廓叠纸。
@@ -66,7 +66,7 @@ DEFAULTS = {
     **TIDY_DEFAULTS,
     **RD_DEFAULTS,
     **MT_DEFAULTS,
-    # 色调分离分区（T-1，只在 partition_mode="tone" 或 auto 选中 tone 时起作用），参数见 stage3/tonesplit.py
+    # 色调分离分区（T-1、T-2，只在 partition_mode="tone" 或 auto 选中 tone 时起作用），参数见 stage3/tonesplit.py
     **TS_DEFAULTS,
     # 分析用的影调校正（P-2，只在 material 分区时起作用）：暗调的图先拉开暗部再找形状，颜色仍取原图；
     # tn_strength=0（默认）关闭，与之前逐位相同。参数见 stage3/tone.py

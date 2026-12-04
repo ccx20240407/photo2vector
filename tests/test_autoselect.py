@@ -1,4 +1,4 @@
-"""P-3：分区方式按图选择（stage3/autoselect.py）与色调分离分区的块数预算（stage3/tonesplit.py）的合成图测试。"""
+"""P-3：分区方式按图选择（stage3/autoselect.py）与色调分离分区的块数（stage3/tonesplit.py）的合成图测试。"""
 
 import numpy as np
 
@@ -90,19 +90,16 @@ def _squares(n_side=(3, 4), h=300, w=400, seed=0):
     return rgb
 
 
-def test_budget_keeps_distinct_things_and_bound_is_a_hard_cap():
+def test_distinct_things_stay_and_bound_is_a_hard_cap():
     lab = _lab(_squares())
     sal = np.zeros(lab.shape[:2], np.float32)
-    # 12 块颜色分明的方块 + 背景：预算不会为凑数去并它们（上限 160 远没到）
+    # 12 块颜色分明的方块 + 背景：块数由颜色门槛定，不会为凑数去并它们
     part = build(lab, sal, [], _params())
     assert part["region_count"] == 13
-    assert part["extraction"]["tonesplit"]["budget"]["regions"] == 13
-    # 上限永远做到（比 ts_min_regions 优先）
+    assert part["extraction"]["tonesplit"]["counts"]["fine"] == 13
+    # 上限永远做到
     capped = build(lab, sal, [], _params(ts_max_regions=5))
     assert capped["region_count"] == 5
-    # ts_budget=0 是旧做法：正好并到上限，不记预算
-    old = build(lab, sal, [], _params(ts_budget=0.0, ts_max_regions=5))
-    assert old["region_count"] == 5 and old["extraction"]["tonesplit"]["budget"] is None
 
 
 def _faint_pairs(amp=0.1, h=300, w=400, seed=2):
@@ -121,15 +118,16 @@ def _kept(labels, spots):
     return [bool(labels[y + 8, x + 8] != labels[y - 10, x - 10]) for y, x in spots]
 
 
-def test_budget_is_spent_on_the_subject():
+def test_cap_spends_regions_on_the_subject():
     lab, sal, spots = _faint_pairs()
-    part = build(lab, sal, [], _params(ts_min_regions=2))
-    kept = _kept(part["labels"], spots)
-    # 同样的色斑：主体上的留下，背景上的并掉
+    # 四块色斑都与灰底明显不同，按颜色都留着
+    assert _kept(build(lab, sal, [], _params())["labels"], spots) == [True] * 4
+    # 上限逼着合并时：主体上的留下，背景上的先并掉
+    kept = _kept(build(lab, sal, [], _params(ts_max_regions=3))["labels"], spots)
     assert kept[:2] == [True, True]
     assert kept[2:] == [False, False]
     # 合并代价不按主体加权时，主体上的色斑也会被并掉
-    flat = _kept(build(lab, sal, [], _params(ts_min_regions=2, ts_cap_sal=0.0))["labels"], spots)
+    flat = _kept(build(lab, sal, [], _params(ts_max_regions=3, ts_cap_sal=0.0))["labels"], spots)
     assert sum(flat[:2]) < 2
 
 
