@@ -108,7 +108,12 @@ def build(
     energy_norm: np.ndarray | None = None,
     cache_token: tuple | None = None,
     raw_lab: np.ndarray | None = None,
+    paint_lab: np.ndarray | None = None,
+    paint_raw: np.ndarray | None = None,
 ) -> dict:
+    """paint_lab / paint_raw：影调校正（stage3/tone.py）时传入的原图（去纹理图 / 原图，未校正），
+    这时 lab / raw_lab 是校正过的分析用副本：合并、阴影块、细节在分析副本上判断；区域、细节的颜色，
+    以及按线性光照比的阴影检验（受光 / 背光的物理比例，非线性的影调曲线会破坏它）都用原图。不给时与之前逐位相同。"""
     opts = {**RD_DEFAULTS, **MT_DEFAULTS}
     opts.update({key: params[key] for key in opts if key in params})
     lab = np.ascontiguousarray(lab, dtype=np.float32)
@@ -137,11 +142,13 @@ def build(
             feat = raw
     bands = _band_sums(basins, feat)
     tex_hist = None
+    plab = lab if paint_lab is None else np.ascontiguousarray(paint_lab, dtype=np.float32)
+    praw = raw_lab if paint_lab is None else paint_raw
     if texture.enabled(opts):
-        # 纹理取自原图（去纹理的图里纹样已被抹掉）；没给原图时退回去纹理的图。
-        source = lab
-        if raw_lab is not None:
-            source = np.asarray(raw_lab, np.float32)
+        # 纹理取自原图（去纹理的图里纹样已被抹掉）；没给原图时退回去纹理的图。纹理门槛按原图标定，不用校正过的副本。
+        source = plab
+        if praw is not None:
+            source = np.asarray(praw, np.float32)
             if source.shape[:2] != lab.shape[:2]:
                 source = cv2.resize(source, (lab.shape[1], lab.shape[0]), interpolation=cv2.INTER_AREA)
         tex_hist = texture.histograms(basins, texture.fields(source, opts))
@@ -170,17 +177,21 @@ def build(
     fine_n = int(fine.max()) + 1
     fine_px = fine[basins]
     # 二：受光 / 背光并成同一材质。
-    rgb_lin = _linear(lab)
-    cross = _cross(fine_px, rgb_lin, lab)
-    stats = _region_stats(lab, fine_px, fine_n)
+    rgb_lin = _linear(plab)
+    cross = _cross(fine_px, rgb_lin, plab)
+    stats = _region_stats(plab, fine_px, fine_n)
     group, evidence = _shadow_groups(fine_n, cross, stats, opts, _pair_dams(fine, heavy["links"]))
     # 三：每个材质里分出阴影块。
     final_of_basin, kinds, parents, levels_of = _shade_parts(fine, group, basins, lab, heavy["links"], opts)
     final = final_of_basin[basins]
     region_n = int(final.max()) + 1
     colors = _medians(lab, final, region_n)
+    paint = None
+    if paint_lab is not None:
+        paint = (plab, praw, _medians(plab, final, region_n))
     # 五：第二轮（细节层）：平涂与原图差得多、成片的地方挖成细节，叠在所属色块上（见 stage3/detail.py）
-    final, colors, kinds, parents, levels_of, layers = detail.carve(final, colors, lab, raw_lab, saliency, kinds, parents, levels_of, opts, dams)
+    final, colors, kinds, parents, levels_of, layers = detail.carve(final, colors, lab, raw_lab, saliency, kinds, parents, levels_of, opts, dams,
+                                                                    paint=paint)
     region_n = len(colors)
     area = np.bincount(final.ravel(), minlength=region_n).astype(np.float64)
     smean = np.bincount(final.ravel(), weights=saliency.ravel().astype(np.float64), minlength=region_n) / np.maximum(area, 1.0)
@@ -192,7 +203,7 @@ def build(
         for ev in evidence
         if ev.get("cast")
     }
-    extraction = _describe(lab, rgb_lin, final, region_n, colors, area, smean, kinds, parents, levels_of, opts, cast_edges, layers)
+    extraction = _describe(plab, rgb_lin, final, region_n, colors, area, smean, kinds, parents, levels_of, opts, cast_edges, layers)
     extraction["fine_regions"] = fine_n
     if tex_hist is not None:
         # 每个最终区域的纹理强度（细、中、粗三个尺度，0 为无纹理），记在区域信息里供绘制层（如纹样规整）使用。
@@ -204,11 +215,11 @@ def build(
     extraction["shadow_links"] = evidence
     previews = {
         "p0": heavy["p0_rgb"],
-        "l0": _paint(levels["20"][basins], _means(lab, levels["20"][basins], int(levels["20"].max()) + 1)),
+        "l0": _paint(levels["20"][basins], _means(plab, levels["20"][basins], int(levels["20"].max()) + 1)),
         "l1": _paint(final, colors),
-        "level_5": _paint(levels["5"][basins], _means(lab, levels["5"][basins], int(levels["5"].max()) + 1)),
-        "level_20": _paint(levels["20"][basins], _means(lab, levels["20"][basins], int(levels["20"].max()) + 1)),
-        "level_fine": _paint(fine_px, _means(lab, fine_px, fine_n)),
+        "level_5": _paint(levels["5"][basins], _means(plab, levels["5"][basins], int(levels["5"].max()) + 1)),
+        "level_20": _paint(levels["20"][basins], _means(plab, levels["20"][basins], int(levels["20"].max()) + 1)),
+        "level_fine": _paint(fine_px, _means(plab, fine_px, fine_n)),
         # 纯固有色：阴影块涂成所属材质的颜色（材质的标签就是它自己受光部的标签）
         "materials": _paint(np.asarray(parents, np.int32)[final], colors),
         "boundaries": _boundary_preview(final, colors, extraction["boundaries"]),

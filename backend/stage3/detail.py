@@ -110,20 +110,25 @@ def references(lab: np.ndarray, raw_lab: np.ndarray | None, opts: dict) -> tuple
     return ref.astype(np.float32), det.astype(np.float32)
 
 
-def carve(final, colors, lab, raw_lab, saliency, kinds, materials, levels, opts, dams=None):
+def carve(final, colors, lab, raw_lab, saliency, kinds, materials, levels, opts, dams=None, paint=None):
     """在最终标签图上挖出细节区域（新 id 接在后面）。
 
     返回 (标签图, 颜色, kinds, materials, shade_levels, layers)。layers 每个区域一项
     {"layer": base/detail, "parent": 父区域（-1 无）, "detail_level": 层级}。不改传入的数组。
-    dams：阶段二笔画的折线（工作尺寸），轮廓落在笔画附近也算有边缘支持，并且优先收下。"""
+    dams：阶段二笔画的折线（工作尺寸），轮廓落在笔画附近也算有边缘支持，并且优先收下。
+    paint：影调校正时为 (原去纹理图, 原图, 各区域的原图颜色)，这时 lab / raw_lab / colors 是分析用副本：
+    找细节、判对比都在副本上；返回的颜色从原图取，「只差明暗」的判断（色相、C/L 之比）也用原图颜色。"""
     count = len(colors)
     layers = [
         {"layer": "base", "parent": -1 if materials[i] == i else int(materials[i]), "detail_level": 0} for i in range(count)
     ]
     kinds, materials, levels = list(kinds), list(materials), list(levels)
     if not enabled(opts):
-        return final, colors, kinds, materials, levels, layers
+        return final, (colors if paint is None else paint[2]), kinds, materials, levels, layers
     ref, det = references(lab, raw_lab, opts)
+    if paint is not None:
+        p_lab, p_ref = paint[0], references(paint[0], paint[1], opts)[0]
+        p_colors = np.asarray(paint[2], np.float32).copy()
     edge = _edge_map(ref, max(lab.shape[:2]))
     ink = np.zeros(lab.shape[:2], bool)
     if dams:
@@ -164,8 +169,11 @@ def carve(final, colors, lab, raw_lab, saliency, kinds, materials, levels, opts,
             labels[y0:y1, x0:x1][mask] = new
             taken[y0:y1, x0:x1] |= mask
             colors = np.vstack([colors, cand["color"][None, :].astype(np.float32)])
+            if paint is not None:
+                shown = np.median(p_ref[y0:y1, x0:x1][mask], axis=0).astype(np.float32)
+                p_colors = np.vstack([p_colors, shown[None, :]])
             # 色带没有真实边缘，总按只差明暗处理（不描线）
-            tonal = cand["band"] or _tonal(cand["color"], colors[p])
+            tonal = cand["band"] or (_tonal(cand["color"], colors[p]) if paint is None else _tonal(p_colors[new], p_colors[p]))
             kinds.append("detail")
             materials.append(int(materials[p]) if tonal else new)
             levels.append(0)
@@ -181,6 +189,10 @@ def carve(final, colors, lab, raw_lab, saliency, kinds, materials, levels, opts,
             vals = lab[labels == p]
             if len(vals):
                 colors[p] = np.median(vals, axis=0)
+                if paint is not None:
+                    p_colors[p] = np.median(p_lab[labels == p], axis=0)
+    if paint is not None:
+        colors = p_colors
     return labels, colors, kinds, materials, levels, layers
 
 

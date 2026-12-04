@@ -28,6 +28,8 @@ from stage3.saliency import compute as compute_saliency
 from stage3.scene import SCENE_VERSION, check_scene, load_scene, save_scene  # noqa: F401
 from stage3.detail import DT_INTS, DT_RANGES
 from stage3.texture import TX_RANGES
+from stage3 import tone as tone_curve
+from stage3.tone import TN_DEFAULTS, TN_RANGES
 from stage3.tidy import TIDY_DEFAULTS, TIDY_INTS, TIDY_RANGES
 from stage3.tidy import key as tidy_key
 from stage3.tidy import support_for
@@ -59,6 +61,9 @@ DEFAULTS = {
     **TIDY_DEFAULTS,
     **RD_DEFAULTS,
     **MT_DEFAULTS,
+    # 分析用的影调校正（P-2，只在 material 分区时起作用）：暗调的图先拉开暗部再找形状，颜色仍取原图；
+    # tn_strength=0（默认）关闭，与之前逐位相同。参数见 stage3/tone.py
+    **TN_DEFAULTS,
     # 配色（D-2）："design" 按色系 × 明度档重新配色，参数见 stage3/palette.py；"off"（默认）原样用分区的颜色。
     **PAL_DEFAULTS,
     # 描线（D-4）："strokes" 阶段二笔画（默认，旧行为）；"outline" 轮廓线取共享弧，参数见 stage3/outline.py
@@ -76,7 +81,9 @@ _ILLUSTRATION = {"partition_mode": "material", "palette_mode": "design", "line_m
                  # 规整尺度 6、细结构保护放宽；无支持的边界再放宽规整（D-3′），隐藏段拉直
                  "tidy_scale": 4.0, "geo_scale": 6.0, "tidy_fit_thin": 1.2, "tidy_boost": 0.6, "tidy_hidden": 1,
                  # 两轮提取（F-1）：固有色分区之后再提一层细节（含细节里的细节），参数见 stage3/detail.py
-                 "dt_levels": 2}
+                 "dt_levels": 2,
+                 # 分析用的影调校正（P-2）：明度中位数低于 0.40 的图按明度分布拉开有轮廓的暗部再分区、找细节，颜色取原图
+                 "tn_strength": 1.0}
 PRESETS = {
     "faithful": {},
     "illustration": dict(_ILLUSTRATION),
@@ -152,6 +159,7 @@ _RANGES = {
     "mt_raw_band": (0.0, 1.0),
     **TX_RANGES,
     **DT_RANGES,
+    **TN_RANGES,
     "detail_level": (0, 2),
     **PAL_RANGES,
     **OUTLINE_RANGES,
@@ -243,6 +251,7 @@ EXTRACT_KEYS = frozenset(
     {"partition_mode", "palette_k", "bg_simplify", "fg_detail", "dust_scale", "albedo_group", "shade_threshold"}
     | set(RD_DEFAULTS)
     | set(MT_DEFAULTS)
+    | set(TN_DEFAULTS)
 )
 DRAW_KEYS = frozenset(
     {
@@ -518,7 +527,7 @@ def _routing(paths, lab, saliency, display_size, source_key: str, paths_key: str
 
 
 def _partition_key(params: dict) -> tuple:
-    extra = tuple(round(float(params[key]), 5) for key in MT_DEFAULTS) if params["partition_mode"] == "material" else ()
+    extra = tuple(round(float(params[key]), 5) for key in (*MT_DEFAULTS, *TN_DEFAULTS)) if params["partition_mode"] == "material" else ()
     return (
         params["partition_mode"],
         *(round(float(params[key]), 4) for key in RD_DEFAULTS),
@@ -546,8 +555,20 @@ def _regions(lab, saliency, measured, params, source_key: str, paths_key: str, w
     extra = {}
     if params["partition_mode"] == "material" and source_rgb is not None:
         extra["raw_lab"] = _source_lab(source_rgb, work_size)
+    curve = None
+    if params["partition_mode"] == "material":
+        # 影调校正（P-2）：曲线按原图的明度分布定；恒等时为 None，整段跳过
+        curve = tone_curve.plan(extra.get("raw_lab", lab), params)
+    if curve is not None:
+        # 分区在校正过的副本上做，原图作为 paint_*（取色、线性光照比的阴影检验）
+        extra["paint_lab"], extra["paint_raw"] = lab, extra.get("raw_lab")
+        if "raw_lab" in extra:
+            extra["raw_lab"] = curve.apply(extra["raw_lab"])
+        if token is not None:
+            # 过分割的缓存跟着曲线走（同一张图换强度或斜率上下限，曲线就不同）
+            token = (*token, "tone", curve.key())
     partition = build_partition(
-        lab,
+        lab if curve is None else curve.apply(lab),
         saliency,
         dam_polylines(measured),
         params,
@@ -555,6 +576,8 @@ def _regions(lab, saliency, measured, params, source_key: str, paths_key: str, w
         cache_token=token,
         **extra,
     )
+    if curve is not None and partition.get("extraction") is not None:
+        partition["extraction"]["tone"] = curve.summary()
     if source_key and paths_key:
         with _LOCK:
             _REGION[key] = partition
