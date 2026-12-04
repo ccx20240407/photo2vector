@@ -96,6 +96,20 @@ _STAGE3_CONTROLS = [
         "requires": {"partition_mode": ["rd"]},
     },
     {
+        "key": "dt_budget", "label": "细节数量上限", "kind": "range", "step": 5, "max": 100,
+        "hint": "每张图最多提多少个细节色块（嘴、眼、高光这类叠在大色块上的小块）。0 关闭细节层。",
+        "requires": {"partition_mode": ["material"]},
+    },
+    {
+        "key": "detail_level", "label": "细节层", "kind": "range", "step": 1,
+        "hint": "0 只画大色块；1 加上细节；2 再加细节里的细节。去掉的细节露出下面大色块的颜色。",
+        "requires": {"partition_mode": ["material"]},
+    },
+    {
+        "key": "tidy_scale", "label": "轮廓光滑度", "kind": "range", "step": 0.5, "max": 12,
+        "hint": "抹平锯齿状轮廓的力度。越大越光滑，形状离原图也越远；0 不处理。",
+    },
+    {
         "key": "geo_scale", "label": "轮廓概括度", "kind": "range", "step": 0.5,
         "hint": "色块边界的概括尺度（长边 1024 时的像素）。越大，轮廓越规整、越几何；0 保持原样。",
     },
