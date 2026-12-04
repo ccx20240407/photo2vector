@@ -13,6 +13,10 @@
 - 七：总色数：预算 = 不同固有色数 + 4，硬上限 = min(pal_colors, 7 × 画面里的色相组数)（色相少、只差明暗的画面用不满 20 种）；
   超出时按 Ward 代价合并，保真优先于预算。
 - 八：重新上色后，相邻、同色、且不隔着材质边（阴影边；rd 分区没有边界类型，只看相邻）的区域并成一块。
+- 相邻：提取时颜色分得清的两个相邻区域（色差至少 pal_adj_de；主要差在明暗、又没有线稿隔开的至少 pal_keep_de），配色后色差至少保住提取时的 pal_adj_keep 倍、明暗方向不反
+  （不把头发配成皮肤的颜色）：拟合明度档后，不满足的一侧换档或自成一档；凑总色数时，让相邻的一对不再满足的合并
+  按这一对中较轻一侧的权重计入损失：预算内这样的合并不做（宁可合并不相邻的颜色）；超出硬上限、不得不合并时，
+  它比让区域不保真的合并代价小（_ADJ_LOSS），保真优先。
 - 九：细节层（两轮提取的第二轮）的细节最后单独检查：细节和它的父区域用严格的保真界限（不因面积小放宽、不多提色度），
   细节与父区域配色后明暗方向不反、对比不低于提取时的 0.7 倍；不满足时先复用满足条件的已有颜色，没有才另开一种。
 """
@@ -37,7 +41,9 @@ from stage3.edge_routing import lab_to_hex
 # pal_hue_tol 彩色区域配色后与提取色的最大色相差（度），色度也不许掉到一半以下（180 关闭）；
 # pal_fid_de、pal_fid_l 配色后与提取色的最大 OKLab 色差、最大明度差（小区域放宽、主体收紧，见 _Fidelity；1 即关闭），
 # pal_fid_c 彩色区域配色后色度最多掉多少（比例）；pal_step_fit 定明度档数时每个区域的明度容差占 pal_fid_l 的比例；
-# pal_detail_colors 细节层的细节复用不了已有颜色时，总色数在 pal_colors 之上最多再加几种。
+# pal_detail_colors 细节层的细节复用不了已有颜色时，总色数在 pal_colors 之上最多再加几种；
+# pal_adj_de 相邻区域的提取色差至少这么大时（主要差在明暗、又没有线稿隔开的两块要到 pal_keep_de），配色后要保住其中的 pal_adj_keep 倍
+# （不低于 _ADJ_FLOOR）、明暗方向不反（0 关闭）。
 PAL_DEFAULTS = {
     "palette_mode": "off",
     "pal_families": 6,
@@ -64,6 +70,8 @@ PAL_DEFAULTS = {
     "pal_fid_l": 0.08,
     "pal_fid_c": 0.3,
     "pal_step_fit": 0.5,
+    "pal_adj_de": 0.035,
+    "pal_adj_keep": 0.5,
 }
 
 PAL_RANGES = {
@@ -89,6 +97,8 @@ PAL_RANGES = {
     "pal_fid_l": (0.01, 1.0),
     "pal_fid_c": (0.0, 1.0),
     "pal_step_fit": (0.1, 10.0),
+    "pal_adj_de": (0.0, 1.0),
+    "pal_adj_keep": (0.0, 1.0),
 }
 PAL_INTS = {"pal_families", "pal_steps", "pal_colors", "pal_budget", "pal_detail_colors", "pal_accents"}
 PAL_MODES = {"off", "design"}
@@ -121,6 +131,13 @@ _DET_LIFT, _DET_LIFT_ABS = 0.25, 0.01  # 细节及其父区域配色后的色度
 _DET_KEEP = 0.7  # 细节与父区域配色后的对比（ΔE）至少是提取时的这么多倍
 _DET_FLOOR = 0.05  # 且不低于它（比提取时还小的除外）
 _DET_DIR = 0.02  # 提取时明度差超过它的细节，配色后明暗方向不许反
+_ADJ_LEN = 0.005  # 相邻两块的公共边界至少这么长（占对角线）才要求配色后保住差别（pal_adj_de）
+_ADJ_FLOOR = 0.025  # 相邻两块配色后的色差至少保住这么多（比提取时还小的除外）
+_ADJ_VISIBLE, _ADJ_GONE = 0.035, 0.015  # 统计用：提取色差不小于前者、配色后小于后者的相邻对算「边界消失」
+_ADJ_SAL = 0.5  # 主要差在明暗的相邻两块，有线稿隔开、且至少一侧主体度不低于它，才按 pal_adj_de 算分得清
+_ADJ_REUSE = 0.01  # 拆开相邻两块时，复用的档离区域的颜色最多比原来远这么多，否则自成一档
+_CATEGORY_LOSS = 2.0  # 凑总色数时，中性 / 彩色互换的成员按这么多倍权重计入损失
+_ADJ_LOSS = 0.1  # 凑总色数时，相邻一对分不清的损失 = 较轻一块的权重 × 它（远比区域不保真轻：超出硬上限时保真优先）
 
 
 def key(params: dict) -> tuple:
@@ -224,10 +241,18 @@ def design(partition: dict, params: dict) -> tuple[dict, dict | None]:
         if kind != "shadow" and alive[a] and alive[b] and length >= _KEEP_LEN * diag
         and _de(color[a], color[b]) >= float(opts["pal_keep_de"])
     ]
+    # 相邻、提取时分得清的两块：配色后要保住差别（见 _Keeps）；上面的 conflicts 也在其中（至少不许同色）
+    # 线稿隔开的不同材质（主体上的）：主要差在明暗也算分得清
+    lined = frozenset(
+        (min(int(item["a"]), int(item["b"])), max(int(item["a"]), int(item["b"])))
+        for item in (extraction["boundaries"] if extraction is not None else ())
+        if item.get("lined") and item["type"] == "material" and max(sal[int(item["a"])], sal[int(item["b"])]) >= _ADJ_SAL
+    )
+    keeps = _Keeps(color, weight, pairs, conflicts, alive & ~cool, diag, opts, is_shade, parent, lined)
     for entry in entries:
         _finish(entry, opts)
     _repair(entries, entry_of, color, weight, lit & ~accent & ~cool, faithful, opts)
-    _keep_contrast(entries, entry_of, color, weight, conflicts, faithful, opts)
+    _keep_contrast(entries, entry_of, color, weight, keeps, faithful, opts)
     # 五：阴影
     # darken 策略的全部阴影，以及 cool 策略下被排除的大块「阴影」，都按同色系压暗
     if np.any(is_shade & ~cool):
@@ -265,14 +290,14 @@ def design(partition: dict, params: dict) -> tuple[dict, dict | None]:
     def close(p, q):
         return abs(float(p[0]) - float(q[0])) <= fid_l and _de(p, q) <= fid_de
 
-    entries, entry_of = _budget(entries, entry_of, budget, hard, conflicts + shade_pairs, faithful, weight, close)
+    entries, entry_of = _budget(entries, entry_of, budget, hard, conflicts + shade_pairs, faithful, weight, close, keeps)
     # 相邻、提取色几乎相同的两块不因配色多出一条边界
-    _unify(entries, entry_of, color, weight, pairs, alive, faithful, float(opts["pal_keep_de"]), is_shade, parent, conflicts)
+    _unify(entries, entry_of, color, weight, pairs, alive, faithful, float(opts["pal_keep_de"]), is_shade, parent, keeps)
     # 九：细节
     detail_info = None
     if np.any(is_detail):
         faithful.strict_details()
-        detail_info = _place_details(entries, entry_of, color, weight, is_detail, is_parent & ~cool, dparent, dlevel, faithful, hard, opts)
+        detail_info = _place_details(entries, entry_of, color, weight, is_detail, is_parent & ~cool, dparent, dlevel, faithful, hard, opts, keeps)
     fill = color.astype(np.float32)
     for i in np.where(alive)[0]:
         fill[i] = entries[entry_of[i]]["lab"]
@@ -287,6 +312,7 @@ def design(partition: dict, params: dict) -> tuple[dict, dict | None]:
     design_info["hue_shift"]["lit"] = _hue_shift(color, fill, area, alive & ~is_shade)
     design_info["hue_shift"]["violations"] = int(sum(1 for i in np.where(alive)[0] if not faithful(i, fill[i])))
     design_info["fidelity"] = faithful.report(fill, share, alive)
+    design_info["neighbours"] = keeps.report(fill)
     design_info["budget"] = {"distinct": distinct, "budget": budget, "hard": hard, "groups": hue_groups,
                              "hue_groups": [round(v, 4) for v in sorted(group_share.values(), reverse=True)]}
     if detail_info is not None:
@@ -636,6 +662,13 @@ class _Fidelity:
     def __call__(self, i, lab) -> bool:
         return not self.broken(i, lab, first=True)
 
+    def severity(self, i, lab) -> float:
+        """不保真时偏离得有多远：色差、明度差各是界限的几倍（取大者，不小于 1）。"""
+        lab = np.asarray(lab, np.float64)
+        ref = self.color[i]
+        de = math.sqrt(float(((lab - ref) ** 2).sum()))
+        return max(1.0, de / max(self.tol_de[i], 1e-6), abs(float(lab[0] - ref[0])) / max(self.tol_l[i], 1e-6))
+
     def report(self, fill, share, alive) -> dict:
         """最终配色的保真统计：提取色与配到颜色的最大 / 按面积加权平均 ΔE，以及违反每条界限的区域面积（占画布）。"""
         idx = [i for i in np.where(alive)[0]]
@@ -721,38 +754,157 @@ def _repair(entries, entry_of, color, weight, cand, faithful, opts) -> None:
         _move(entries, entry_of, weight, i, best)
 
 
-def _keep_contrast(entries, entry_of, color, weight, conflicts, faithful, opts) -> None:
-    """相邻的两个不同材质落到同一档时，拟合得差的一侧换到同一色相组里最近的、不与它任何这类邻居同色、
-    且保真（faithful）的另一档；差得太远（比原来多 0.03 以上）就用自己的颜色自成一档。"""
-    nbrs: dict[int, set[int]] = {}
-    for a, b, _length in conflicts:
-        nbrs.setdefault(a, set()).add(b)
-        nbrs.setdefault(b, set()).add(a)
-    for a, b, _length in sorted(conflicts, key=lambda item: -item[2]):
-        e = entry_of[a]
-        if e < 0 or e != entry_of[b]:
+class _Keeps:
+    """相邻区域对：提取时分得清的两块，配色后仍要分得清。
+    - 公共边界不短于 _ADJ_LEN 倍对角线、提取色差 d0 不小于 pal_adj_de（主要差在明暗、又没有线稿隔开的两块不小于 pal_keep_de；
+      lined 是有线稿隔开、至少一侧是主体的不同材质）的两块：配色后色差不低于
+      min(d0, max(pal_adj_keep · d0, _ADJ_FLOOR))；提取时明度差超过 _DET_DIR 的，明暗方向不反（配成同一明度不算反）；
+    - conflicts（相邻的不同材质，见 pal_keep_de）至少不许同色。
+    每对的权重 = 两块中较轻一块的权重 × _ADJ_LOSS：这一对分不清，等于这一块在画面里消失。check 为假的区域（cool 阴影、空区域）不查；
+    阴影块与所属材质的一对只在凑总色数时计入（阴影色由所属材质推出，见 _darken_shades）。"""
+
+    def __init__(self, color, weight, pairs, conflicts, check, diag, opts, is_shade=None, parent=None, lined=frozenset()):
+        color = np.asarray(color, np.float64)
+        found: dict[tuple[int, int], tuple[float, bool]] = {}
+        adj_de, keep = float(opts["pal_adj_de"]), float(opts["pal_adj_keep"])
+        light_de = max(adj_de, float(opts["pal_keep_de"]))
+        if adj_de > 0.0:
+            for a, b, _kind, length in pairs:
+                if a == b or not (check[a] and check[b]) or length < _ADJ_LEN * diag:
+                    continue
+                d0 = _de(color[a], color[b])
+                # 主要差在明暗、线稿上也没有线隔开的两块（同一材质的明暗过渡、厚涂的笔触，原图上没有边）到 pal_keep_de
+                # 才算分得清；色相、色度上的差别（金发与皮肤）不小于明度差，或者有线隔开（脸和脖子）时，pal_adj_de 就算
+                chromatic = math.hypot(color[a][1] - color[b][1], color[a][2] - color[b][2]) >= abs(color[a][0] - color[b][0])
+                if d0 >= (adj_de if chromatic or (min(a, b), max(a, b)) in lined else light_de):
+                    found[(min(a, b), max(a, b))] = (min(d0, max(keep * d0, _ADJ_FLOOR)), True)
+        for a, b, _length in conflicts:
+            k = (min(a, b), max(a, b))
+            if k not in found and check[a] and check[b]:
+                found[k] = (1e-4, False)
+        items = sorted(found.items())
+        self.a = np.array([k[0] for k, _v in items], np.int64)
+        self.b = np.array([k[1] for k, _v in items], np.int64)
+        self.req = np.array([v[0] for _k, v in items], np.float64)
+        self.dl0 = color[self.a, 0] - color[self.b, 0] if items else np.zeros(0)
+        self.d0 = np.linalg.norm(color[self.a] - color[self.b], axis=1) if items else np.zeros(0)
+        self.dir = np.array([v[1] for _k, v in items], bool) & (np.abs(self.dl0) > _DET_DIR)
+        w = np.asarray(weight, np.float64)
+        self.w = _ADJ_LOSS * np.maximum(np.minimum(w[self.a], w[self.b]), 1e-12) if items else np.zeros(0)
+        self.shade = np.zeros(len(items), bool)
+        if is_shade is not None and items:
+            par = np.asarray(parent)
+            self.shade = (is_shade[self.a] & (par[self.a] == self.b)) | (is_shade[self.b] & (par[self.b] == self.a))
+        self.keys = set(found)
+        self.nbrs: dict[int, list[int]] = {}
+        for k in range(len(items)):
+            self.nbrs.setdefault(int(self.a[k]), []).append(k)
+            self.nbrs.setdefault(int(self.b[k]), []).append(k)
+
+    def __len__(self) -> int:
+        return len(self.a)
+
+    def ok_arr(self, idx, la, lb) -> np.ndarray:
+        """第 idx 对配成 la、lb 时是否仍分得清（逐对）。"""
+        la, lb = np.asarray(la, np.float64), np.asarray(lb, np.float64)
+        far = np.linalg.norm(la - lb, axis=-1) >= self.req[idx]
+        flip = self.dir[idx] & (self.dl0[idx] * (la[..., 0] - lb[..., 0]) < 0.0)
+        return far & ~flip
+
+    def ok_pair(self, k, la, lb) -> bool:
+        return bool(self.ok_arr(k, la, lb))
+
+    def ok(self, i, lab, entries, entry_of) -> bool:
+        """区域 i 配成 lab 时，与它所有这类邻居（按它们现在配到的颜色）都分得清。"""
+        for k in self.nbrs.get(int(i), ()):
+            other = int(self.b[k]) if self.a[k] == i else int(self.a[k])
+            e = int(entry_of[other])
+            if e < 0:
+                continue
+            la, lb = (lab, entries[e]["lab"]) if self.a[k] == i else (entries[e]["lab"], lab)
+            if not self.ok_pair(k, la, lb):
+                return False
+        return True
+
+    def merge_loss(self, entry_of, labs, x, y, lab) -> float:
+        """条目 x、y 并成颜色 lab 后，由分得清变成分不清的对的权重之和。"""
+        if not len(self):
+            return 0.0
+        ea, eb = entry_of[self.a], entry_of[self.b]
+        hit = ((ea == x) | (ea == y) | (eb == x) | (eb == y)) & (ea >= 0) & (eb >= 0)
+        if not hit.any():
+            return 0.0
+        idx = np.where(hit)[0]
+        la0, lb0 = labs[ea[idx]], labs[eb[idx]]
+        la1 = np.where(((ea[idx] == x) | (ea[idx] == y))[:, None], lab, la0)
+        lb1 = np.where(((eb[idx] == x) | (eb[idx] == y))[:, None], lab, lb0)
+        lost = self.ok_arr(idx, la0, lb0) & ~self.ok_arr(idx, la1, lb1)
+        return float(self.w[idx][lost].sum())
+
+    def report(self, fill) -> dict:
+        """最终配色：这类相邻对的个数、仍分得清的比例（按权重）、提取色差不小于 _ADJ_VISIBLE 而配色后掉到 _ADJ_GONE 以下
+        （看不出边界）的对数、明暗反了的对数。"""
+        if not len(self):
+            return {"pairs": 0, "kept": 1.0, "vanished": 0, "flips": 0}
+        fill = np.asarray(fill, np.float64)
+        la, lb = fill[self.a], fill[self.b]
+        idx = np.arange(len(self))
+        good = self.ok_arr(idx, la, lb)
+        d1 = np.linalg.norm(la - lb, axis=1)
+        flips = (np.abs(self.dl0) > _DET_DIR) & (self.dl0 * (la[:, 0] - lb[:, 0]) < 0.0) & (np.abs(la[:, 0] - lb[:, 0]) > 0.005)
+        return {
+            "pairs": int(len(self)),
+            "kept": round(float(self.w[good].sum() / self.w.sum()), 4),
+            "vanished": int(np.count_nonzero((d1 < _ADJ_GONE) & (self.d0 >= _ADJ_VISIBLE))),
+            "flips": int(np.count_nonzero(flips)),
+        }
+
+
+def _keep_contrast(entries, entry_of, color, weight, keeps, faithful, opts) -> None:
+    """相邻、提取时分得清的两块（keeps）配色后分不清（色差不够或明暗反了）时，按这一对的权重从大到小处理：
+    先试拟合得差的一侧，再试另一侧——换到同一色相组里最近的、保真、且与它所有这类邻居都分得清的另一档
+    （只在同一色相组里换档，换到别的色相会改掉材质的颜色；离区域的颜色比现在的档远 _ADJ_REUSE 以上的不换：
+    保真界限很宽，换到界限边上的颜色会把皮肤配成旁边头发的颜色）；
+    两侧都换不了时，拟合得差的一侧用自己的颜色自成一档（明度对齐到组内已有的档后仍与邻居分得清才对齐）。"""
+    for k in sorted(range(len(keeps)), key=lambda j: -keeps.w[j]):
+        if keeps.shade[k]:
             continue
-        da, db = _de(color[a], entries[e]["lab"]), _de(color[b], entries[e]["lab"])
-        r = a if (da, -weight[a]) > (db, -weight[b]) else b
-        taken = {int(entry_of[o]) for o in nbrs[r]}
-        # 只在同一色相组里换档，换到别的色相会改掉材质的颜色
-        grp = entries[e].get("group")
-        options = [
-            (f, _de(color[r], entry["lab"]))
-            for f, entry in enumerate(entries)
-            if f not in taken and entry["role"] != "accent" and entry.get("group") == grp and faithful(r, entry["lab"])
-        ]
-        pick = min(options, key=lambda item: item[1]) if options else None
-        if pick is None or pick[1] > max(da, db) + 0.03:
-            # 不对齐明度：拆开的目的就是与邻居分得清
-            pick = (_own_entry(entries, r, color, entries[e], faithful, opts, snap=False), 0.0)
-        _move(entries, entry_of, weight, r, pick[0])
+        a, b = int(keeps.a[k]), int(keeps.b[k])
+        ea, eb = int(entry_of[a]), int(entry_of[b])
+        if ea < 0 or eb < 0 or keeps.ok_pair(k, entries[ea]["lab"], entries[eb]["lab"]):
+            continue
+        da, db = _de(color[a], entries[ea]["lab"]), _de(color[b], entries[eb]["lab"])
+        first = a if (da, -weight[a]) > (db, -weight[b]) else b
+        moved = False
+        for r in (first, b if first == a else a):
+            e = int(entry_of[r])
+            limit = _de(color[r], entries[e]["lab"]) + _ADJ_REUSE
+            grp = entries[e].get("group")
+            options = [
+                (f, _de(color[r], entry["lab"]))
+                for f, entry in enumerate(entries)
+                if f != e and entry["role"] != "accent" and entry.get("group") == grp
+                and faithful(r, entry["lab"]) and keeps.ok(r, entry["lab"], entries, entry_of)
+            ]
+            pick = min(options, key=lambda item: item[1]) if options else None
+            if pick is not None and pick[1] <= limit:
+                _move(entries, entry_of, weight, r, pick[0])
+                moved = True
+                break
+        if not moved:
+            # 明度能对齐到组内已有的档、对齐后仍保真且与邻居分得清就对齐（组内同档同明度，不多出一档明度）
+            def ok(j, lab):
+                return faithful(j, lab) and keeps.ok(j, lab, entries, entry_of)
+
+            own = _own_entry(entries, first, color, entries[int(entry_of[first])], ok, opts)
+            _move(entries, entry_of, weight, first, own)
 
 
-def _unify(entries, entry_of, color, weight, pairs, alive, faithful, de_max, is_shade, parent, conflicts=()) -> None:
+def _unify(entries, entry_of, color, weight, pairs, alive, faithful, de_max, is_shade, parent, keeps=None) -> None:
     """相邻、提取色几乎相同（ΔE < de_max）的两块配到了不同颜色时，能保真就改成同一种（轻的一块跟重的一块走）：
-    同一材质的细微差别不该变成一条看得见的边界。阴影块与所属材质不并。"""
-    keep = {(min(a, b), max(a, b)) for a, b, _len in conflicts}
+    同一材质的细微差别不该变成一条看得见的边界。阴影块与所属材质不并；keeps 里要分开的对不并，
+    改色也不能让区域与它 keeps 里的邻居分不清。"""
+    keep = keeps.keys if keeps is not None else set()
     for a, b, _kind, _length in sorted(pairs, key=lambda item: -item[3]):
         if not (alive[a] and alive[b]) or entry_of[a] == entry_of[b] or entry_of[a] < 0 or entry_of[b] < 0:
             continue
@@ -767,7 +919,8 @@ def _unify(entries, entry_of, color, weight, pairs, alive, faithful, de_max, is_
             continue
         heavy, light = (a, b) if entries[ea]["weight"] >= entries[eb]["weight"] else (b, a)
         for src, dst in ((light, heavy), (heavy, light)):
-            if faithful(src, entries[int(entry_of[dst])]["lab"]):
+            lab = entries[int(entry_of[dst])]["lab"]
+            if faithful(src, lab) and (keeps is None or keeps.ok(src, lab, entries, entry_of)):
                 _move(entries, entry_of, weight, src, int(entry_of[dst]))
                 break
 
@@ -781,8 +934,9 @@ def _relation_ok(d_lab, p_lab, d_ext, p_ext) -> bool:
     return abs(dl0) <= _DET_DIR or dl0 * (float(d_lab[0]) - float(p_lab[0])) > 0.0
 
 
-def _place_details(entries, entry_of, color, weight, is_detail, is_parent, dparent, dlevel, faithful, hard, opts) -> dict:
-    """细节配色：先父区域（只查严格界限下的保真），再细节，层级浅的、权重大的先。已配的颜色满足条件就不动；条件——自己保真（细节的界限更紧），与父区域配到的颜色保持关系（_relation_ok）。
+def _place_details(entries, entry_of, color, weight, is_detail, is_parent, dparent, dlevel, faithful, hard, opts, keeps=None) -> dict:
+    """细节配色：先父区域（只查严格界限下的保真），再细节，层级浅的、权重大的先。已配的颜色满足条件就不动；条件——自己保真（细节的界限更紧），与父区域配到的颜色保持关系（_relation_ok），
+    与 keeps 里的相邻区域仍分得清（凑总色数时被迫合并、分不清了的父区域在这里重新配）。
     满足条件的已有颜色里取最近的一种（尽量复用，不给每个细节开一种颜色）；没有时自成一档：归入色相最近的色系，
     明度能对齐到组内已有的档就对齐，仍要满足条件；自成的颜色之后的细节也可以复用。
     返回统计：复用、新开的颜色数，没能满足条件的细节数。"""
@@ -795,26 +949,30 @@ def _place_details(entries, entry_of, color, weight, is_detail, is_parent, dpare
         p_lab = (entries[int(entry_of[p])]["lab"] if entry_of[p] >= 0 else color[p]) if p >= 0 else None
 
         def ok(j, lab, p=p, p_lab=p_lab):
-            return faithful(j, lab) and (p < 0 or _relation_ok(lab, p_lab, color[j], color[p]))
+            return (faithful(j, lab) and (p < 0 or _relation_ok(lab, p_lab, color[j], color[p]))
+                    and (keeps is None or keeps.ok(j, lab, entries, entry_of)))
 
         own_p = int(entry_of[p]) if p >= 0 else -2
         if entry_of[i] >= 0 and entry_of[i] != own_p and ok(i, entries[int(entry_of[i])]["lab"]):
             kept += 1
             continue
 
+        used = set(entry_of[entry_of >= 0].tolist())
+        full = len(used) >= cap
         best, best_d = -1, math.inf
         for f, entry in enumerate(entries):
-            if f == own_p:
+            # 总色数到顶时只复用正在用的颜色（已经没人用的颜色再拿出来用，等于多开一种）
+            if f == own_p or (full and f not in used):
                 continue
             d = _de(color[i], entry["lab"])
             if d < best_d and ok(i, entry["lab"]):
                 best, best_d = f, d
         if best >= 0:
             reused += 1
-        elif len(set(entry_of[entry_of >= 0].tolist())) >= cap:
+        elif full:
             # 总色数到顶：保住与父区域的关系，在满足关系的颜色里取最近的（都不满足就取最近的，但不取父区域的颜色）
             scored = [(p >= 0 and not _relation_ok(entry["lab"], p_lab, color[i], color[p]), _de(color[i], entry["lab"]), f)
-                      for f, entry in enumerate(entries) if f != own_p and entry["weight"] > 0]
+                      for f, entry in enumerate(entries) if f != own_p and f in used]
             best = min(scored)[2] if scored else int(entry_of[i])
             failed += 1
             capped += 1
@@ -1010,12 +1168,13 @@ def _de(a, b) -> float:
 # 七：总色数
 
 
-def _budget(entries, entry_of, limit: int, hard: int, conflicts=(), faithful=None, weight=None, close=None):
+def _budget(entries, entry_of, limit: int, hard: int, conflicts=(), faithful=None, weight=None, close=None, keeps=None):
     """总色数超过预算 limit 时反复合并两种颜色，按 Ward 代价（合并后加权平方误差的增量，w_a·w_b/(w_a+w_b)·d²，
     d 是色相加倍的色差，跨色系再乘 _CROSS_FAMILY）从小到大挑：先并小面积、相近的颜色，大面积的不同档留着。
     会让某个成员不再保真（faithful 为假）的合并跳过；会让相邻的不同材质（或阴影与受光部）同色的合并排到最后。
     close(lab_a, lab_b) 为假的两种颜色（彼此不能互相保真地代表，即两种「不同的固有色」）也不为凑预算合并。
-    没有这样的合并可做时：总色数不超过硬上限 hard 就停（预算让位于保真），超过就取破坏最少（不保真成员的权重最小）的一对。"""
+    会让 keeps 里相邻的一对由分得清变成分不清的合并，按这一对的权重计入损失（宁可合并不相邻的颜色）。
+    没有这样的合并可做时：总色数不超过硬上限 hard 就停（预算让位于保真），超过就取破坏最少（损失最小）的一对。"""
     used = sorted(set(entry_of[entry_of >= 0].tolist()))
     remap = {e: k for k, e in enumerate(used)}
     entries = [entries[e] for e in used]
@@ -1048,7 +1207,7 @@ def _budget(entries, entry_of, limit: int, hard: int, conflicts=(), faithful=Non
                     continue
                 if not over and close is not None and not close(entries[x]["lab"], entries[y]["lab"]):
                     continue
-                lost = _merge_loss(entries, entry_of, x, y, faithful, weight, least)
+                lost = _merge_loss(entries, entry_of, x, y, faithful, weight, least, keeps, lab)
                 if lost < least:
                     a, b, least = x, y, lost
                 if lost <= 0.0:
@@ -1095,14 +1254,19 @@ def _auto_budget(distinct: int, hard: int) -> int:
     return int(min(max(distinct + _BUDGET_EXTRA, _BUDGET_MIN), hard))
 
 
-def _merge_loss(entries, entry_of, a, b, faithful, weight, bound=math.inf) -> float:
-    """两档合并后不再保真的成员的权重之和（0 = 合并不破坏保真）。累计到不小于 bound 就提前返回（调用方只比较大小）。"""
+def _merge_loss(entries, entry_of, a, b, faithful, weight, bound=math.inf, keeps=None, labs=None) -> float:
+    """两档合并后不再保真的成员的权重之和，加上由分得清变成分不清的相邻对（keeps）的权重（0 = 合并不破坏保真）。
+    不保真的成员按偏离的倍数加权（见 _Fidelity.severity：白块并进深色远比略出界糟），中性 / 彩色互换的再乘 _CATEGORY_LOSS。
+    累计到不小于 bound 就提前返回（调用方只比较大小）。"""
     wa, wb = max(entries[a]["weight"], 1e-9), max(entries[b]["weight"], 1e-9)
     lab = (entries[a]["lab"] * wa + entries[b]["lab"] * wb) / (wa + wb)
-    lost = 0.0
+    lost = keeps.merge_loss(entry_of, labs, a, b, lab) if keeps is not None else 0.0
+    if lost >= bound:
+        return float(lost)
     for i in np.where((entry_of == a) | (entry_of == b))[0]:
-        if not faithful(int(i), lab):
-            lost += max(weight[i], 1e-12)
+        broken = faithful.broken(int(i), lab, first=True)
+        if broken:
+            lost += max(weight[i], 1e-12) * faithful.severity(int(i), lab) * (_CATEGORY_LOSS if "category" in broken else 1.0)
             if lost >= bound:
                 break
     return float(lost)

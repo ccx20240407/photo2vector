@@ -188,7 +188,7 @@ def test_dark_teal_next_to_larger_cyan_keeps_teal_hue():
     assert out["hex"][3] != out["hex"][2]
     assert info["hue_shift"]["violations"] == 0
     # 关掉全部保真约束时这个场景确实会出错：有区域被配到远离提取色的颜色
-    off = {"pal_hue_tol": 180, "pal_fid_de": 1.0, "pal_fid_l": 1.0, "pal_fid_c": 1.0}
+    off = {"pal_hue_tol": 180, "pal_fid_de": 1.0, "pal_fid_l": 1.0, "pal_fid_c": 1.0, "pal_adj_de": 0.0}
     old, _info = design(part, _params(pal_merge=False, pal_steps=1, **off))
     colors = [grey_blue, dark, cyan, teal]
     assert max(np.linalg.norm(np.asarray(old["fill"][i]) - np.asarray(colors[i])) for i in range(4)) > 0.1
@@ -440,3 +440,67 @@ def test_many_hue_families_keep_the_full_cap():
     _out, info = design(_partition(labels, colors, sal=0.5), _params())
     assert info["budget"]["groups"] >= 3
     assert info["budget"]["hard"] == 20
+
+
+# ---------------------------------------------------------------------------
+# 相邻区域：提取时分得清的，配色后仍分得清（D-2⁵）
+
+
+def _hair_scene(isolate=False):
+    """多数是肤色，几块蓝、几块深褐；两块金发（27、36 号）与旁边的皮肤色差约 0.045，主要差在色相。
+    isolate 时金发四周都换成蓝色：金发与任何皮肤都不相邻。"""
+    rng = np.random.default_rng(5)
+    labels = _grid()
+    colors = []
+    for i in range(64):
+        if i % 7 == 3:
+            colors.append(_jitter(rng, (0.55, 0.10, 250)))
+        elif i % 9 == 4:
+            colors.append(_jitter(rng, (0.40, 0.06, 45)))
+        else:
+            colors.append(_jitter(rng, (0.76, 0.07, 48), dl=0.03))
+    colors[27] = colors[36] = _lab(0.75, 0.10, 68)
+    if isolate:
+        for j in (19, 20, 26, 28, 29, 35, 37, 44):
+            colors[j] = _lab(0.55, 0.10, 250)
+    return labels, colors
+
+
+def test_adjacent_hair_and_skin_stay_apart_under_tight_cap():
+    labels, colors = _hair_scene()
+    part = _partition(labels, colors, sal=0.5)
+    for extra in ({}, {"pal_colors": 6}):
+        out, info = design(part, _params(**extra))
+        hair = _assigned(out, labels, 27)
+        for j in (19, 26, 28, 35):  # 金发上下左右的皮肤
+            d0 = np.linalg.norm(np.asarray(colors[27]) - np.asarray(colors[j]))
+            assert np.linalg.norm(hair - _assigned(out, labels, j)) >= min(d0, max(0.5 * d0, 0.025)) - 1e-6
+        assert info["neighbours"]["vanished"] == 0 and info["neighbours"]["kept"] == 1.0
+    # 关掉（pal_adj_de=0）就是旧做法：金发被并进紧挨着的一块皮肤
+    out, _info = design(part, _params(pal_adj_de=0))
+    assert any(np.allclose(_assigned(out, labels, 27), _assigned(out, labels, j)) for j in (19, 26, 28, 35))
+
+
+def test_non_adjacent_similar_colours_may_still_share():
+    labels, colors = _hair_scene(isolate=True)
+    part = _partition(labels, colors, sal=0.5)
+    out, info = design(part, _params(pal_colors=4))
+    assert info["colors"] <= 4
+    hair = _assigned(out, labels, 27)
+    skins = [i for i in range(64) if colors[i][0] > 0.7 and i not in (27, 36)]
+    assert any(np.allclose(hair, _assigned(out, labels, i)) for i in skins)
+    assert info["neighbours"]["vanished"] == 0
+
+
+def test_adjacent_lightness_order_kept():
+    # 同一色相、只差明暗的两块（亮的在左），夹在许多同色相、明度连续铺开的区域里：配色后不许左暗右亮、也不许同色
+    rng = np.random.default_rng(6)
+    labels = _grid()
+    colors = [_jitter(rng, (0.45 + 0.4 * ((i * 37) % 64) / 63.0, 0.06, 50), dl=0.0) for i in range(64)]
+    colors[27], colors[28] = _lab(0.65, 0.06, 50), _lab(0.60, 0.06, 50)
+    part = _partition(labels, colors, sal=0.5)
+    out, info = design(part, _params(pal_colors=8))
+    left, right = _assigned(out, labels, 27), _assigned(out, labels, 28)
+    assert left[0] - right[0] >= 0.025
+    assert info["neighbours"]["flips"] == 0
+    # （D-2⁵ 之前的配色在这个场景里把两块落进同一明度档，配成同一种颜色）
