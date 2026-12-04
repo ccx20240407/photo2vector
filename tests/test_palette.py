@@ -302,3 +302,110 @@ def test_small_saturated_accent_kept_among_sixty_regions():
     entry = info["entries"][info["region_entry"][int(out["labels"][97, 22])]]
     assert entry["role"] == "accent"
     assert np.linalg.norm(red - np.asarray(colors[64])) < 0.03
+
+
+# ---------------------------------------------------------------------------
+# 细节层：细节与父区域的关系
+
+
+def _with_details(labels, colors, details, sal=0.5):
+    """details：{细节 id: 父区域 id}。提取信息里大色块记 layer=base，细节记 layer=detail 和父区域。"""
+    from stage3.palette import _pairs
+
+    kinds = [("detail", i) if i in details else ("material", i) for i in range(len(colors))]
+    part = _partition(labels, colors, sal=sal, kinds=kinds)
+    for item in part["extraction"]["regions"]:
+        i = item["id"]
+        item["layer"] = "detail" if i in details else "base"
+        item["parent"] = details.get(i, -1)
+        item["detail_level"] = 1 if i in details else 0
+    part["extraction"]["boundaries"] = [
+        {"a": a, "b": b, "type": "material", "length": length} for a, b, _kind, length in _pairs(labels, None)
+    ]
+    return part
+
+
+def _face_scene():
+    """几块红、几块绿和蓝，一块褐色的头（父区域），头里一块浅肤色的脸（细节）。"""
+    rng = np.random.default_rng(11)
+    labels = _grid()
+    colors = [
+        _jitter(rng, (0.50, 0.16, 25)) if i % 4 == 0 else _jitter(rng, (0.40 + 0.3 * (i % 3 == 0), 0.05, 140 + 60 * (i % 2)))
+        for i in range(64)
+    ]
+    colors[27] = _lab(0.53, 0.09, 45)  # 褐色的头，右边紧挨着红色块（28 号）
+    colors[28] = _lab(0.50, 0.16, 25)
+    labels[49:56, 52:59] = 64  # 头里的脸
+    colors.append(_lab(0.68, 0.07, 50))
+    return labels, colors, _with_details(labels, colors, {64: 27})
+
+
+def test_skin_detail_on_brown_parent_keeps_skin_hue_and_stays_lighter():
+    labels, colors, part = _face_scene()
+    out, info = design(part, _params())
+    face, head = _assigned(out, labels, 64), _assigned(out, labels, 27)
+    assert abs((_hue(face) - 50 + 180) % 360 - 180) <= 15.0
+    assert math.hypot(face[1], face[2]) <= 0.07 * 1.25 + 0.01
+    assert face[0] > head[0]
+    assert np.linalg.norm(face - head) >= 0.7 * np.linalg.norm(np.asarray(colors[64]) - np.asarray(colors[27]))
+    assert info["details"]["flips"] == 0 and info["details"]["same_as_parent"] == 0
+
+
+def test_dark_neutral_detail_stays_neutral():
+    rng = np.random.default_rng(12)
+    labels = _grid()
+    colors = [_jitter(rng, (0.45, 0.08, 140)) for _ in range(64)]  # 一片绿
+    labels[20:26, 20:26] = 64
+    colors.append(_lab(0.20, 0.012, 80))  # 绿里一块近黑的中性色
+    part = _with_details(labels, colors, {64: 9})
+    out, _info = design(part, _params())
+    dark = _assigned(out, labels, 64)
+    assert math.hypot(dark[1], dark[2]) < 0.02
+    assert dark[0] < 0.3
+
+
+def test_detail_reuses_existing_colour_within_bound():
+    rng = np.random.default_rng(13)
+    labels = _grid()
+    colors = [_jitter(rng, (0.70, 0.08, 50)) if i % 2 else _jitter(rng, (0.35, 0.06, 250), dl=0.01) for i in range(64)]
+    labels[34:41, 4:11] = 64  # 蓝色块（16 号）里的一小块肤色细节：调色盘里已经有肤色
+    colors.append(_lab(0.705, 0.081, 50))
+    out, info = design(_with_details(labels, colors, {64: 16}), _params())
+    assert info["details"]["new_colors"] == 0
+    face = _assigned(out, labels, 64)
+    assert np.linalg.norm(face - np.asarray(colors[64])) <= 0.06
+    # 用的就是某块肤色大色块的颜色
+    assert any(np.allclose(face, _assigned(out, labels, i)) for i in range(1, 64, 2))
+
+
+def test_detail_never_gets_parent_fill():
+    rng = np.random.default_rng(14)
+    labels = _grid()
+    colors = [_jitter(rng, (0.60, 0.09, 40), dl=0.06) for _ in range(64)]
+    parents = (3, 20, 41, 58)
+    for k, i in enumerate(parents):
+        y, x = (i // 8) * 15, (i % 8) * 15
+        labels[y + 4:y + 11, x + 4:x + 11] = 64 + k
+        colors.append(_lab(colors[i][0] + (0.11 if k % 2 else -0.11), 0.09, 40))  # 同色系、只差明暗的细节
+    part = _with_details(labels, colors, {64 + k: i for k, i in enumerate(parents)})
+    out, info = design(part, _params())
+    for k, i in enumerate(parents):
+        d, p = _assigned(out, labels, 64 + k), _assigned(out, labels, i)
+        assert np.linalg.norm(d - p) >= 0.05
+        assert (d[0] - p[0]) * (colors[64 + k][0] - colors[i][0]) > 0
+    assert info["details"]["flips"] == 0 and info["details"]["same_as_parent"] == 0
+
+
+def test_no_details_output_unchanged_by_detail_handling():
+    labels, colors, _part = _face_scene()
+    colors = colors[:64]
+    labels = np.where(labels == 64, 27, labels)
+    plain = _with_details(labels, colors, {})
+    out_a, info_a = design(plain, _params())
+    for item in plain["extraction"]["regions"]:  # 没有细节层字段的旧提取信息
+        for name in ("layer", "parent", "detail_level"):
+            item.pop(name)
+    out_b, info_b = design(plain, _params())
+    assert "details" not in info_a and "details" not in info_b
+    assert out_a["hex"] == out_b["hex"]
+    assert np.array_equal(out_a["labels"], out_b["labels"])
