@@ -34,6 +34,8 @@ from stage3.tone import TN_DEFAULTS, TN_RANGES
 from stage3.tidy import TIDY_DEFAULTS, TIDY_INTS, TIDY_RANGES
 from stage3.tidy import key as tidy_key
 from stage3.tidy import support_for
+from stage3.tonesplit import TS_DEFAULTS, TS_INTS, TS_RANGES
+from stage3.tonesplit import build as build_tone
 from stage3.tidy import tidy as tidy_partition
 
 DEFAULTS = {
@@ -49,7 +51,7 @@ DEFAULTS = {
     "dust_scale": 1.0,
     "albedo_group": 0.40,
     "shade_threshold": 0.13,
-    # 分块后端："material" 固有色分区 + 阴影块；"rd" 率失真合并；"legacy" 旧的主体分区 + 定额合并。
+    # 分块后端："material" 固有色分区 + 阴影块；"tone" 色调分离分区（等值线切块再收拾，见 stage3/tonesplit.py）；"rd" 率失真合并；"legacy" 旧的主体分区 + 定额合并。
     "partition_mode": "rd",
     # 色块几何："arcs" 共享边界弧（每段边界只拟合一次）；"stack" 旧的逐区域描轮廓叠纸。
     "geometry_mode": "arcs",
@@ -62,6 +64,8 @@ DEFAULTS = {
     **TIDY_DEFAULTS,
     **RD_DEFAULTS,
     **MT_DEFAULTS,
+    # 色调分离分区（T-1，只在 partition_mode="tone" 时起作用），参数见 stage3/tonesplit.py
+    **TS_DEFAULTS,
     # 分析用的影调校正（P-2，只在 material 分区时起作用）：暗调的图先拉开暗部再找形状，颜色仍取原图；
     # tn_strength=0（默认）关闭，与之前逐位相同。参数见 stage3/tone.py
     **TN_DEFAULTS,
@@ -93,7 +97,7 @@ PRESETS = {
     "flat": {**_ILLUSTRATION, "line_mode": "strokes", "line_color_mode": "none"},
 }
 
-_MODES = {"material", "rd", "legacy"}
+_MODES = {"material", "tone", "rd", "legacy"}
 
 _RANGES = {
     "palette_k": (6, 22),
@@ -161,6 +165,7 @@ _RANGES = {
     "mt_raw": (0.0, 10.0),
     "mt_raw_band": (0.0, 1.0),
     **TX_RANGES,
+    **TS_RANGES,
     **DT_RANGES,
     **TN_RANGES,
     **LC_RANGES,
@@ -171,7 +176,7 @@ _RANGES = {
 }
 
 _INTS = {"palette_k", "rd_regions", "rd_palette", "rd_seeds", "rd_refine", "rd_min_regions",
-         "shade_levels", "mt_seed_regions", "mt_min_regions", "mt_max_regions", "mt_max_shapes", "mt_refine", *PAL_INTS, *TIDY_INTS, *DT_INTS, "detail_level"}
+         "shade_levels", "mt_seed_regions", "mt_min_regions", "mt_max_regions", "mt_max_shapes", "mt_refine", *PAL_INTS, *TIDY_INTS, *DT_INTS, *TS_INTS, "detail_level"}
 
 _LOCK = threading.Lock()
 _SALIENCY: OrderedDict[tuple, np.ndarray] = OrderedDict()
@@ -255,6 +260,7 @@ EXTRACT_KEYS = frozenset(
     {"partition_mode", "palette_k", "bg_simplify", "fg_detail", "dust_scale", "albedo_group", "shade_threshold"}
     | set(RD_DEFAULTS)
     | set(MT_DEFAULTS)
+    | set(TS_DEFAULTS)
     | set(TN_DEFAULTS)
 )
 DRAW_KEYS = frozenset(
@@ -532,6 +538,8 @@ def _routing(paths, lab, saliency, display_size, source_key: str, paths_key: str
 
 def _partition_key(params: dict) -> tuple:
     extra = tuple(round(float(params[key]), 5) for key in (*MT_DEFAULTS, *TN_DEFAULTS)) if params["partition_mode"] == "material" else ()
+    if params["partition_mode"] == "tone":
+        extra = tuple(round(float(params[key]), 5) for key in (*MT_DEFAULTS, *TN_DEFAULTS, *TS_DEFAULTS))
     return (
         params["partition_mode"],
         *(round(float(params[key]), 4) for key in RD_DEFAULTS),
@@ -555,12 +563,14 @@ def _regions(lab, saliency, measured, params, source_key: str, paths_key: str, w
                 _REGION.move_to_end(key)
                 return found, True
     token = (source_key, paths_key, work_size, round(float(params["dust_scale"]), 4)) if source_key and paths_key else None
-    build_partition = {"material": build_material, "rd": build_rd}.get(params["partition_mode"], build_legacy)
+    build_partition = {"material": build_material, "tone": build_tone, "rd": build_rd}.get(params["partition_mode"], build_legacy)
+    # tone 分区与 material 用同样的输入（原图、影调校正），输出结构也相同
+    uses_raw = params["partition_mode"] in ("material", "tone")
     extra = {}
-    if params["partition_mode"] == "material" and source_rgb is not None:
+    if uses_raw and source_rgb is not None:
         extra["raw_lab"] = _source_lab(source_rgb, work_size)
     curve = None
-    if params["partition_mode"] == "material":
+    if uses_raw:
         # 影调校正（P-2）：曲线按原图的明度分布定；恒等时为 None，整段跳过
         curve = tone_curve.plan(extra.get("raw_lab", lab), params)
     if curve is not None:

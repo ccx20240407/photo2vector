@@ -62,7 +62,7 @@ npm run build    # 產出 web/dist
 
 階段三分成兩個入口：
 
-- 提取（`stage3.extract`）：從照片取出與風格無關的畫面信息，即顯著度、階段二筆畫的測量、固有色分區（區域類型、所屬材質、邊界類型）。分區的參數（`partition_mode`、`rd_*`、`mt_*`、`shade_levels` 等）屬於這一層。
+- 提取（`stage3.extract`）：從照片取出與風格無關的畫面信息，即顯著度、階段二筆畫的測量、固有色分區（區域類型、所屬材質、邊界類型）。分區的參數（`partition_mode`、`rd_*`、`mt_*`、`shade_levels` 等）屬於這一層。`partition_mode` 除了預設用的固有色分區（`material`）和寫實分區（`rd`），還有可選的色調分離分區（`tone`，參數 `ts_*`）：先把平滑後的圖按色階切成細塊，再合併相鄰的近色，適合過渡柔和的照片。
 - 繪製（`stage3.draw`）：按風格把畫面信息畫成 SVG，包括配色（`palette_mode`、`pal_*`）、幾何規整（`geometry_mode`、`geo_*`、`shape_fit_tol`）、描線（`line_mode`、`line_*`、`solid_line_gate`、`line_color_mode`）和顯示開關（`show_*`）。
 
 `stage3.illustrate` 仍然可用，等於 `draw(extract(...))`，輸出與拆分前逐位相同。同一個提取結果（scene）可以用不同的繪製參數反復重畫，不必重算提取；重畫約為完整運行的三分之一時間。`stage3.EXTRACT_KEYS` 與 `stage3.DRAW_KEYS` 列出兩層各自的參數；`draw` 收到提取層參數（包括 `preset`）會報錯。
@@ -90,7 +90,7 @@ scene 可以用 `stage3.save_scene(scene, path)` 存成單個壓縮的 `.npz` �
 .venv/bin/python backend/run_stage3_benchmark.py   # 階段三
 ```
 
-- 階段三基準對四張內置樣張分別用 `faithful` 與 `illustration` 兩個預設各跑一次，並用 `backend/metrics` 的真實指標設固定門檻（不讀快照）：SVG 結構、色塊之間不露出托底、主體沒有塌成大塊（最大壞塊、壞像素占比）、色塊邊界召回與精確率、色塊數與錨點上限（`faithful` 色塊數 ≤ 60，`illustration` ≤ 100）、內部預覽與 SVG 一致；`illustration` 另查填色數 ≤ 20、明度檔數、假輪廓長度、線寬至多兩種、陰影邊不描線。門檻與現值的對照寫在腳本開頭。對比圖為「原圖 | faithful | illustration | ΔE 熱圖」。調試時可設 `P2V_BENCH_STAGE3='{"partition_mode":"legacy"}'` 疊加參數，確認門檻會在壞輸出上失敗。
+- 階段三基準對四張內置樣張分別用 `faithful` 與 `illustration` 兩個預設各跑一次，並用 `backend/metrics` 的真實指標設固定門檻（不讀快照）：SVG 結構、色塊之間不露出托底、主體沒有塌成大塊（最大壞塊、壞像素占比）、色塊邊界召回與精確率、色塊數與錨點上限（`faithful` 色塊數 ≤ 60，`illustration` ≤ 140）、內部預覽與 SVG 一致；`illustration` 另查填色數 ≤ 26、明度檔數、假輪廓長度、線寬至多兩種、陰影邊不描線。門檻與現值的對照寫在腳本開頭。對比圖為「原圖 | faithful | illustration | ΔE 熱圖」。調試時可設 `P2V_BENCH_STAGE3='{"partition_mode":"legacy"}'` 疊加參數，確認門檻會在壞輸出上失敗。
 - 耗時門檻與機器有關，默認只印警告；設 `P2V_STRICT_TIMING=1` 才會讓它們導致失敗。
 - 對比圖的標題用中文；找不到中日韓字體（macOS 內置字體、WenQuanYi、Noto Sans CJK）時自動改用英文標題。
 

@@ -81,6 +81,17 @@ _STAGE3_PRESET_META = {
 }
 _STAGE3_CONTROLS = [
     {
+        "key": "partition_mode", "label": "分区方式", "kind": "choice",
+        "choices": [("material", "固有色分区"), ("tone", "色调分离分区"), ("rd", "率失真合并"), ("legacy", "旧分区")],
+        "hint": "找色块的算法。固有色分区适合线条清楚、颜色平整的图；色调分离分区先把图分成色阶细块再合并相近的颜色，"
+                "适合过渡柔和的照片。改它会换一套算法，相关控件随之切换。",
+    },
+    {
+        "key": "ts_max_regions", "label": "色块数量上限", "kind": "range", "step": 5, "min": 20, "max": 300,
+        "hint": "色调分离分区合并到最多剩多少个色块。越多画面越完整、细节越多；越少越概括。",
+        "requires": {"partition_mode": ["tone"]},
+    },
+    {
         "key": "mt_rate", "label": "区域合并门槛", "kind": "range", "step": 0.0005, "scale": "log", "min": 0.0001, "max": 0.3,
         "hint": "固有色分区的合并门槛（对数刻度）。越小，保留的区域越多越细；越大，合成越少的大块。",
         "requires": {"partition_mode": ["material"]},
@@ -88,7 +99,7 @@ _STAGE3_CONTROLS = [
     {
         "key": "shade_levels", "label": "阴影档数", "kind": "range", "step": 1,
         "hint": "每个固有色区域里最多切出几块阴影。0 是纯平涂。",
-        "requires": {"partition_mode": ["material"]},
+        "requires": {"partition_mode": ["material", "tone"]},
     },
     {
         "key": "rd_regions", "label": "区域数", "kind": "range", "step": 1, "max": 200,
@@ -98,12 +109,12 @@ _STAGE3_CONTROLS = [
     {
         "key": "dt_budget", "label": "细节数量上限", "kind": "range", "step": 5, "max": 100,
         "hint": "每张图最多提多少个细节色块（嘴、眼、高光这类叠在大色块上的小块）。0 关闭细节层。",
-        "requires": {"partition_mode": ["material"]},
+        "requires": {"partition_mode": ["material", "tone"]},
     },
     {
         "key": "detail_level", "label": "细节层", "kind": "range", "step": 1,
         "hint": "0 只画大色块；1 加上细节；2 再加细节里的细节。去掉的细节露出下面大色块的颜色。",
-        "requires": {"partition_mode": ["material"]},
+        "requires": {"partition_mode": ["material", "tone"]},
     },
     {
         "key": "tidy_scale", "label": "轮廓光滑度", "kind": "range", "step": 0.5, "max": 12,
@@ -144,11 +155,6 @@ _STAGE3_CONTROLS = [
         "choices": [("black", "纯黑"), ("tinted", "染色近黑"), ("auto", "自动（暗处用中灰）")],
         "hint": "轮廓线的颜色。自动：两侧都很暗的线改用中灰，其余用黑色。",
         "requires": {"line_mode": ["outline"]},
-    },
-    {
-        "key": "partition_mode", "label": "分区方式", "kind": "choice", "advanced": True,
-        "choices": [("material", "固有色分区"), ("rd", "率失真合并"), ("legacy", "旧分区")],
-        "hint": "改它会换一套分区算法，相关控件随之切换。预设已选好，一般不用动。",
     },
     {
         "key": "line_color_mode", "label": "笔画配色", "kind": "choice", "advanced": True,
