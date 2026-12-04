@@ -184,9 +184,12 @@ def key(params: dict) -> tuple:
     """缓存键：配色参数。"""
     if params.get("palette_mode", "off") != "design":
         return ("off", round(float(params.get("pal_fuse", 0.0)), 5), round(float(params.get("pal_tex", 0.0)), 5))
+    # 做了去无边色块又不描轮廓线时，材质边两侧同色的也并（见 design 里的 cross）：结果取决于描不描轮廓线，要进缓存键，
+    # 否则同一张图在勾线平涂与无线平涂之间切换会拿到对方的配色结果
+    cross = float(params.get("pal_fuse", 0.0)) > 0 and params.get("line_mode") != "outline"
     return tuple(
         params[name] if isinstance(params[name], str) else round(float(params[name]), 5) for name in PAL_DEFAULTS
-    )
+    ) + (bool(cross),)
 
 
 def design(partition: dict, params: dict) -> tuple[dict, dict | None]:

@@ -154,6 +154,17 @@ def test_same_colour_neighbours_merge_across_material_edges_only_without_outline
         assert out["region_count"] == 3
 
 
+def test_cache_key_tells_outlined_from_unlined_when_fusing():
+    # 同一张图先画勾线平涂再画无线平涂（或反过来），不能拿到对方缓存的配色结果
+    from stage3.palette import key
+    base = parse_params({"palette_mode": "design", "pal_fuse": 0.07, "line_mode": "outline"})
+    assert key(base) != key({**base, "line_mode": "strokes"})
+    assert key(base) != key({**base, "line_mode": "none"})
+    # pal_fuse=0 时描不描线不影响配色，缓存可以共用
+    off = {**base, "pal_fuse": 0.0}
+    assert key(off) == key({**off, "line_mode": "none"})
+
+
 # ---------------------------------------------------------------------------
 # 纹理区（T-4，pal_tex）：两侧都是纹理时，部分有支持的分界和纹理里的小块并掉；没有纹理时照旧
 
