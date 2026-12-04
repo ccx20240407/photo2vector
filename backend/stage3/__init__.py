@@ -27,6 +27,7 @@ from stage3.recursive_ucm import build as build_legacy
 from stage3.saliency import compute as compute_saliency
 from stage3.scene import SCENE_VERSION, check_scene, load_scene, save_scene  # noqa: F401
 from stage3.detail import DT_INTS, DT_RANGES
+from stage3.linecells import LC_RANGES
 from stage3.texture import TX_RANGES
 from stage3 import tone as tone_curve
 from stage3.tone import TN_DEFAULTS, TN_RANGES
@@ -83,7 +84,9 @@ _ILLUSTRATION = {"partition_mode": "material", "palette_mode": "design", "line_m
                  # 两轮提取（F-1）：固有色分区之后再提一层细节（含细节里的细节），参数见 stage3/detail.py
                  "dt_levels": 2,
                  # 分析用的影调校正（P-2）：明度中位数低于 0.40 的图按明度分布拉开有轮廓的暗部再分区、找细节，颜色取原图
-                 "tn_strength": 1.0}
+                 "tn_strength": 1.0,
+                 # 线稿闭合分区（E-7）：被线稿围住的区域即使颜色相近也切开，参数见 stage3/linecells.py
+                 "lc_ball": 14.0}
 PRESETS = {
     "faithful": {},
     "illustration": dict(_ILLUSTRATION),
@@ -160,6 +163,7 @@ _RANGES = {
     **TX_RANGES,
     **DT_RANGES,
     **TN_RANGES,
+    **LC_RANGES,
     "detail_level": (0, 2),
     **PAL_RANGES,
     **OUTLINE_RANGES,

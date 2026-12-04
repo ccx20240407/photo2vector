@@ -99,6 +99,8 @@ def build(
     lengths = np.array([float(arc["length"]) for arc in arcs])
     # 两侧同色的材质弧：平涂里看不出这条边界，只在阶段二真有笔画的地方画（作内部线，见 _interior），弧本身不描
     same = same_fill(arcs, partition)
+    # 两侧同色、但被线稿隔开的边（线稿闭合分区留下的，如身体前面的手臂）仍按材质弧描线：同色且没有线支持才不描
+    same &= ~line_supported(arcs, partition.get("extraction"))
     eligible = np.array([kinds[i] == "material" and not same[i] for i in range(len(arcs))], bool)
     # 本身就是线的区域（局部宽度不超过 line_thin 倍线宽、又比另一侧暗的细带，如墨线稿的墨带）旁边不再描线。
     # 按弧上的每一段判断：一条弧整段贴着细带就不描，只有一部分贴着时只描其余部分
@@ -203,6 +205,20 @@ def same_fill(arcs: list[dict], partition: dict) -> np.ndarray:
         a, b = int(arc["left"]), int(arc["right"])
         if 0 <= a < len(hexes) and 0 <= b < len(hexes):
             out[i] = hexes[a] == hexes[b]
+    return out
+
+
+def line_supported(arcs: list[dict], extraction: dict | None) -> np.ndarray:
+    """每条弧两侧区域的边界是否有线稿支持（提取信息里标了 lined 的一对，见 stage3/linecells.py）；没有这项信息时全为 False。"""
+    out = np.zeros(len(arcs), bool)
+    if extraction is None:
+        return out
+    pairs = {(min(item["a"], item["b"]), max(item["a"], item["b"])) for item in extraction["boundaries"] if item.get("lined")}
+    if not pairs:
+        return out
+    for i, arc in enumerate(arcs):
+        a, b = int(arc["left"]), int(arc["right"])
+        out[i] = a >= 0 and b >= 0 and (min(a, b), max(a, b)) in pairs
     return out
 
 

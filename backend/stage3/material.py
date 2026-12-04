@@ -9,6 +9,8 @@
 - 三：每个材质区域内最多 shade_levels 块阴影：流域对数明度加权二分，明暗差、面积占比够大，
   暗部取最大的连通一块，作为材质的子区域。
 - 四：误差停止（加钳制），而不是固定块数；合并树在几个块数上的切面作为多层级预览。
+- 四（E-7）：线稿闭合分区。阶段二线稿用困球填充封住缺口、围成格子；按颜色分好的区域里被线稿隔开、
+  原图上又看得出边的几部分切开，各自成为一种材质（颜色太近、按颜色并掉的东西由线稿来分），见 stage3/linecells.py。
 - 暗部：合并代价按两块所在亮度带的相对对比度计（暗对暗的差别不再因为绝对色差小而白送）；
   给了原图时，暗部亮度带里的统计改用原图（阶段一去纹理会把暗部低对比的结构抹平）。
 - 阴影检验是保守的：线稿支持的闭合边界、暗侧比亮侧大很多的不算阴影；近中性表面的投射阴影要有正面证据
@@ -25,7 +27,7 @@ import numpy as np
 
 from color_space import oklab_to_srgb, srgb_to_linear
 from multiband import luminance_weights
-from stage3 import detail, texture
+from stage3 import detail, linecells, texture
 from stage3.edge_routing import lab_to_hex
 from stage3.rd_partition import RD_DEFAULTS, _overseg, _relabel
 from stage3.recursive_ucm import _paint
@@ -93,6 +95,8 @@ MT_DEFAULTS = {
     **texture.TX_DEFAULTS,
     # 细节层（F-1，两轮提取的第二轮），参数见 stage3/detail.py；dt_levels=0（默认）关闭
     **detail.DT_DEFAULTS,
+    # 线稿闭合分区（E-7），参数见 stage3/linecells.py；lc_ball=0（默认）关闭
+    **linecells.LC_DEFAULTS,
 }
 
 _LEVELS = (20, 5)
@@ -183,6 +187,21 @@ def build(
     group, evidence = _shadow_groups(fine_n, cross, stats, opts, _pair_dams(fine, heavy["links"]))
     # 三：每个材质里分出阴影块。
     final_of_basin, kinds, parents, levels_of = _shade_parts(fine, group, basins, lab, heavy["links"], opts)
+    # 四：线稿闭合分区（E-7）：被线稿围住（允许有缺口）的格子；按颜色分好的区域里被线隔开的几部分切开，
+    # 切出来的部分各自成为一种材质（见 stage3/linecells.py）。颜色已经分开的地方本来就是不同区域，不受影响
+    cells = linecells.analyse(lab.shape[:2], dams, opts)
+    if cells is not None:
+        w0 = np.maximum(tree.mom0[:, 0], 1e-12)
+        mean0 = tree.mom0[:, [6 + 4 * c for c in range(len(tree.caps))]] / w0[:, None] / tree.scale[None, :]
+        b_area = np.bincount(basins.ravel(), minlength=len(fine)).astype(np.float64)
+        b_sal = np.bincount(basins.ravel(), weights=saliency.ravel().astype(np.float64), minlength=len(fine)) / np.maximum(b_area, 1.0)
+        final_of_basin = linecells.split(final_of_basin, linecells.basin_cells(basins, cells["cells"]), cells["walled"], heavy["links"],
+                                         b_area, mean0, opts, bands, b_sal)
+        kinds, parents, levels_of = list(kinds), list(parents), list(levels_of)
+        for new in range(len(kinds), int(final_of_basin.max()) + 1):
+            kinds.append("material")
+            parents.append(new)
+            levels_of.append(0)
     final = final_of_basin[basins]
     region_n = int(final.max()) + 1
     colors = _medians(lab, final, region_n)
@@ -205,6 +224,10 @@ def build(
     }
     extraction = _describe(plab, rgb_lin, final, region_n, colors, area, smean, kinds, parents, levels_of, opts, cast_edges, layers)
     extraction["fine_regions"] = fine_n
+    if cells is not None:
+        # 线支持：每对相邻区域的共享边界贴着墙的比例；达到 lc_line 的边记为有线支持（两侧同色也描线，见 stage3/outline.py）
+        linecells.mark_boundaries(extraction["boundaries"], final, cells["walls"], opts)
+        extraction["line_cells"] = int(cells["cells"].max()) + 1
     if tex_hist is not None:
         # 每个最终区域的纹理强度（细、中、粗三个尺度，0 为无纹理），记在区域信息里供绘制层（如纹样规整）使用。
         per_region = np.zeros((region_n, tex_hist.shape[1]), np.float64)
@@ -224,6 +247,8 @@ def build(
         "materials": _paint(np.asarray(parents, np.int32)[final], colors),
         "boundaries": _boundary_preview(final, colors, extraction["boundaries"]),
     }
+    if cells is not None:
+        previews["line_cells"] = linecells.preview(cells, _paint(final, colors))
     return _pack(final, colors, area, smean, previews, count, extraction)
 
 
