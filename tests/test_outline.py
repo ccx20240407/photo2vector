@@ -37,11 +37,11 @@ def _lab_from(labels, lights):
     return lab
 
 
-def _run(partition, lab, kept=(), **params):
-    _shapes, _ground, _stats, arc_data = A.build_shapes(partition, 1.0, SIZE)
+def _run(partition, lab, kept=(), size=SIZE, **params):
+    _shapes, _ground, _stats, arc_data = A.build_shapes(partition, 1.0, size)
     user = parse_params({"line_mode": "outline", **params})
     sal = np.full(partition["labels"].shape, 0.8, np.float32)
-    return O.build(arc_data, partition, [], list(kept), lab, sal, user, SIZE)
+    return O.build(arc_data, partition, [], list(kept), lab, sal, user, size)
 
 
 def _stroke(points, closed=False):
@@ -251,3 +251,141 @@ def test_band_thin_in_one_place_keeps_lines_where_it_is_wide():
     pts = np.concatenate([_flatten(s["commands"], 1.0) for s in primary])
     assert pts[:, 1].max() >= 30.0  # 宽块的边有线
     assert pts[:, 1].min() >= 12.0  # 细带的顶端那一截没有线
+
+
+# ---------- D-7：形体明暗不描、亮细带只描一道 ----------
+
+SKIN = (0.78, 0.05, 0.06)
+SKIN_SHADE = (0.60, 0.06, 0.06)
+
+
+def _colored(labels, colors, sal=None, blur=1.0):
+    """每块一种 OKLab 颜色（区域均色 = 填色 = 原图颜色），原图按 blur 模糊成软边；相邻的每一对都是材质边。"""
+    from scipy.ndimage import gaussian_filter
+
+    colors = np.asarray(colors, np.float32)
+    count = len(colors)
+    pairs = set()
+    for a, b in ((labels[:, :-1], labels[:, 1:]), (labels[:-1, :], labels[1:, :])):
+        diff = a != b
+        pairs |= {(int(min(x, y)), int(max(x, y))) for x, y in zip(a[diff], b[diff])}
+    part = _partition(labels, ["material"] * count, list(range(count)), {pair: "material" for pair in pairs},
+                      colors=[f"#{17 * (i + 1):06x}" for i in range(count)])
+    part["mean"] = colors.copy()
+    part["fill"] = colors.copy()
+    if sal is not None:
+        part["saliency"] = np.asarray(sal, np.float32)
+    lab = colors[labels]
+    if blur > 0:
+        lab = np.stack([gaussian_filter(lab[..., c], blur) for c in range(3)], axis=-1).astype(np.float32)
+    return part, lab
+
+
+def _halves(right, sal=None, blur=1.0):
+    labels = np.zeros((SIZE[1], SIZE[0]), np.int32)
+    labels[:, 30:] = 1
+    return labels, *_colored(labels, [SKIN, right], sal, blur)
+
+
+def _primary(strokes):
+    return [s for s in strokes if s["paint_tier"] == "primary"]
+
+
+def test_form_shading_step_gets_no_line_and_its_stage2_stroke_is_dropped():
+    # 同一色系、明度只差一档、原图软边：同一块皮肤上的亮面与暗面，不描；阶段二沿这里的笔画也不当内部线
+    _labels, part, lab = _halves(SKIN_SHADE)
+    edge = _stroke([(30.5, 2.0), (30.5, 38.0)])
+    strokes, stats = _run(part, lab, [edge])
+    assert not strokes
+    assert stats["form_skipped_diag"] > 0 and stats["interior"]["duplicate"] == 1
+    # 关掉（line_form=0）时照旧描
+    strokes, _stats = _run(part, lab, [edge], line_form=0)
+    assert len(_primary(strokes)) == 1
+
+
+def test_object_evidence_keeps_the_line():
+    # 每一种证据单独出现都足以描线：色相不同、明度差大、锐边、原图上有暗线、主体与背景之间
+    cases = {
+        "hue": dict(right=(0.60, -0.03, -0.08)),
+        "lightness": dict(right=(0.35, 0.03, 0.035)),
+        "figure": dict(right=SKIN_SHADE, sal=[0.9, 0.3]),
+    }
+    for name, kw in cases.items():
+        _labels, part, lab = _halves(**kw)
+        strokes, stats = _run(part, lab, [_stroke([(30.5, 2.0), (30.5, 38.0)])])
+        assert len(_primary(strokes)) == 1, name
+        assert stats["form_skipped_diag"] == 0, name
+    # 锐边：同样的颜色，原图边缘量出的模糊宽度低于 _FORM_SHARP（估计器对理想台阶给出约 0.76，只有画出来的硬边更低）
+    _labels, part, lab = _halves(SKIN_SHADE)
+    _shapes, _ground, _stats, arc_data = A.build_shapes(part, 1.0, SIZE)
+    arcs = arc_data["arcs"]
+    inner = np.array([a["left"] >= 0 and a["right"] >= 0 for a in arcs])
+    for blur, expect in ((1.2, True), (0.3, False)):
+        form = O.form_shading(arcs, part, np.full(len(arcs), blur), np.zeros(len(arcs)), 1.5)
+        assert form[inner].all() == expect and not form[~inner].any()
+    # 暗线：同样的明暗台阶，原图在交界处有一道 2 像素的暗线（眼皮、唇缝）
+    _labels, part, lab = _halves(SKIN_SHADE)
+    lab[:, 29:31, 0] = 0.3
+    strokes, _stats = _run(part, lab)
+    assert len(_primary(strokes)) == 1
+
+
+def test_small_dark_spot_is_outlined_but_large_shading_patch_is_not():
+    # 同一片皮肤上两块颜色相同的暗块：3×3 的小暗块（鼻孔、眼睛）描一圈，12×12 的大块是形体明暗，不描
+    labels = np.zeros((SIZE[1], SIZE[0]), np.int32)
+    labels[10:13, 10:13] = 1
+    labels[14:26, 36:48] = 2
+    part, lab = _colored(labels, [(0.70, 0.05, 0.06), (0.58, 0.05, 0.05), (0.58, 0.05, 0.05)])
+    ink = [_stroke([(10, 10), (13, 10), (13, 13), (10, 13), (10, 10)], closed=True),
+           _stroke([(36, 14), (48, 14), (48, 26), (36, 26), (36, 14)], closed=True)]
+    strokes, _stats = _run(part, lab, ink)
+    primary = _primary(strokes)
+    assert len(primary) == 1
+    assert _flatten(primary[0]["commands"], 1.0)[:, 0].max() < 20
+
+
+def test_object_outline_is_bridged_across_a_short_form_arc(monkeypatch):
+    # 白墙（上）前面一条手臂：左段皮肤对白墙是物体轮廓；中间 20 像素是高光，高光对白墙、高光对皮肤都像形体明暗；
+    # 右边是蓝衣服。轮廓线不该在高光处断开：沿最顺的形体明暗弧接到右边的线上；高光与皮肤之间（竖的）仍不描
+    size = (600, 400)
+    labels = np.zeros((size[1], size[0]), np.int32)
+    labels[200:, :300] = 1
+    labels[200:, 300:320] = 2
+    labels[200:, 320:] = 3
+    part, lab = _colored(labels, [(0.95, 0.0, 0.0), (0.70, 0.045, 0.055), (0.85, 0.02, 0.025), (0.45, -0.03, -0.10)])
+
+    def gap_lined(strokes):
+        pts = np.concatenate([_flatten(s["commands"], 1.0) for s in _primary(strokes)])
+        on_gap = pts[(np.abs(pts[:, 1] - 200) < 2) & (pts[:, 0] > 303) & (pts[:, 0] < 317)]
+        down = pts[(np.abs(pts[:, 0] - 300) < 2) & (pts[:, 1] > 215)]
+        return len(on_gap) > 0, len(down) > 0
+
+    strokes, stats = _run(part, lab, size=size)
+    assert gap_lined(strokes) == (True, False)
+    assert stats["form_lined_diag"] > 0
+    monkeypatch.setattr(O, "_BRIDGE_ARCS", 0)
+    strokes, _stats = _run(part, lab, size=size)
+    assert gap_lined(strokes) == (False, False)
+
+
+def test_thin_light_band_keeps_one_line_not_two():
+    # 深色 | 4 像素宽的白带 | 浅暖色：白带贴着深色的一侧不描（深色本身交代了边），另一侧描一道，白带不被两道线盖住
+    labels = np.zeros((SIZE[1], SIZE[0]), np.int32)
+    labels[:, 20:24] = 1
+    labels[:, 24:] = 2
+    part, lab = _colored(labels, [(0.15, 0.0, 0.0), (0.95, 0.0, 0.0), (0.80, 0.05, 0.06)], blur=0.0)
+
+    def xs(strokes):
+        return sorted({round(float(_flatten(s["commands"], 1.0)[:, 0].mean())) for s in _primary(strokes)})
+
+    assert xs(_run(part, lab, line_width=12.0, line_thin_light=8.0)[0]) == [24]
+    assert xs(_run(part, lab, line_width=12.0, line_thin_light=0.0)[0]) == [20, 24]
+
+
+def test_same_family_colours():
+    assert O.same_family(SKIN, SKIN_SHADE)
+    assert not O.same_family(SKIN, (0.60, -0.03, -0.08))  # 色相不同
+    assert not O.same_family((0.70, 0.12, 0.03), (0.70, 0.04, 0.01))  # 同色相、同明度，彩度差得多：两种东西
+    assert O.same_family((0.95, 0.0, 0.0), (0.85, 0.02, 0.025))  # 高光把皮肤冲成近白
+    assert not O.same_family((0.50, 0.0, 0.0), (0.32, 0.03, 0.03))  # 中灰的剑对褐色的布：无彩色一侧不够亮，不是高光
+    assert O.same_family((0.50, 0.0, 0.0), (0.35, 0.01, 0.0))  # 两侧都近于无彩色
