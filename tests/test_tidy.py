@@ -11,6 +11,7 @@ from stage3 import tidy as T
 
 GROUND = (255, 0, 255)
 SIZE = (160, 120)
+GEO = 6.0
 
 
 def _partition(labels: np.ndarray) -> dict:
@@ -64,40 +65,91 @@ def _roughness(labels: np.ndarray) -> float:
     return float(np.abs(np.diff(edge, 2)).sum())
 
 
+def _scale(px: float) -> float:
+    """想要工作像素 px 的 σ 时 tidy_scale 取多少（按长边 1024 计，这里显示尺寸等于工作尺寸）。"""
+    return px * 1024.0 / max(SIZE)
+
+
 def _params(**extra) -> dict:
-    return {**T.TIDY_DEFAULTS, "tidy_scale": 6.0, **extra}
+    return {**T.TIDY_DEFAULTS, "tidy_scale": _scale(4.0), **extra}
 
 
-def test_ragged_unsupported_boundary_is_straightened():
+def _square_map() -> np.ndarray:
+    labels = np.zeros((SIZE[1], SIZE[0]), np.int32)
+    labels[30:90, 40:110] = 1
+    return labels
+
+
+def test_ragged_boundary_is_smoothed_even_with_edge_support():
+    # 锯齿由几何决定，不看图上有没有边：同一条锯齿边界，纹理上和清楚的阶跃上都被抹平
     labels, _edge = _ragged_split()
-    out, stats = T.tidy(_partition(labels), _texture(), _params(), SIZE)
-    new = out["labels"]
-    assert stats["supported_share"] < 0.3
-    assert stats["changed_px"] > 0
-    assert _roughness(new) < 0.5 * _roughness(labels)
-    # 仍然是两块，各自连通，面积大体不变
-    for label in (0, 1):
-        assert cv2.connectedComponents((new == label).astype(np.uint8), connectivity=4)[0] - 1 == 1
-        assert abs(int((new == label).sum()) - int((labels == label).sum())) < 0.1 * (labels == label).sum()
+    for lab in (_texture(), _step_on(labels)):
+        out, stats = T.tidy(_partition(labels), lab, _params(), SIZE)
+        new = out["labels"]
+        assert stats["changed_px"] > 0 and stats["vanished"] == 0
+        assert _roughness(new) < 0.5 * _roughness(labels)
+        # 仍然是两块，各自连通，面积大体不变（保面积）
+        for label in (0, 1):
+            assert cv2.connectedComponents((new == label).astype(np.uint8), connectivity=4)[0] - 1 == 1
+            assert abs(int((new == label).sum()) - int((labels == label).sum())) < 0.03 * (labels == label).sum()
 
 
-def test_same_boundary_with_edge_support_stays():
+def test_evidence_mode_keeps_supported_boundary():
     labels, _edge = _ragged_split()
-    out, stats = T.tidy(_partition(labels), _step_on(labels), _params(), SIZE)
+    out, stats = T.tidy(_partition(labels), _step_on(labels), _params(tidy_evidence=1, tidy_ink=0.0), SIZE)
     assert stats["supported_share"] > 0.9
     assert np.array_equal(out["labels"], labels)
 
 
-def test_thin_supported_structure_survives():
+def test_square_keeps_straight_sides_and_corners():
+    labels = _square_map()
+    out, _stats = T.tidy(_partition(labels), _step_on(labels), _params(), SIZE)
+    new = out["labels"]
+    assert np.array_equal(new, labels)
+    # 只看几何时（不要求图上有边），长直边和直角也不动
+    out, _stats = T.tidy(_partition(labels), _texture(), _params(tidy_crisp=0), SIZE)
+    assert np.array_equal(out["labels"], labels)
+
+
+def test_round_region_does_not_shrink():
+    labels = np.zeros((SIZE[1], SIZE[0]), np.int32)
+    cv2.circle(labels, (80, 60), 22, 1, -1)
+    out, _stats = T.tidy(_partition(labels), _texture(), _params(tidy_scale=_scale(6.0), tidy_iters=6), SIZE)
+    area0, area1 = int((labels == 1).sum()), int((out["labels"] == 1).sum())
+    assert abs(area1 - area0) < 0.03 * area0
+
+
+def test_thin_long_structure_survives():
     width, height = SIZE
     labels = np.zeros((height, width), np.int32)
     labels[:, 80:] = 1
     labels[20:100, 40:44] = 2  # 4 像素宽的竖条（吸管、镜腿）
-    lab = _texture()
-    lab[labels == 2, 0] = 0.1  # 竖条是清楚的暗线，四周是纹理
-    out, _stats = T.tidy(_partition(labels), lab, _params(), SIZE)
+    labels[60:62, 44:80] = 3  # 2 像素宽的横条，接在竖条和右半边之间
+    out, _stats = T.tidy(_partition(labels), _texture(), _params(), SIZE)
     new = out["labels"]
     assert np.array_equal(new == 2, labels == 2)
+    assert np.array_equal(new == 3, labels == 3)
+
+
+def test_small_region_next_to_ragged_boundary_keeps_its_shape():
+    labels, _edge = _ragged_split()
+    cv2.circle(labels, (60, 60), 6, 2, -1)  # 「眼睛」：离锯齿边不远的小圆
+    out, _stats = T.tidy(_partition(labels), _texture(), _params(), SIZE)
+    eye0, eye1 = labels == 2, out["labels"] == 2
+    assert (eye0 & eye1).sum() / (eye0 | eye1).sum() > 0.9
+
+
+def test_overlap_helper():
+    labels = _square_map()
+    part = _partition(labels)
+    shapes = A.build_shapes(part, 2.8, SIZE, {"geo_scale": 0.0})[0]
+    drawn = T.drawn_labels(shapes, labels.shape, SIZE)
+    ov = T.region_overlap(drawn, labels, part["hex"])
+    assert ov["iou_mean"] > 0.98 and ov["iou_min"] > 0.95 and ov["invisible"] == 0
+    # 画布放大一倍时同样量在标签网格上
+    shapes2 = A.build_shapes(part, 2.8, (2 * SIZE[0], 2 * SIZE[1]), {"geo_scale": 0.0})[0]
+    ov2 = T.region_overlap(T.drawn_labels(shapes2, labels.shape, (2 * SIZE[0], 2 * SIZE[1])), labels, part["hex"])
+    assert ov2["iou_mean"] > 0.98
 
 
 def test_tidied_partition_stays_valid():
@@ -118,23 +170,27 @@ def test_tidied_partition_stays_valid():
     out, stats = T.tidy(_partition(labels), _texture(), _params(), SIZE)
     new = out["labels"]
     assert stats["changed_px"] > 0 and stats["vanished"] == 0
-    # 区域一个不少，块数不多于原来
+    # 区域一个不少，每个区域的块数不变
     before = T._component_counts(labels, count, 1)
     after = T._component_counts(new, count, 1)
-    assert (after >= 1).sum() == (before >= 1).sum()
-    assert (after <= before).all()
+    assert np.array_equal(after, before)
+
     def build(lab):
         part = _partition(lab)
         part["saliency"] = np.linspace(0.0, 0.9, count).astype(np.float32)
-        shapes, _g, _st, arcs = A.build_shapes(part, 2.8, SIZE, {"geo_scale": 6.0, "arc_tuck_simplify": True})
+        shapes, _g, _st, arcs = A.build_shapes(part, 2.8, SIZE, {"geo_scale": GEO, "arc_tuck_simplify": True, "geo_round_check": True})
         pm = A.planar_map(lab)
         fitted = [{"start": arc["commands"][0]["p"], "segs": [c for c in arc["commands"][1:] if c["op"] != "Z"]} for arc in arcs["arcs"]]
-        return shapes, R.crossing_arcs(pm, fitted)
+        return shapes, R.crossing_arcs(pm, fitted), pm
 
-    # 交叉的弧不比整理前多（剩下的只是对角相接处 1 像素长的重合弧，整理前就有）
-    _shapes, crossed_before = build(labels)
-    shapes, crossed = build(new)
-    assert len(crossed) <= len(crossed_before)
+    # 交叉的弧不比整理前多。对角相接处 1 像素长的重合弧是像素网格上的夹点，不算；
+    # 其余的是规整在毛糙交汇点处退回旧拟合后仍贴在一起的少数弧（regularize 的 unsafe），整理前就有
+    def real(crossed, pm):
+        return sum(1 for index in crossed if len(pm["arcs"][index]["pts"]) > 3)
+
+    _shapes, crossed_before, pm_before = build(labels)
+    shapes, crossed, pm = build(new)
+    assert real(crossed, pm) <= real(crossed_before, pm_before)
 
     def render(skip=None):
         canvas = np.zeros((height, width, 3), np.uint8)

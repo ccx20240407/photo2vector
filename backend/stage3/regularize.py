@@ -33,6 +33,8 @@ REG_DEFAULTS = {
     # 安全检查：弧不交叉、不自交；区域面积变化不超过 max(此比例 × 面积, 0.5 × 周长)
     "geo_safety": True,
     "geo_area_loss": 0.2,
+    # 交叉检查用取整到 0.01 后的坐标（与导出的 SVG 一致）；关掉时用未取整的坐标（旧行为）
+    "geo_round_check": False,
     # 容差下限（显示像素），裂缝链本身有半个像素的台阶
     "geo_tol_min": 1.0,
     # 小区域保护：容差不超过两侧区域面积开方的这个比例
@@ -45,6 +47,9 @@ REG_DEFAULTS = {
     "geo_rms": 0.5,
     # 段尾切向与点列切向的最大夹角：防止 G1 链把切向误差一段段传下去而来回摆
     "geo_tan_deg": 20.0,
+    # 拐角要两侧各 geo_corner_run × s 长都近似直（离弦线不超过 geo_corner_dev × s）才算；0 = 不检查（旧行为）
+    "geo_corner_run": 0.0,
+    "geo_corner_dev": 0.35,
     # 概括光顺：σ = geo_sigma × s（工作像素步数），每点位移不超过 geo_smooth × 容差
     "geo_sigma": 1.0,
     "geo_smooth": 0.6,
@@ -833,6 +838,10 @@ def regularize(pm: dict, labels: np.ndarray, scale: tuple[float, float], display
         # 拐角窗口随尺度放大：比尺度小的台阶两个直角互相抵消，不算拐角
         flags = _corners(raw, closed, arc_corner_k, float(opts["arc_corner_deg"]))
         raw64 = raw.astype(np.float64)
+        if float(opts.get("geo_corner_run", 0.0)) > 0 and flags.any():
+            # 拐角与锯齿：真拐角是两段长而直的边之间的一次转折；锯齿是一串来回的小转折。两侧不够直的拐角不算
+            run = max(arc_corner_k, int(round(float(opts["geo_corner_run"]) * s_arc / msc)))
+            flags = _true_corners(raw64, flags, closed, run, float(opts.get("geo_corner_dev", 0.35)) * s_arc / msc)
         tan_w = chain_tangents(raw64, closed, 3)
         h = half_widths(raw64, tan_w, labels, dist, arc["left"], arc["right"], reach)
         # 只保护够长的细结构：沿弧做灰度闭运算，比尺度短的「窄处」（小凹口、小尖）不算
@@ -893,6 +902,7 @@ def regularize(pm: dict, labels: np.ndarray, scale: tuple[float, float], display
         _enforce(pm, labels, prep, fitted, jxy, fitter, (sx, sy), opts, info, base_fit)
     for fit in fitted:
         fit.pop("_flat", None)
+        fit.pop("_flat_r", None)
     return fitted, jxy, info
 
 
@@ -901,7 +911,7 @@ def _enforce(pm, labels, prep, fitted, jxy, fitter, scale, opts, info, base_fit)
     level = [0] * len(fitted)
     changed = None
     for _round in range(4):
-        found = crossing_arcs(pm, fitted, changed) | area_violations(pm, labels, fitted, scale, float(opts["geo_area_loss"]), changed)
+        found = crossing_arcs(pm, fitted, changed, bool(opts.get("geo_round_check", False))) | area_violations(pm, labels, fitted, scale, float(opts["geo_area_loss"]), changed)
         # 退回旧拟合后仍违规的（旧拟合本身就交叉的少数情形）记下来，不再处理
         info["unsafe"] = sum(1 for index in found if level[index] >= 2)
         bad = {index for index in found if level[index] < 2}
@@ -923,6 +933,36 @@ def _enforce(pm, labels, prep, fitted, jxy, fitter, scale, opts, info, base_fit)
                     _snap_ends(fit, jxy[arc["start"]], jxy[arc["end"]])
                 fitted[index] = fit
                 info["fallback"] += 1
+
+
+def _true_corners(pts: np.ndarray, flags: np.ndarray, closed: bool, run: int, dev: float) -> np.ndarray:
+    """只留两侧各 run 步都近似直线（离弦线不超过 dev 工作像素）的拐角。开链端点附近不够长的一侧按现有长度量。"""
+    count = len(pts)
+    out = flags.copy()
+    for index in np.flatnonzero(flags).tolist():
+        ok = True
+        for sign in (-1, 1):
+            if closed:
+                idx = [(index + sign * k) % count for k in range(run + 1)]
+            else:
+                end = index + sign * run
+                end = min(max(end, 0), count - 1)
+                idx = list(range(index, end + sign, sign)) if end != index else [index]
+            if len(idx) < 3:
+                continue
+            seg = pts[idx]
+            chord = seg[-1] - seg[0]
+            length = math.hypot(chord[0], chord[1])
+            if length < 1e-9:
+                ok = False
+                break
+            rel = seg - seg[0]
+            off = np.abs(rel[:, 0] * chord[1] - rel[:, 1] * chord[0]) / length
+            if float(off.max()) > dev:
+                ok = False
+                break
+        out[index] = ok
+    return out
 
 
 def _snap_ends(fit: dict, start, end) -> None:
@@ -1445,17 +1485,24 @@ def dominant_directions(prep, s_px, snap_deg, display_size) -> list[np.ndarray]:
 # ---------- 安全检查：交叉、自交、面积 ----------
 
 
-def _flat(fit: dict, step: float = 1.0) -> np.ndarray:
-    """弧展平：直线只取端点，三次曲线按长度均匀取参数点。结果按拟合字典缓存。"""
-    found = fit.get("_flat")
+def _flat(fit: dict, step: float = 1.0, rounded: bool = False) -> np.ndarray:
+    """弧展平：直线只取端点，三次曲线按长度均匀取参数点。结果按拟合字典缓存。
+    rounded：坐标先取到 0.01（与导出的 SVG 相同）再展平，近乎相切的两条弧在取整后才碰上的也查得出来。"""
+    key = "_flat_r" if rounded else "_flat"
+    found = fit.get(key)
     if found is not None:
         return found
-    out = [np.asarray(fit["start"], np.float64)[None]]
+
+    def pt(value):
+        arr = np.asarray(value, np.float64)
+        return np.round(arr, 2) if rounded else arr
+
+    out = [pt(fit["start"])[None]]
     cur = out[0][0]
     for seg in fit["segs"]:
-        p1 = np.asarray(seg["p"], np.float64)
+        p1 = pt(seg["p"])
         if seg["op"] == "C":
-            h1, h2 = np.asarray(seg["h1"], np.float64), np.asarray(seg["h2"], np.float64)
+            h1, h2 = pt(seg["h1"]), pt(seg["h2"])
             span = float(np.hypot(*(h1 - cur)) + np.hypot(*(h2 - h1)) + np.hypot(*(p1 - h2)))
             ts = np.linspace(0.0, 1.0, max(2, int(math.ceil(span / step)) + 1))[1:]
             out.append(_bez(ts, cur, h1, h2, p1))
@@ -1463,15 +1510,15 @@ def _flat(fit: dict, step: float = 1.0) -> np.ndarray:
             out.append(p1[None])
         cur = p1
     found = np.vstack(out)
-    fit["_flat"] = found
+    fit[key] = found
     return found
 
 
-def crossing_arcs(pm, fitted, subset=None) -> set[int]:
+def crossing_arcs(pm, fitted, subset=None, rounded: bool = False) -> set[int]:
     """规整后的弧之间不许交叉（共享的交汇点除外），也不许自交。返回违规弧的编号。"""
     from shapely import LineString, STRtree
 
-    flats = [_flat(fit) for fit in fitted]
+    flats = [_flat(fit, rounded=rounded) for fit in fitted]
     lines = []
     for pts in flats:
         if len(pts) < 2:

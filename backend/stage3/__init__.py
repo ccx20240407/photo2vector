@@ -68,9 +68,9 @@ DEFAULTS = {
 # faithful：忠于照片的色块（当前默认）。illustration：固有色分区 + 配色设计 + 共享弧描线，扁平插画（勾线平涂）的整套配置。
 # flat：无线平涂。提取层与 illustration 完全相同（同一份场景可以在两者之间直接重画），绘制层不描线。
 _ILLUSTRATION = {"partition_mode": "material", "palette_mode": "design", "line_mode": "outline", "line_color": "auto",
-                 # 按证据整理边界（D-3′）：无支持的边界放宽规整，隐藏段拉直。标签图上的阈值动力学（tidy_scale）
-                 # 可选、默认不开：调参集上它在虚焦背景里把头形拉成尖角，边界召回又多掉 0.01
-                 "tidy_boost": 0.6, "tidy_hidden": 1}
+                 # 光滑轮廓（F-2）：标签图上保面积的阈值动力学抹平锯齿（tidy_scale 是「多光滑」的滑杆），
+                 # 规整尺度 6、细结构保护放宽；无支持的边界再放宽规整（D-3′），隐藏段拉直
+                 "tidy_scale": 4.0, "geo_scale": 6.0, "tidy_fit_thin": 1.2, "tidy_boost": 0.6, "tidy_hidden": 1}
 PRESETS = {
     "faithful": {},
     "illustration": dict(_ILLUSTRATION),
@@ -585,7 +585,9 @@ def _geometry(partition, params, display_size, source_key: str, paths_key: str, 
                 return (*found, True)
     if params["geometry_mode"] == "arcs":
         options = {"geo_scale": float(params["geo_scale"]), "geo_align": bool(params["geo_align"]),
-                   "arc_tuck_simplify": bool(params["tidy_hidden"])}
+                   "arc_tuck_simplify": bool(params["tidy_hidden"]), "geo_thin": float(params["tidy_fit_thin"]),
+                   # 整理过的标签图交汇处常有近乎相切的弧：交叉检查按导出时取整后的坐标做（未整理时保持旧行为，输出逐位不变）
+                   "geo_round_check": float(params["tidy_scale"]) > 0}
         if float(params["tidy_boost"]) > 0 and lab is not None:
             # 按证据放宽概括尺度：每段弧每个角点的边缘支持度（见 stage3/tidy.py）
             options["tidy_boost"] = float(params["tidy_boost"])

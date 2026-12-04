@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-03",
+  "date": "2026-12-04",
   "mode": "set:all",
   "renderer": "resvg_py 0.5.0 (resvg 0.48.1)",
   "samples": {
@@ -10,16 +10,16 @@
       ],
       "color": {
         "full": {
-          "mean": 0.06788,
-          "p90": 0.13287,
-          "bad_frac": 0.15355,
-          "largest_blob": 0.00433
+          "mean": 0.06863,
+          "p90": 0.13572,
+          "bad_frac": 0.15768,
+          "largest_blob": 0.004
         },
         "shapes": {
-          "mean": 0.0567,
-          "p90": 0.11882,
-          "bad_frac": 0.1375,
-          "largest_blob": 0.00355
+          "mean": 0.05767,
+          "p90": 0.12157,
+          "bad_frac": 0.14182,
+          "largest_blob": 0.00384
         }
       },
       "complexity": {
@@ -27,34 +27,34 @@
         "shape_count_bg": 19,
         "shape_count_fg": 59,
         "shape_count_other": 0,
-        "shape_anchors": 943,
-        "stroke_paths": 58,
-        "stroke_anchors": 417,
+        "shape_anchors": 785,
+        "stroke_paths": 60,
+        "stroke_anchors": 364,
         "ground_rects": 1,
-        "svg_bytes": 47573
+        "svg_bytes": 42002
       },
       "boundary": {
         "tau": 3.072,
         "all": {
-          "recall": 0.45149,
-          "precision": 0.79239,
-          "f1": 0.57523,
+          "recall": 0.41958,
+          "precision": 0.76633,
+          "f1": 0.54226,
           "ref_px": 28450,
-          "cand_px": 18631
+          "cand_px": 17764
         },
         "shapes": {
-          "recall": 0.42042,
-          "precision": 0.782,
-          "f1": 0.54685,
+          "recall": 0.38858,
+          "precision": 0.75141,
+          "f1": 0.51225,
           "ref_px": 28450,
-          "cand_px": 15867
+          "cand_px": 15109
         },
         "strokes": {
-          "recall": 0.28035,
-          "precision": 0.82051,
-          "f1": 0.41791,
+          "recall": 0.26858,
+          "precision": 0.79386,
+          "f1": 0.40136,
           "ref_px": 28450,
-          "cand_px": 10084
+          "cand_px": 9867
         }
       },
       "strokes": {
@@ -71,12 +71,12 @@
       },
       "consistency": {
         "final": {
-          "mean": 0.00255,
-          "frac_gt_005": 0.01364
+          "mean": 0.00241,
+          "frac_gt_005": 0.01309
         },
         "shapes": {
-          "mean": 0.00356,
-          "frac_gt_005": 0.01592
+          "mean": 0.0034,
+          "frac_gt_005": 0.01504
         }
       },
       "style": {
@@ -88,19 +88,19 @@
           "colors_95": 7,
           "families": 3,
           "families_95": 2,
-          "neutral_share": 0.4268,
-          "steps_mean": 4.685,
+          "neutral_share": 0.4271,
+          "steps_mean": 4.684,
           "steps_max": 6,
           "families_detail": [
             {
               "hue": 73,
-              "area": 0.566,
+              "area": 0.5658,
               "colors": 8,
               "steps": 6
             },
             {
               "hue": null,
-              "area": 0.4267,
+              "area": 0.427,
               "colors": 3,
               "steps": 3
             },
@@ -114,42 +114,42 @@
         },
         "false_contour": {
           "edge_de": 0.03,
-          "boundary_per_diag": 11.894,
-          "unsupported_share": 0.0386,
+          "boundary_per_diag": 11.268,
+          "unsupported_share": 0.0407,
           "unsupported_per_diag": 0.459,
-          "supported_per_diag": 11.434,
-          "unsupported_share_image_only": 0.0945,
+          "supported_per_diag": 10.81,
+          "unsupported_share_image_only": 0.0965,
           "ink_used": true
         },
         "geometry": {
           "shapes": {
-            "contour_length": 32069.1,
-            "segments": 906,
-            "straight_share": 0.5754,
-            "arc_share": 0.1766,
-            "primitive_share": 0.752,
-            "straight_share_raw": 0.6101,
-            "arc_share_raw": 0.1814,
-            "inflections_per_100px": 1.584,
-            "excess_turn_deg_per_100px": 134.66,
-            "mean_segment_len_diag": 0.02876,
-            "hv_share": 0.0403,
-            "parallel_top4": 0.2648,
-            "anchors_per_shape": 12.09
+            "contour_length": 31325.2,
+            "segments": 748,
+            "straight_share": 0.5443,
+            "arc_share": 0.2325,
+            "primitive_share": 0.7768,
+            "straight_share_raw": 0.5672,
+            "arc_share_raw": 0.2352,
+            "inflections_per_100px": 1.234,
+            "excess_turn_deg_per_100px": 109.19,
+            "mean_segment_len_diag": 0.03402,
+            "hv_share": 0.0164,
+            "parallel_top4": 0.2882,
+            "anchors_per_shape": 10.06
           },
           "strokes": {
-            "contour_length": 9667.8,
-            "segments": 364,
-            "straight_share": 0.4336,
-            "arc_share": 0.2395,
-            "primitive_share": 0.6731,
-            "straight_share_raw": 0.4845,
-            "arc_share_raw": 0.251,
-            "inflections_per_100px": 2.317,
-            "excess_turn_deg_per_100px": 184.36,
-            "mean_segment_len_diag": 0.02158,
-            "hv_share": 0.0118,
-            "parallel_top4": 0.2903
+            "contour_length": 9490.7,
+            "segments": 314,
+            "straight_share": 0.4454,
+            "arc_share": 0.2973,
+            "primitive_share": 0.7427,
+            "straight_share_raw": 0.4837,
+            "arc_share_raw": 0.3017,
+            "inflections_per_100px": 1.939,
+            "excess_turn_deg_per_100px": 156.08,
+            "mean_segment_len_diag": 0.02456,
+            "hv_share": 0.027,
+            "parallel_top4": 0.2987
           },
           "primitives": {
             "circle": 0,
@@ -159,17 +159,17 @@
           }
         },
         "lines": {
-          "count": 58,
+          "count": 60,
           "envelopes": 0,
           "opacity_lt1": 0,
           "widths_distinct": 2,
           "width_modal": 2.6,
-          "width_modal_share": 0.8742,
-          "width_cv": 0.1062,
-          "total_length_diag": 7.854,
+          "width_modal_share": 0.8709,
+          "width_cv": 0.1074,
+          "total_length_diag": 7.71,
           "colors": 2,
-          "boundary_stroked_share": 0.6001,
-          "stroke_on_boundary_share": 0.9308
+          "boundary_stroked_share": 0.6187,
+          "stroke_on_boundary_share": 0.9295
         },
         "flat": {
           "gradients": 0,
@@ -181,26 +181,26 @@
           "paint_server_fills": 0
         },
         "raster": {
-          "flat_share": 0.8565,
+          "flat_share": 0.8622,
           "palette": {
             "colors": 14,
             "colors_90": 4,
             "colors_95": 7,
             "families": 3,
             "families_95": 2,
-            "neutral_share": 0.4659,
-            "steps_mean": 4.574,
+            "neutral_share": 0.464,
+            "steps_mean": 4.58,
             "steps_max": 6,
             "families_detail": [
               {
                 "hue": 72,
-                "area": 0.5284,
+                "area": 0.5303,
                 "colors": 9,
                 "steps": 6
               },
               {
                 "hue": null,
-                "area": 0.4659,
+                "area": 0.464,
                 "colors": 3,
                 "steps": 3
               },
@@ -213,25 +213,25 @@
             ]
           },
           "lines": {
-            "dark_share": 0.8322,
-            "thin_dark_share": 0.0082,
-            "thin_dark_length_diag": 1.671,
-            "thin_dark_width_px": 2.8
+            "dark_share": 0.8328,
+            "thin_dark_share": 0.008,
+            "thin_dark_length_diag": 1.642,
+            "thin_dark_width_px": 2.77
           }
         }
       },
       "timings_ms": {
-        "metrics": 1478.7,
-        "style": 487.6
+        "metrics": 1632.4,
+        "style": 500.2
       },
       "pipeline_stats": {
         "shape_count": {
           "bg": 19,
           "fg": 59
         },
-        "shape_anchors": 943,
-        "stroke_paths": 58,
-        "stage3_ms": 4284.02
+        "shape_anchors": 785,
+        "stroke_paths": 60,
+        "stage3_ms": 5756.41
       }
     },
     "tile": {
@@ -241,16 +241,16 @@
       ],
       "color": {
         "full": {
-          "mean": 0.06511,
-          "p90": 0.13249,
-          "bad_frac": 0.15667,
-          "largest_blob": 0.01152
+          "mean": 0.06672,
+          "p90": 0.1367,
+          "bad_frac": 0.16243,
+          "largest_blob": 0.01165
         },
         "shapes": {
-          "mean": 0.05166,
-          "p90": 0.11575,
-          "bad_frac": 0.13465,
-          "largest_blob": 0.01093
+          "mean": 0.05284,
+          "p90": 0.11914,
+          "bad_frac": 0.14039,
+          "largest_blob": 0.01116
         }
       },
       "complexity": {
@@ -258,34 +258,34 @@
         "shape_count_bg": 1,
         "shape_count_fg": 68,
         "shape_count_other": 0,
-        "shape_anchors": 863,
-        "stroke_paths": 84,
-        "stroke_anchors": 467,
+        "shape_anchors": 633,
+        "stroke_paths": 79,
+        "stroke_anchors": 380,
         "ground_rects": 1,
-        "svg_bytes": 48528
+        "svg_bytes": 39844
       },
       "boundary": {
         "tau": 3.072,
         "all": {
-          "recall": 0.61961,
-          "precision": 0.75264,
-          "f1": 0.67967,
+          "recall": 0.56612,
+          "precision": 0.71529,
+          "f1": 0.63202,
           "ref_px": 19259,
-          "cand_px": 19615
+          "cand_px": 18668
         },
         "shapes": {
-          "recall": 0.55937,
-          "precision": 0.72953,
-          "f1": 0.63322,
+          "recall": 0.50257,
+          "precision": 0.69625,
+          "f1": 0.58377,
           "ref_px": 19259,
-          "cand_px": 15850
+          "cand_px": 14884
         },
         "strokes": {
-          "recall": 0.47993,
-          "precision": 0.81832,
-          "f1": 0.60503,
+          "recall": 0.44473,
+          "precision": 0.75328,
+          "f1": 0.55927,
           "ref_px": 19259,
-          "cand_px": 12225
+          "cand_px": 12253
         }
       },
       "strokes": {
@@ -302,12 +302,12 @@
       },
       "consistency": {
         "final": {
-          "mean": 0.00297,
-          "frac_gt_005": 0.0194
+          "mean": 0.00285,
+          "frac_gt_005": 0.01865
         },
         "shapes": {
-          "mean": 0.00408,
-          "frac_gt_005": 0.0214
+          "mean": 0.0039,
+          "frac_gt_005": 0.02034
         }
       },
       "style": {
@@ -319,7 +319,7 @@
           "colors_95": 9,
           "families": 5,
           "families_95": 4,
-          "neutral_share": 0.036,
+          "neutral_share": 0.0363,
           "steps_mean": 5.516,
           "steps_max": 6,
           "families_detail": [
@@ -331,25 +331,25 @@
             },
             {
               "hue": 38,
-              "area": 0.0397,
+              "area": 0.0394,
               "colors": 4,
               "steps": 3
             },
             {
               "hue": 352,
-              "area": 0.0387,
+              "area": 0.0389,
               "colors": 1,
               "steps": 1
             },
             {
               "hue": null,
-              "area": 0.0359,
+              "area": 0.0362,
               "colors": 3,
               "steps": 3
             },
             {
               "hue": 99,
-              "area": 0.0157,
+              "area": 0.0155,
               "colors": 2,
               "steps": 2
             }
@@ -357,42 +357,42 @@
         },
         "false_contour": {
           "edge_de": 0.03,
-          "boundary_per_diag": 12.567,
+          "boundary_per_diag": 11.817,
           "unsupported_share": 0.0836,
-          "unsupported_per_diag": 1.051,
-          "supported_per_diag": 11.516,
-          "unsupported_share_image_only": 0.134,
+          "unsupported_per_diag": 0.988,
+          "supported_per_diag": 10.829,
+          "unsupported_share_image_only": 0.1378,
           "ink_used": true
         },
         "geometry": {
           "shapes": {
-            "contour_length": 30706.3,
-            "segments": 840,
-            "straight_share": 0.5952,
-            "arc_share": 0.1842,
-            "primitive_share": 0.7794,
-            "straight_share_raw": 0.628,
-            "arc_share_raw": 0.186,
-            "inflections_per_100px": 1.562,
-            "excess_turn_deg_per_100px": 130.78,
-            "mean_segment_len_diag": 0.03058,
-            "hv_share": 0.0209,
-            "parallel_top4": 0.2575,
-            "anchors_per_shape": 12.51
+            "contour_length": 27821.7,
+            "segments": 609,
+            "straight_share": 0.5613,
+            "arc_share": 0.1902,
+            "primitive_share": 0.7515,
+            "straight_share_raw": 0.5845,
+            "arc_share_raw": 0.1928,
+            "inflections_per_100px": 1.13,
+            "excess_turn_deg_per_100px": 89.22,
+            "mean_segment_len_diag": 0.03821,
+            "hv_share": 0.01,
+            "parallel_top4": 0.2584,
+            "anchors_per_shape": 9.17
           },
           "strokes": {
-            "contour_length": 11677.2,
-            "segments": 392,
-            "straight_share": 0.3396,
-            "arc_share": 0.2813,
-            "primitive_share": 0.6209,
-            "straight_share_raw": 0.3795,
-            "arc_share_raw": 0.2839,
-            "inflections_per_100px": 1.978,
-            "excess_turn_deg_per_100px": 153.18,
-            "mean_segment_len_diag": 0.02492,
-            "hv_share": 0.0206,
-            "parallel_top4": 0.2928
+            "contour_length": 11646.2,
+            "segments": 312,
+            "straight_share": 0.3625,
+            "arc_share": 0.31,
+            "primitive_share": 0.6725,
+            "straight_share_raw": 0.3886,
+            "arc_share_raw": 0.3133,
+            "inflections_per_100px": 1.468,
+            "excess_turn_deg_per_100px": 104.72,
+            "mean_segment_len_diag": 0.03122,
+            "hv_share": 0.007,
+            "parallel_top4": 0.313
           },
           "primitives": {
             "circle": 0,
@@ -402,17 +402,17 @@
           }
         },
         "lines": {
-          "count": 84,
+          "count": 79,
           "envelopes": 0,
           "opacity_lt1": 0,
           "widths_distinct": 2,
           "width_modal": 2.6,
-          "width_modal_share": 0.8576,
-          "width_cv": 0.1125,
-          "total_length_diag": 9.767,
+          "width_modal_share": 0.8589,
+          "width_cv": 0.112,
+          "total_length_diag": 9.741,
           "colors": 2,
-          "boundary_stroked_share": 0.6955,
-          "stroke_on_boundary_share": 0.921
+          "boundary_stroked_share": 0.7358,
+          "stroke_on_boundary_share": 0.9141
         },
         "flat": {
           "gradients": 0,
@@ -424,38 +424,38 @@
           "paint_server_fills": 0
         },
         "raster": {
-          "flat_share": 0.8301,
+          "flat_share": 0.8354,
           "palette": {
             "colors": 19,
             "colors_90": 5,
             "colors_95": 7,
             "families": 5,
             "families_95": 3,
-            "neutral_share": 0.023,
-            "steps_mean": 5.628,
+            "neutral_share": 0.0233,
+            "steps_mean": 5.631,
             "steps_max": 6,
             "families_detail": [
               {
                 "hue": 235,
-                "area": 0.9037,
+                "area": 0.9039,
                 "colors": 7,
                 "steps": 6
               },
               {
                 "hue": 350,
-                "area": 0.0389,
+                "area": 0.0377,
                 "colors": 1,
                 "steps": 1
               },
               {
-                "hue": 38,
-                "area": 0.0277,
+                "hue": 39,
+                "area": 0.0284,
                 "colors": 4,
                 "steps": 3
               },
               {
                 "hue": null,
-                "area": 0.023,
+                "area": 0.0233,
                 "colors": 3,
                 "steps": 3
               },
@@ -468,25 +468,25 @@
             ]
           },
           "lines": {
-            "dark_share": 0.1382,
+            "dark_share": 0.1395,
             "thin_dark_share": 0.026,
-            "thin_dark_length_diag": 5.118,
-            "thin_dark_width_px": 2.69
+            "thin_dark_length_diag": 5.201,
+            "thin_dark_width_px": 2.64
           }
         }
       },
       "timings_ms": {
-        "metrics": 1285.0,
-        "style": 516.9
+        "metrics": 1399.2,
+        "style": 476.2
       },
       "pipeline_stats": {
         "shape_count": {
           "bg": 1,
           "fg": 68
         },
-        "shape_anchors": 863,
-        "stroke_paths": 84,
-        "stage3_ms": 3661.1
+        "shape_anchors": 633,
+        "stroke_paths": 79,
+        "stage3_ms": 4705.19
       }
     },
     "beach": {
@@ -496,16 +496,16 @@
       ],
       "color": {
         "full": {
-          "mean": 0.07934,
-          "p90": 0.14852,
-          "bad_frac": 0.21029,
-          "largest_blob": 0.0461
+          "mean": 0.08084,
+          "p90": 0.15374,
+          "bad_frac": 0.21341,
+          "largest_blob": 0.04632
         },
         "shapes": {
-          "mean": 0.06318,
-          "p90": 0.12962,
-          "bad_frac": 0.18856,
-          "largest_blob": 0.04528
+          "mean": 0.06371,
+          "p90": 0.13073,
+          "bad_frac": 0.19049,
+          "largest_blob": 0.04567
         }
       },
       "complexity": {
@@ -513,34 +513,34 @@
         "shape_count_bg": 4,
         "shape_count_fg": 40,
         "shape_count_other": 0,
-        "shape_anchors": 769,
-        "stroke_paths": 66,
+        "shape_anchors": 638,
+        "stroke_paths": 74,
         "stroke_anchors": 410,
         "ground_rects": 1,
-        "svg_bytes": 41780
+        "svg_bytes": 39363
       },
       "boundary": {
         "tau": 2.937,
         "all": {
-          "recall": 0.57859,
-          "precision": 0.72959,
-          "f1": 0.64538,
+          "recall": 0.55594,
+          "precision": 0.69276,
+          "f1": 0.61686,
           "ref_px": 17133,
-          "cand_px": 15887
+          "cand_px": 16163
         },
         "shapes": {
-          "recall": 0.5026,
-          "precision": 0.69798,
-          "f1": 0.58439,
+          "recall": 0.44341,
+          "precision": 0.64863,
+          "f1": 0.52674,
           "ref_px": 17133,
-          "cand_px": 12698
+          "cand_px": 12084
         },
         "strokes": {
-          "recall": 0.48083,
-          "precision": 0.79049,
-          "f1": 0.59794,
+          "recall": 0.47388,
+          "precision": 0.72678,
+          "f1": 0.5737,
           "ref_px": 17133,
-          "cand_px": 10658
+          "cand_px": 11390
         }
       },
       "strokes": {
@@ -557,12 +557,12 @@
       },
       "consistency": {
         "final": {
-          "mean": 0.00363,
-          "frac_gt_005": 0.02304
+          "mean": 0.00391,
+          "frac_gt_005": 0.02452
         },
         "shapes": {
-          "mean": 0.00283,
-          "frac_gt_005": 0.01436
+          "mean": 0.00269,
+          "frac_gt_005": 0.01363
         }
       },
       "style": {
@@ -574,31 +574,31 @@
           "colors_95": 6,
           "families": 4,
           "families_95": 3,
-          "neutral_share": 0.458,
-          "steps_mean": 4.298,
+          "neutral_share": 0.4565,
+          "steps_mean": 4.294,
           "steps_max": 6,
           "families_detail": [
             {
               "hue": null,
-              "area": 0.4576,
+              "area": 0.4561,
               "colors": 6,
               "steps": 6
             },
             {
               "hue": 252,
-              "area": 0.3698,
+              "area": 0.3706,
               "colors": 3,
               "steps": 3
             },
             {
               "hue": 48,
-              "area": 0.134,
+              "area": 0.1345,
               "colors": 3,
               "steps": 3
             },
             {
               "hue": 17,
-              "area": 0.0378,
+              "area": 0.0379,
               "colors": 1,
               "steps": 1
             }
@@ -606,42 +606,42 @@
         },
         "false_contour": {
           "edge_de": 0.03,
-          "boundary_per_diag": 9.363,
-          "unsupported_share": 0.0908,
-          "unsupported_per_diag": 0.85,
-          "supported_per_diag": 8.513,
-          "unsupported_share_image_only": 0.1429,
+          "boundary_per_diag": 8.922,
+          "unsupported_share": 0.0971,
+          "unsupported_per_diag": 0.866,
+          "supported_per_diag": 8.056,
+          "unsupported_share_image_only": 0.1463,
           "ink_used": true
         },
         "geometry": {
           "shapes": {
-            "contour_length": 25327.5,
-            "segments": 743,
-            "straight_share": 0.5537,
-            "arc_share": 0.16,
-            "primitive_share": 0.7137,
-            "straight_share_raw": 0.5932,
-            "arc_share_raw": 0.162,
-            "inflections_per_100px": 1.401,
-            "excess_turn_deg_per_100px": 136.53,
-            "mean_segment_len_diag": 0.02785,
-            "hv_share": 0.0899,
-            "parallel_top4": 0.3019,
-            "anchors_per_shape": 17.48
+            "contour_length": 24223.0,
+            "segments": 613,
+            "straight_share": 0.5327,
+            "arc_share": 0.2031,
+            "primitive_share": 0.7358,
+            "straight_share_raw": 0.5589,
+            "arc_share_raw": 0.2058,
+            "inflections_per_100px": 1.08,
+            "excess_turn_deg_per_100px": 103.75,
+            "mean_segment_len_diag": 0.03228,
+            "hv_share": 0.076,
+            "parallel_top4": 0.3266,
+            "anchors_per_shape": 14.5
           },
           "strokes": {
-            "contour_length": 10481.2,
-            "segments": 350,
-            "straight_share": 0.3931,
-            "arc_share": 0.2269,
-            "primitive_share": 0.62,
-            "straight_share_raw": 0.4374,
-            "arc_share_raw": 0.2307,
-            "inflections_per_100px": 1.908,
-            "excess_turn_deg_per_100px": 169.5,
-            "mean_segment_len_diag": 0.02446,
-            "hv_share": 0.1301,
-            "parallel_top4": 0.3285
+            "contour_length": 11557.9,
+            "segments": 342,
+            "straight_share": 0.4191,
+            "arc_share": 0.2346,
+            "primitive_share": 0.6537,
+            "straight_share_raw": 0.4508,
+            "arc_share_raw": 0.2369,
+            "inflections_per_100px": 1.402,
+            "excess_turn_deg_per_100px": 129.7,
+            "mean_segment_len_diag": 0.02761,
+            "hv_share": 0.1043,
+            "parallel_top4": 0.333
           },
           "primitives": {
             "circle": 0,
@@ -651,17 +651,17 @@
           }
         },
         "lines": {
-          "count": 66,
+          "count": 74,
           "envelopes": 0,
           "opacity_lt1": 0,
           "widths_distinct": 2,
           "width_modal": 2.5,
-          "width_modal_share": 0.8461,
-          "width_cv": 0.1214,
-          "total_length_diag": 8.561,
+          "width_modal_share": 0.773,
+          "width_cv": 0.1445,
+          "total_length_diag": 9.44,
           "colors": 1,
-          "boundary_stroked_share": 0.76,
-          "stroke_on_boundary_share": 0.8884
+          "boundary_stroked_share": 0.8065,
+          "stroke_on_boundary_share": 0.8434
         },
         "flat": {
           "gradients": 0,
@@ -673,63 +673,63 @@
           "paint_server_fills": 0
         },
         "raster": {
-          "flat_share": 0.8737,
+          "flat_share": 0.8712,
           "palette": {
             "colors": 18,
             "colors_90": 4,
-            "colors_95": 5,
+            "colors_95": 6,
             "families": 4,
             "families_95": 3,
-            "neutral_share": 0.4326,
-            "steps_mean": 4.217,
+            "neutral_share": 0.431,
+            "steps_mean": 4.215,
             "steps_max": 5,
             "families_detail": [
               {
                 "hue": null,
-                "area": 0.4323,
+                "area": 0.4306,
                 "colors": 5,
                 "steps": 5
               },
               {
                 "hue": 254,
-                "area": 0.4185,
+                "area": 0.4207,
                 "colors": 4,
                 "steps": 4
               },
               {
                 "hue": 50,
-                "area": 0.1149,
+                "area": 0.1138,
                 "colors": 3,
                 "steps": 3
               },
               {
                 "hue": 16,
-                "area": 0.0335,
+                "area": 0.034,
                 "colors": 1,
                 "steps": 1
               }
             ]
           },
           "lines": {
-            "dark_share": 0.0596,
-            "thin_dark_share": 0.0243,
-            "thin_dark_length_diag": 5.671,
-            "thin_dark_width_px": 2.52
+            "dark_share": 0.0614,
+            "thin_dark_share": 0.025,
+            "thin_dark_length_diag": 5.758,
+            "thin_dark_width_px": 2.56
           }
         }
       },
       "timings_ms": {
-        "metrics": 1264.4,
-        "style": 414.1
+        "metrics": 1553.9,
+        "style": 570.2
       },
       "pipeline_stats": {
         "shape_count": {
           "bg": 4,
           "fg": 40
         },
-        "shape_anchors": 769,
-        "stroke_paths": 66,
-        "stage3_ms": 3867.8
+        "shape_anchors": 638,
+        "stroke_paths": 74,
+        "stage3_ms": 4780.38
       }
     },
     "toy": {
@@ -739,16 +739,16 @@
       ],
       "color": {
         "full": {
-          "mean": 0.06342,
-          "p90": 0.12601,
-          "bad_frac": 0.13836,
-          "largest_blob": 0.00974
+          "mean": 0.06424,
+          "p90": 0.13063,
+          "bad_frac": 0.14375,
+          "largest_blob": 0.00992
         },
         "shapes": {
-          "mean": 0.04802,
-          "p90": 0.1095,
-          "bad_frac": 0.11859,
-          "largest_blob": 0.00945
+          "mean": 0.04952,
+          "p90": 0.11346,
+          "bad_frac": 0.12482,
+          "largest_blob": 0.00964
         }
       },
       "complexity": {
@@ -756,34 +756,34 @@
         "shape_count_bg": 3,
         "shape_count_fg": 58,
         "shape_count_other": 0,
-        "shape_anchors": 746,
-        "stroke_paths": 98,
-        "stroke_anchors": 516,
+        "shape_anchors": 642,
+        "stroke_paths": 93,
+        "stroke_anchors": 456,
         "ground_rects": 1,
-        "svg_bytes": 50318
+        "svg_bytes": 45380
       },
       "boundary": {
         "tau": 2.943,
         "all": {
-          "recall": 0.78008,
-          "precision": 0.82376,
-          "f1": 0.80133,
+          "recall": 0.72238,
+          "precision": 0.76547,
+          "f1": 0.7433,
           "ref_px": 19098,
-          "cand_px": 21335
+          "cand_px": 20795
         },
         "shapes": {
-          "recall": 0.705,
-          "precision": 0.80942,
-          "f1": 0.75361,
+          "recall": 0.63043,
+          "precision": 0.74384,
+          "f1": 0.68246,
           "ref_px": 19098,
-          "cand_px": 17704
+          "cand_px": 17130
         },
         "strokes": {
-          "recall": 0.53199,
-          "precision": 0.84582,
-          "f1": 0.65317,
+          "recall": 0.49565,
+          "precision": 0.77947,
+          "f1": 0.60598,
           "ref_px": 19098,
-          "cand_px": 12641
+          "cand_px": 12588
         }
       },
       "strokes": {
@@ -800,12 +800,12 @@
       },
       "consistency": {
         "final": {
-          "mean": 0.00418,
-          "frac_gt_005": 0.02757
+          "mean": 0.00417,
+          "frac_gt_005": 0.02729
         },
         "shapes": {
-          "mean": 0.00408,
-          "frac_gt_005": 0.01953
+          "mean": 0.00395,
+          "frac_gt_005": 0.01876
         }
       },
       "style": {
@@ -817,37 +817,37 @@
           "colors_95": 10,
           "families": 5,
           "families_95": 4,
-          "neutral_share": 0.2514,
-          "steps_mean": 3.723,
+          "neutral_share": 0.2518,
+          "steps_mean": 3.722,
           "steps_max": 4,
           "families_detail": [
             {
               "hue": 193,
-              "area": 0.489,
+              "area": 0.4891,
               "colors": 4,
               "steps": 4
             },
             {
               "hue": null,
-              "area": 0.2512,
+              "area": 0.2516,
               "colors": 3,
               "steps": 3
             },
             {
-              "hue": 127,
-              "area": 0.1255,
-              "colors": 5,
-              "steps": 4
-            },
-            {
               "hue": 55,
-              "area": 0.1249,
+              "area": 0.1251,
               "colors": 4,
               "steps": 4
             },
             {
+              "hue": 127,
+              "area": 0.1248,
+              "colors": 5,
+              "steps": 4
+            },
+            {
               "hue": 355,
-              "area": 0.0087,
+              "area": 0.0086,
               "colors": 1,
               "steps": 1
             }
@@ -855,42 +855,42 @@
         },
         "false_contour": {
           "edge_de": 0.03,
-          "boundary_per_diag": 13.116,
-          "unsupported_share": 0.0209,
-          "unsupported_per_diag": 0.275,
-          "supported_per_diag": 12.841,
-          "unsupported_share_image_only": 0.0556,
+          "boundary_per_diag": 12.649,
+          "unsupported_share": 0.0301,
+          "unsupported_per_diag": 0.38,
+          "supported_per_diag": 12.269,
+          "unsupported_share_image_only": 0.0627,
           "ink_used": true
         },
         "geometry": {
           "shapes": {
-            "contour_length": 30693.8,
-            "segments": 737,
-            "straight_share": 0.5225,
-            "arc_share": 0.1901,
-            "primitive_share": 0.7126,
-            "straight_share_raw": 0.549,
-            "arc_share_raw": 0.1946,
-            "inflections_per_100px": 1.395,
-            "excess_turn_deg_per_100px": 110.03,
-            "mean_segment_len_diag": 0.03396,
-            "hv_share": 0.0677,
-            "parallel_top4": 0.2844,
-            "anchors_per_shape": 12.23
+            "contour_length": 29553.3,
+            "segments": 633,
+            "straight_share": 0.5081,
+            "arc_share": 0.2035,
+            "primitive_share": 0.7117,
+            "straight_share_raw": 0.5244,
+            "arc_share_raw": 0.2061,
+            "inflections_per_100px": 1.228,
+            "excess_turn_deg_per_100px": 84.1,
+            "mean_segment_len_diag": 0.03807,
+            "hv_share": 0.0646,
+            "parallel_top4": 0.3243,
+            "anchors_per_shape": 10.52
           },
           "strokes": {
-            "contour_length": 12492.2,
-            "segments": 428,
-            "straight_share": 0.3933,
-            "arc_share": 0.2528,
-            "primitive_share": 0.6461,
-            "straight_share_raw": 0.4285,
-            "arc_share_raw": 0.2622,
-            "inflections_per_100px": 1.945,
-            "excess_turn_deg_per_100px": 146.32,
-            "mean_segment_len_diag": 0.0238,
-            "hv_share": 0.0684,
-            "parallel_top4": 0.3043
+            "contour_length": 12405.1,
+            "segments": 372,
+            "straight_share": 0.3633,
+            "arc_share": 0.2444,
+            "primitive_share": 0.6077,
+            "straight_share_raw": 0.3878,
+            "arc_share_raw": 0.2486,
+            "inflections_per_100px": 1.653,
+            "excess_turn_deg_per_100px": 115.63,
+            "mean_segment_len_diag": 0.02719,
+            "hv_share": 0.0866,
+            "parallel_top4": 0.3449
           },
           "primitives": {
             "circle": 0,
@@ -900,17 +900,17 @@
           }
         },
         "lines": {
-          "count": 98,
+          "count": 93,
           "envelopes": 0,
           "opacity_lt1": 0,
           "widths_distinct": 2,
           "width_modal": 2.5,
-          "width_modal_share": 0.838,
-          "width_cv": 0.1243,
-          "total_length_diag": 10.185,
+          "width_modal_share": 0.8178,
+          "width_cv": 0.1312,
+          "total_length_diag": 10.114,
           "colors": 1,
-          "boundary_stroked_share": 0.661,
-          "stroke_on_boundary_share": 0.8881
+          "boundary_stroked_share": 0.6639,
+          "stroke_on_boundary_share": 0.87
         },
         "flat": {
           "gradients": 0,
@@ -922,69 +922,69 @@
           "paint_server_fills": 0
         },
         "raster": {
-          "flat_share": 0.8325,
+          "flat_share": 0.8352,
           "palette": {
-            "colors": 18,
+            "colors": 19,
             "colors_90": 7,
             "colors_95": 9,
             "families": 5,
             "families_95": 4,
-            "neutral_share": 0.2378,
-            "steps_mean": 3.65,
+            "neutral_share": 0.2386,
+            "steps_mean": 3.649,
             "steps_max": 4,
             "families_detail": [
               {
                 "hue": 194,
-                "area": 0.5432,
+                "area": 0.542,
                 "colors": 4,
                 "steps": 4
               },
               {
                 "hue": null,
-                "area": 0.2376,
+                "area": 0.2385,
                 "colors": 3,
                 "steps": 3
               },
               {
                 "hue": 56,
-                "area": 0.1146,
+                "area": 0.1153,
                 "colors": 4,
                 "steps": 4
               },
               {
-                "hue": 126,
-                "area": 0.0998,
+                "hue": 127,
+                "area": 0.0995,
                 "colors": 4,
                 "steps": 3
               },
               {
                 "hue": 356,
-                "area": 0.004,
+                "area": 0.0041,
                 "colors": 1,
                 "steps": 1
               }
             ]
           },
           "lines": {
-            "dark_share": 0.1398,
-            "thin_dark_share": 0.0204,
-            "thin_dark_length_diag": 4.402,
+            "dark_share": 0.1385,
+            "thin_dark_share": 0.0198,
+            "thin_dark_length_diag": 4.269,
             "thin_dark_width_px": 2.73
           }
         }
       },
       "timings_ms": {
-        "metrics": 1295.1,
-        "style": 433.8
+        "metrics": 1612.2,
+        "style": 547.3
       },
       "pipeline_stats": {
         "shape_count": {
           "bg": 3,
           "fg": 58
         },
-        "shape_anchors": 746,
-        "stroke_paths": 98,
-        "stage3_ms": 3706.69
+        "shape_anchors": 642,
+        "stroke_paths": 93,
+        "stage3_ms": 5211.04
       }
     },
     "mj01_felt_wolf": {
@@ -994,16 +994,16 @@
       ],
       "color": {
         "full": {
-          "mean": 0.05747,
-          "p90": 0.1178,
-          "bad_frac": 0.13341,
-          "largest_blob": 0.00348
+          "mean": 0.05716,
+          "p90": 0.11894,
+          "bad_frac": 0.1367,
+          "largest_blob": 0.00375
         },
         "shapes": {
-          "mean": 0.04636,
-          "p90": 0.10605,
-          "bad_frac": 0.11344,
-          "largest_blob": 0.00307
+          "mean": 0.04726,
+          "p90": 0.10852,
+          "bad_frac": 0.11917,
+          "largest_blob": 0.00366
         }
       },
       "complexity": {
@@ -1011,34 +1011,34 @@
         "shape_count_bg": 3,
         "shape_count_fg": 39,
         "shape_count_other": 0,
-        "shape_anchors": 610,
-        "stroke_paths": 58,
-        "stroke_anchors": 357,
+        "shape_anchors": 427,
+        "stroke_paths": 62,
+        "stroke_anchors": 284,
         "ground_rects": 1,
-        "svg_bytes": 34036
+        "svg_bytes": 29960
       },
       "boundary": {
         "tau": 3.072,
         "all": {
-          "recall": 0.66365,
-          "precision": 0.70673,
-          "f1": 0.68451,
+          "recall": 0.61346,
+          "precision": 0.68993,
+          "f1": 0.64945,
           "ref_px": 16676,
-          "cand_px": 17158
+          "cand_px": 16148
         },
         "shapes": {
-          "recall": 0.59295,
-          "precision": 0.68497,
-          "f1": 0.63564,
+          "recall": 0.53256,
+          "precision": 0.65849,
+          "f1": 0.58887,
           "ref_px": 16676,
-          "cand_px": 14462
+          "cand_px": 13405
         },
         "strokes": {
-          "recall": 0.38984,
-          "precision": 0.71553,
-          "f1": 0.50471,
+          "recall": 0.3872,
+          "precision": 0.72779,
+          "f1": 0.50548,
           "ref_px": 16676,
-          "cand_px": 8950
+          "cand_px": 8688
         }
       },
       "strokes": {
@@ -1055,12 +1055,12 @@
       },
       "consistency": {
         "final": {
-          "mean": 0.0026,
-          "frac_gt_005": 0.01674
+          "mean": 0.00258,
+          "frac_gt_005": 0.01685
         },
         "shapes": {
-          "mean": 0.00298,
-          "frac_gt_005": 0.01718
+          "mean": 0.00276,
+          "frac_gt_005": 0.0158
         }
       },
       "style": {
@@ -1072,19 +1072,19 @@
           "colors_95": 9,
           "families": 2,
           "families_95": 2,
-          "neutral_share": 0.1888,
+          "neutral_share": 0.1884,
           "steps_mean": 5.0,
           "steps_max": 5,
           "families_detail": [
             {
               "hue": 28,
-              "area": 0.8112,
+              "area": 0.8116,
               "colors": 8,
               "steps": 5
             },
             {
               "hue": null,
-              "area": 0.1888,
+              "area": 0.1884,
               "colors": 5,
               "steps": 5
             }
@@ -1092,42 +1092,42 @@
         },
         "false_contour": {
           "edge_de": 0.03,
-          "boundary_per_diag": 11.109,
-          "unsupported_share": 0.0684,
-          "unsupported_per_diag": 0.759,
-          "supported_per_diag": 10.35,
-          "unsupported_share_image_only": 0.1074,
+          "boundary_per_diag": 10.233,
+          "unsupported_share": 0.0744,
+          "unsupported_per_diag": 0.761,
+          "supported_per_diag": 9.472,
+          "unsupported_share_image_only": 0.1105,
           "ink_used": true
         },
         "geometry": {
           "shapes": {
-            "contour_length": 23692.7,
-            "segments": 599,
-            "straight_share": 0.4654,
-            "arc_share": 0.2339,
-            "primitive_share": 0.6992,
-            "straight_share_raw": 0.4865,
-            "arc_share_raw": 0.2356,
-            "inflections_per_100px": 1.702,
-            "excess_turn_deg_per_100px": 134.6,
-            "mean_segment_len_diag": 0.03311,
-            "hv_share": 0.0457,
-            "parallel_top4": 0.2308,
-            "anchors_per_shape": 14.52
+            "contour_length": 22385.0,
+            "segments": 416,
+            "straight_share": 0.4106,
+            "arc_share": 0.3363,
+            "primitive_share": 0.7468,
+            "straight_share_raw": 0.423,
+            "arc_share_raw": 0.3375,
+            "inflections_per_100px": 1.064,
+            "excess_turn_deg_per_100px": 77.45,
+            "mean_segment_len_diag": 0.04505,
+            "hv_share": 0.0389,
+            "parallel_top4": 0.3219,
+            "anchors_per_shape": 10.17
           },
           "strokes": {
-            "contour_length": 8663.5,
-            "segments": 305,
-            "straight_share": 0.4192,
-            "arc_share": 0.2654,
-            "primitive_share": 0.6846,
-            "straight_share_raw": 0.4559,
-            "arc_share_raw": 0.2674,
-            "inflections_per_100px": 2.389,
-            "excess_turn_deg_per_100px": 180.14,
-            "mean_segment_len_diag": 0.02378,
-            "hv_share": 0.0725,
-            "parallel_top4": 0.2287
+            "contour_length": 8384.1,
+            "segments": 225,
+            "straight_share": 0.3066,
+            "arc_share": 0.3357,
+            "primitive_share": 0.6423,
+            "straight_share_raw": 0.3345,
+            "arc_share_raw": 0.3368,
+            "inflections_per_100px": 1.682,
+            "excess_turn_deg_per_100px": 91.54,
+            "mean_segment_len_diag": 0.0312,
+            "hv_share": 0.0695,
+            "parallel_top4": 0.3292
           },
           "primitives": {
             "circle": 0,
@@ -1137,17 +1137,17 @@
           }
         },
         "lines": {
-          "count": 58,
+          "count": 62,
           "envelopes": 0,
           "opacity_lt1": 0,
           "widths_distinct": 2,
           "width_modal": 2.6,
-          "width_modal_share": 0.8283,
-          "width_cv": 0.1225,
-          "total_length_diag": 7.252,
+          "width_modal_share": 0.7932,
+          "width_cv": 0.1331,
+          "total_length_diag": 7.019,
           "colors": 2,
-          "boundary_stroked_share": 0.5547,
-          "stroke_on_boundary_share": 0.8888
+          "boundary_stroked_share": 0.5652,
+          "stroke_on_boundary_share": 0.8651
         },
         "flat": {
           "gradients": 0,
@@ -1159,51 +1159,51 @@
           "paint_server_fills": 0
         },
         "raster": {
-          "flat_share": 0.8476,
+          "flat_share": 0.8558,
           "palette": {
             "colors": 13,
             "colors_90": 6,
             "colors_95": 8,
             "families": 2,
             "families_95": 2,
-            "neutral_share": 0.1633,
+            "neutral_share": 0.1631,
             "steps_mean": 5.0,
             "steps_max": 5,
             "families_detail": [
               {
                 "hue": 28,
-                "area": 0.8365,
+                "area": 0.8366,
                 "colors": 7,
                 "steps": 5
               },
               {
                 "hue": null,
-                "area": 0.1632,
+                "area": 0.163,
                 "colors": 5,
                 "steps": 5
               }
             ]
           },
           "lines": {
-            "dark_share": 0.1711,
-            "thin_dark_share": 0.0172,
-            "thin_dark_length_diag": 3.403,
-            "thin_dark_width_px": 2.67
+            "dark_share": 0.1698,
+            "thin_dark_share": 0.0147,
+            "thin_dark_length_diag": 2.953,
+            "thin_dark_width_px": 2.63
           }
         }
       },
       "timings_ms": {
-        "metrics": 1181.9,
-        "style": 397.1
+        "metrics": 1267.3,
+        "style": 385.7
       },
       "pipeline_stats": {
         "shape_count": {
           "bg": 3,
           "fg": 39
         },
-        "shape_anchors": 610,
-        "stroke_paths": 58,
-        "stage3_ms": 3359.4
+        "shape_anchors": 427,
+        "stroke_paths": 62,
+        "stage3_ms": 4701.06
       }
     },
     "mj02_ink_cartoon": {
@@ -1213,51 +1213,51 @@
       ],
       "color": {
         "full": {
-          "mean": 0.05311,
-          "p90": 0.18045,
-          "bad_frac": 0.14892,
-          "largest_blob": 0.00281
+          "mean": 0.05875,
+          "p90": 0.20566,
+          "bad_frac": 0.15726,
+          "largest_blob": 0.00389
         },
         "shapes": {
-          "mean": 0.04444,
-          "p90": 0.16056,
-          "bad_frac": 0.14172,
-          "largest_blob": 0.00238
+          "mean": 0.04938,
+          "p90": 0.18101,
+          "bad_frac": 0.14955,
+          "largest_blob": 0.003
         }
       },
       "complexity": {
         "shape_count": 80,
-        "shape_count_bg": 7,
-        "shape_count_fg": 73,
+        "shape_count_bg": 6,
+        "shape_count_fg": 74,
         "shape_count_other": 0,
-        "shape_anchors": 1174,
-        "stroke_paths": 137,
-        "stroke_anchors": 388,
+        "shape_anchors": 1161,
+        "stroke_paths": 142,
+        "stroke_anchors": 393,
         "ground_rects": 1,
-        "svg_bytes": 67891
+        "svg_bytes": 68554
       },
       "boundary": {
         "tau": 3.072,
         "all": {
-          "recall": 0.63581,
-          "precision": 0.55842,
-          "f1": 0.59461,
+          "recall": 0.60508,
+          "precision": 0.56004,
+          "f1": 0.58169,
           "ref_px": 20926,
-          "cand_px": 27132
+          "cand_px": 25491
         },
         "shapes": {
-          "recall": 0.57703,
-          "precision": 0.53349,
-          "f1": 0.55441,
+          "recall": 0.54736,
+          "precision": 0.5351,
+          "f1": 0.54116,
           "ref_px": 20926,
-          "cand_px": 24321
+          "cand_px": 22818
         },
         "strokes": {
-          "recall": 0.22666,
-          "precision": 0.61742,
-          "f1": 0.33159,
+          "recall": 0.23765,
+          "precision": 0.61364,
+          "f1": 0.34261,
           "ref_px": 20926,
-          "cand_px": 7324
+          "cand_px": 7845
         }
       },
       "strokes": {
@@ -1274,12 +1274,12 @@
       },
       "consistency": {
         "final": {
-          "mean": 0.00893,
-          "frac_gt_005": 0.03027
+          "mean": 0.00805,
+          "frac_gt_005": 0.02815
         },
         "shapes": {
-          "mean": 0.00989,
-          "frac_gt_005": 0.028
+          "mean": 0.0094,
+          "frac_gt_005": 0.02659
         }
       },
       "style": {
@@ -1291,19 +1291,19 @@
           "colors_95": 2,
           "families": 2,
           "families_95": 2,
-          "neutral_share": 0.8432,
+          "neutral_share": 0.8401,
           "steps_mean": 2.0,
           "steps_max": 2,
           "families_detail": [
             {
               "hue": null,
-              "area": 0.843,
+              "area": 0.8399,
               "colors": 2,
               "steps": 2
             },
             {
               "hue": 261,
-              "area": 0.1567,
+              "area": 0.1599,
               "colors": 2,
               "steps": 2
             }
@@ -1311,42 +1311,42 @@
         },
         "false_contour": {
           "edge_de": 0.03,
-          "boundary_per_diag": 16.532,
-          "unsupported_share": 0.032,
-          "unsupported_per_diag": 0.529,
-          "supported_per_diag": 16.003,
-          "unsupported_share_image_only": 0.0526,
+          "boundary_per_diag": 15.482,
+          "unsupported_share": 0.0356,
+          "unsupported_per_diag": 0.552,
+          "supported_per_diag": 14.931,
+          "unsupported_share_image_only": 0.0576,
           "ink_used": true
         },
         "geometry": {
           "shapes": {
-            "contour_length": 40668.7,
-            "segments": 1170,
-            "straight_share": 0.3265,
-            "arc_share": 0.2401,
-            "primitive_share": 0.5666,
-            "straight_share_raw": 0.3691,
-            "arc_share_raw": 0.2454,
-            "inflections_per_100px": 1.921,
-            "excess_turn_deg_per_100px": 198.68,
-            "mean_segment_len_diag": 0.02651,
-            "hv_share": 0.0896,
-            "parallel_top4": 0.3543,
-            "anchors_per_shape": 14.68
+            "contour_length": 49362.4,
+            "segments": 1157,
+            "straight_share": 0.3461,
+            "arc_share": 0.1912,
+            "primitive_share": 0.5373,
+            "straight_share_raw": 0.3696,
+            "arc_share_raw": 0.1942,
+            "inflections_per_100px": 1.538,
+            "excess_turn_deg_per_100px": 161.69,
+            "mean_segment_len_diag": 0.03254,
+            "hv_share": 0.1234,
+            "parallel_top4": 0.3405,
+            "anchors_per_shape": 14.51
           },
           "strokes": {
-            "contour_length": 7253.2,
-            "segments": 268,
-            "straight_share": 0.2577,
-            "arc_share": 0.2372,
-            "primitive_share": 0.495,
-            "straight_share_raw": 0.3069,
-            "arc_share_raw": 0.2414,
-            "inflections_per_100px": 1.351,
-            "excess_turn_deg_per_100px": 62.03,
-            "mean_segment_len_diag": 0.02064,
-            "hv_share": 0.0999,
-            "parallel_top4": 0.4238
+            "contour_length": 7801.9,
+            "segments": 267,
+            "straight_share": 0.2807,
+            "arc_share": 0.3042,
+            "primitive_share": 0.5849,
+            "straight_share_raw": 0.3192,
+            "arc_share_raw": 0.3059,
+            "inflections_per_100px": 1.141,
+            "excess_turn_deg_per_100px": 56.97,
+            "mean_segment_len_diag": 0.02228,
+            "hv_share": 0.0451,
+            "parallel_top4": 0.4028
           },
           "primitives": {
             "circle": 0,
@@ -1356,17 +1356,17 @@
           }
         },
         "lines": {
-          "count": 137,
+          "count": 142,
           "envelopes": 0,
           "opacity_lt1": 0,
           "widths_distinct": 2,
           "width_modal": 2.6,
-          "width_modal_share": 0.7219,
-          "width_cv": 0.1508,
-          "total_length_diag": 5.531,
+          "width_modal_share": 0.7632,
+          "width_cv": 0.1411,
+          "total_length_diag": 5.949,
           "colors": 1,
-          "boundary_stroked_share": 0.3099,
-          "stroke_on_boundary_share": 0.8504
+          "boundary_stroked_share": 0.3521,
+          "stroke_on_boundary_share": 0.8741
         },
         "flat": {
           "gradients": 0,
@@ -1378,51 +1378,51 @@
           "paint_server_fills": 0
         },
         "raster": {
-          "flat_share": 0.8279,
+          "flat_share": 0.8356,
           "palette": {
-            "colors": 5,
+            "colors": 6,
             "colors_90": 2,
             "colors_95": 2,
             "families": 2,
             "families_95": 2,
-            "neutral_share": 0.9101,
+            "neutral_share": 0.9032,
             "steps_mean": 2.0,
             "steps_max": 2,
             "families_detail": [
               {
                 "hue": null,
-                "area": 0.91,
+                "area": 0.9031,
                 "colors": 2,
                 "steps": 2
               },
               {
                 "hue": 261,
-                "area": 0.0899,
+                "area": 0.0968,
                 "colors": 2,
                 "steps": 2
               }
             ]
           },
           "lines": {
-            "dark_share": 0.0215,
-            "thin_dark_share": 0.0193,
-            "thin_dark_length_diag": 4.242,
-            "thin_dark_width_px": 2.92
+            "dark_share": 0.0238,
+            "thin_dark_share": 0.022,
+            "thin_dark_length_diag": 4.858,
+            "thin_dark_width_px": 2.9
           }
         }
       },
       "timings_ms": {
-        "metrics": 1683.5,
-        "style": 586.0
+        "metrics": 1971.5,
+        "style": 644.3
       },
       "pipeline_stats": {
         "shape_count": {
-          "bg": 7,
-          "fg": 73
+          "bg": 6,
+          "fg": 74
         },
-        "shape_anchors": 1174,
-        "stroke_paths": 137,
-        "stage3_ms": 7021.38
+        "shape_anchors": 1161,
+        "stroke_paths": 142,
+        "stage3_ms": 9555.8
       }
     },
     "mj03_piano_portrait": {
@@ -1432,16 +1432,16 @@
       ],
       "color": {
         "full": {
-          "mean": 0.04113,
-          "p90": 0.08794,
-          "bad_frac": 0.07944,
-          "largest_blob": 0.01195
+          "mean": 0.0413,
+          "p90": 0.08969,
+          "bad_frac": 0.0822,
+          "largest_blob": 0.01071
         },
         "shapes": {
-          "mean": 0.03674,
-          "p90": 0.08446,
-          "bad_frac": 0.07169,
-          "largest_blob": 0.01148
+          "mean": 0.03731,
+          "p90": 0.08647,
+          "bad_frac": 0.07533,
+          "largest_blob": 0.01054
         }
       },
       "complexity": {
@@ -1449,34 +1449,34 @@
         "shape_count_bg": 9,
         "shape_count_fg": 39,
         "shape_count_other": 0,
-        "shape_anchors": 403,
-        "stroke_paths": 26,
-        "stroke_anchors": 154,
+        "shape_anchors": 371,
+        "stroke_paths": 28,
+        "stroke_anchors": 134,
         "ground_rects": 1,
-        "svg_bytes": 20921
+        "svg_bytes": 19901
       },
       "boundary": {
         "tau": 3.072,
         "all": {
-          "recall": 0.54504,
-          "precision": 0.79825,
-          "f1": 0.64778,
+          "recall": 0.50045,
+          "precision": 0.75033,
+          "f1": 0.60043,
           "ref_px": 14311,
-          "cand_px": 10077
+          "cand_px": 9725
         },
         "shapes": {
-          "recall": 0.53008,
-          "precision": 0.79006,
-          "f1": 0.63447,
+          "recall": 0.48082,
+          "precision": 0.73953,
+          "f1": 0.58275,
           "ref_px": 14311,
-          "cand_px": 9298
+          "cand_px": 8953
         },
         "strokes": {
-          "recall": 0.20348,
-          "precision": 0.86216,
-          "f1": 0.32925,
+          "recall": 0.19433,
+          "precision": 0.85155,
+          "f1": 0.31644,
           "ref_px": 14311,
-          "cand_px": 3243
+          "cand_px": 3065
         }
       },
       "strokes": {
@@ -1493,12 +1493,12 @@
       },
       "consistency": {
         "final": {
-          "mean": 0.00166,
-          "frac_gt_005": 0.01012
+          "mean": 0.00158,
+          "frac_gt_005": 0.00969
         },
         "shapes": {
-          "mean": 0.00202,
-          "frac_gt_005": 0.01128
+          "mean": 0.00195,
+          "frac_gt_005": 0.01079
         }
       },
       "style": {
@@ -1510,25 +1510,25 @@
           "colors_95": 7,
           "families": 3,
           "families_95": 3,
-          "neutral_share": 0.5007,
+          "neutral_share": 0.4999,
           "steps_mean": 3.026,
           "steps_max": 6,
           "families_detail": [
             {
               "hue": null,
-              "area": 0.5007,
+              "area": 0.4999,
               "colors": 3,
               "steps": 3
             },
             {
               "hue": 93,
-              "area": 0.2943,
+              "area": 0.2949,
               "colors": 1,
               "steps": 1
             },
             {
               "hue": 46,
-              "area": 0.205,
+              "area": 0.2052,
               "colors": 8,
               "steps": 6
             }
@@ -1536,42 +1536,42 @@
         },
         "false_contour": {
           "edge_de": 0.03,
-          "boundary_per_diag": 7.285,
-          "unsupported_share": 0.0581,
-          "unsupported_per_diag": 0.424,
-          "supported_per_diag": 6.862,
-          "unsupported_share_image_only": 0.1273,
+          "boundary_per_diag": 7.003,
+          "unsupported_share": 0.0543,
+          "unsupported_per_diag": 0.38,
+          "supported_per_diag": 6.623,
+          "unsupported_share_image_only": 0.1253,
           "ink_used": true
         },
         "geometry": {
           "shapes": {
-            "contour_length": 13370.0,
-            "segments": 385,
-            "straight_share": 0.5013,
-            "arc_share": 0.2419,
-            "primitive_share": 0.7432,
-            "straight_share_raw": 0.5268,
-            "arc_share_raw": 0.2445,
-            "inflections_per_100px": 1.17,
-            "excess_turn_deg_per_100px": 83.07,
-            "mean_segment_len_diag": 0.02958,
-            "hv_share": 0.0465,
-            "parallel_top4": 0.3085,
-            "anchors_per_shape": 8.4
+            "contour_length": 12214.3,
+            "segments": 353,
+            "straight_share": 0.4696,
+            "arc_share": 0.2261,
+            "primitive_share": 0.6957,
+            "straight_share_raw": 0.4915,
+            "arc_share_raw": 0.2278,
+            "inflections_per_100px": 1.028,
+            "excess_turn_deg_per_100px": 65.98,
+            "mean_segment_len_diag": 0.02948,
+            "hv_share": 0.0611,
+            "parallel_top4": 0.2901,
+            "anchors_per_shape": 7.73
           },
           "strokes": {
-            "contour_length": 3088.5,
-            "segments": 128,
-            "straight_share": 0.328,
-            "arc_share": 0.3216,
-            "primitive_share": 0.6496,
-            "straight_share_raw": 0.3747,
-            "arc_share_raw": 0.3259,
-            "inflections_per_100px": 2.299,
-            "excess_turn_deg_per_100px": 174.68,
-            "mean_segment_len_diag": 0.02055,
-            "hv_share": 0.0395,
-            "parallel_top4": 0.3757
+            "contour_length": 2891.6,
+            "segments": 107,
+            "straight_share": 0.3379,
+            "arc_share": 0.3594,
+            "primitive_share": 0.6973,
+            "straight_share_raw": 0.3679,
+            "arc_share_raw": 0.36,
+            "inflections_per_100px": 1.902,
+            "excess_turn_deg_per_100px": 122.89,
+            "mean_segment_len_diag": 0.02302,
+            "hv_share": 0.015,
+            "parallel_top4": 0.371
           },
           "primitives": {
             "circle": 0,
@@ -1581,17 +1581,17 @@
           }
         },
         "lines": {
-          "count": 26,
+          "count": 28,
           "envelopes": 0,
           "opacity_lt1": 0,
           "widths_distinct": 2,
           "width_modal": 2.6,
-          "width_modal_share": 0.9241,
-          "width_cv": 0.0834,
-          "total_length_diag": 2.631,
+          "width_modal_share": 0.9071,
+          "width_cv": 0.0919,
+          "total_length_diag": 2.463,
           "colors": 1,
-          "boundary_stroked_share": 0.3434,
-          "stroke_on_boundary_share": 0.955
+          "boundary_stroked_share": 0.3339,
+          "stroke_on_boundary_share": 0.9409
         },
         "flat": {
           "gradients": 0,
@@ -1603,57 +1603,57 @@
           "paint_server_fills": 0
         },
         "raster": {
-          "flat_share": 0.9114,
+          "flat_share": 0.9148,
           "palette": {
             "colors": 12,
             "colors_90": 4,
             "colors_95": 6,
             "families": 3,
             "families_95": 3,
-            "neutral_share": 0.5266,
-            "steps_mean": 2.909,
+            "neutral_share": 0.5243,
+            "steps_mean": 2.913,
             "steps_max": 6,
             "families_detail": [
               {
                 "hue": null,
-                "area": 0.5266,
+                "area": 0.5243,
                 "colors": 3,
                 "steps": 3
               },
               {
                 "hue": 90,
-                "area": 0.3021,
+                "area": 0.3029,
                 "colors": 1,
                 "steps": 1
               },
               {
                 "hue": 47,
-                "area": 0.1712,
+                "area": 0.1728,
                 "colors": 8,
                 "steps": 6
               }
             ]
           },
           "lines": {
-            "dark_share": 0.7891,
-            "thin_dark_share": 0.0045,
-            "thin_dark_length_diag": 0.834,
-            "thin_dark_width_px": 2.69
+            "dark_share": 0.7889,
+            "thin_dark_share": 0.0044,
+            "thin_dark_length_diag": 0.826,
+            "thin_dark_width_px": 2.65
           }
         }
       },
       "timings_ms": {
-        "metrics": 952.4,
-        "style": 295.2
+        "metrics": 1147.9,
+        "style": 335.1
       },
       "pipeline_stats": {
         "shape_count": {
           "bg": 9,
           "fg": 39
         },
-        "shape_anchors": 403,
-        "stroke_paths": 26,
-        "stage3_ms": 3175.98
+        "shape_anchors": 371,
+        "stroke_paths": 28,
+        "stage3_ms": 4132.73
       }
     },
     "mj04_silk_dancer": {
@@ -1663,16 +1663,16 @@
       ],
       "color": {
         "full": {
-          "mean": 0.07915,
-          "p90": 0.15664,
-          "bad_frac": 0.25982,
-          "largest_blob": 0.03577
+          "mean": 0.07909,
+          "p90": 0.15728,
+          "bad_frac": 0.26171,
+          "largest_blob": 0.04113
         },
         "shapes": {
-          "mean": 0.07307,
-          "p90": 0.15023,
-          "bad_frac": 0.25139,
-          "largest_blob": 0.03478
+          "mean": 0.07334,
+          "p90": 0.15116,
+          "bad_frac": 0.25361,
+          "largest_blob": 0.04032
         }
       },
       "complexity": {
@@ -1680,34 +1680,34 @@
         "shape_count_bg": 4,
         "shape_count_fg": 14,
         "shape_count_other": 0,
-        "shape_anchors": 227,
-        "stroke_paths": 17,
-        "stroke_anchors": 100,
+        "shape_anchors": 169,
+        "stroke_paths": 19,
+        "stroke_anchors": 90,
         "ground_rects": 1,
-        "svg_bytes": 12222
+        "svg_bytes": 10904
       },
       "boundary": {
         "tau": 3.072,
         "all": {
-          "recall": 0.26333,
-          "precision": 0.73717,
-          "f1": 0.38804,
+          "recall": 0.24263,
+          "precision": 0.70488,
+          "f1": 0.361,
           "ref_px": 20484,
-          "cand_px": 7811
+          "cand_px": 7536
         },
         "shapes": {
-          "recall": 0.24024,
-          "precision": 0.723,
-          "f1": 0.36064,
+          "recall": 0.21231,
+          "precision": 0.67985,
+          "f1": 0.32357,
           "ref_px": 20484,
-          "cand_px": 7036
+          "cand_px": 6625
         },
         "strokes": {
-          "recall": 0.13196,
-          "precision": 0.82041,
-          "f1": 0.22735,
+          "recall": 0.12366,
+          "precision": 0.78953,
+          "f1": 0.21383,
           "ref_px": 20484,
-          "cand_px": 3096
+          "cand_px": 3055
         }
       },
       "strokes": {
@@ -1725,11 +1725,11 @@
       "consistency": {
         "final": {
           "mean": 0.00151,
-          "frac_gt_005": 0.00959
+          "frac_gt_005": 0.00973
         },
         "shapes": {
-          "mean": 0.00139,
-          "frac_gt_005": 0.0081
+          "mean": 0.00129,
+          "frac_gt_005": 0.00745
         }
       },
       "style": {
@@ -1755,42 +1755,42 @@
         },
         "false_contour": {
           "edge_de": 0.03,
-          "boundary_per_diag": 5.229,
-          "unsupported_share": 0.0924,
-          "unsupported_per_diag": 0.483,
-          "supported_per_diag": 4.746,
-          "unsupported_share_image_only": 0.1554,
+          "boundary_per_diag": 4.814,
+          "unsupported_share": 0.1102,
+          "unsupported_per_diag": 0.531,
+          "supported_per_diag": 4.284,
+          "unsupported_share_image_only": 0.1767,
           "ink_used": true
         },
         "geometry": {
           "shapes": {
-            "contour_length": 7387.1,
-            "segments": 213,
-            "straight_share": 0.4804,
-            "arc_share": 0.3225,
-            "primitive_share": 0.8029,
-            "straight_share_raw": 0.5101,
-            "arc_share_raw": 0.3264,
-            "inflections_per_100px": 1.257,
-            "excess_turn_deg_per_100px": 118.02,
-            "mean_segment_len_diag": 0.02956,
-            "hv_share": 0.0271,
-            "parallel_top4": 0.3359,
-            "anchors_per_shape": 12.61
+            "contour_length": 6972.1,
+            "segments": 155,
+            "straight_share": 0.4012,
+            "arc_share": 0.324,
+            "primitive_share": 0.7252,
+            "straight_share_raw": 0.4129,
+            "arc_share_raw": 0.3252,
+            "inflections_per_100px": 0.806,
+            "excess_turn_deg_per_100px": 80.38,
+            "mean_segment_len_diag": 0.03833,
+            "hv_share": 0.0341,
+            "parallel_top4": 0.3931,
+            "anchors_per_shape": 9.39
           },
           "strokes": {
-            "contour_length": 3009.6,
-            "segments": 86,
-            "straight_share": 0.3168,
-            "arc_share": 0.2895,
-            "primitive_share": 0.6063,
-            "straight_share_raw": 0.3389,
-            "arc_share_raw": 0.2956,
-            "inflections_per_100px": 2.06,
-            "excess_turn_deg_per_100px": 170.67,
-            "mean_segment_len_diag": 0.02982,
-            "hv_share": 0.0238,
-            "parallel_top4": 0.4971
+            "contour_length": 2974.1,
+            "segments": 73,
+            "straight_share": 0.238,
+            "arc_share": 0.2971,
+            "primitive_share": 0.5352,
+            "straight_share_raw": 0.2566,
+            "arc_share_raw": 0.2971,
+            "inflections_per_100px": 1.614,
+            "excess_turn_deg_per_100px": 124.31,
+            "mean_segment_len_diag": 0.03472,
+            "hv_share": 0.1429,
+            "parallel_top4": 0.583
           },
           "primitives": {
             "circle": 0,
@@ -1800,17 +1800,17 @@
           }
         },
         "lines": {
-          "count": 17,
+          "count": 19,
           "envelopes": 0,
           "opacity_lt1": 0,
           "widths_distinct": 2,
           "width_modal": 2.6,
-          "width_modal_share": 0.8136,
-          "width_cv": 0.1271,
-          "total_length_diag": 2.565,
+          "width_modal_share": 0.7478,
+          "width_cv": 0.1449,
+          "total_length_diag": 2.534,
           "colors": 1,
-          "boundary_stroked_share": 0.4206,
-          "stroke_on_boundary_share": 0.8818
+          "boundary_stroked_share": 0.4085,
+          "stroke_on_boundary_share": 0.8393
         },
         "flat": {
           "gradients": 0,
@@ -1822,7 +1822,7 @@
           "paint_server_fills": 0
         },
         "raster": {
-          "flat_share": 0.9278,
+          "flat_share": 0.931,
           "palette": {
             "colors": 7,
             "colors_90": 3,
@@ -1842,25 +1842,25 @@
             ]
           },
           "lines": {
-            "dark_share": 0.0437,
-            "thin_dark_share": 0.0124,
-            "thin_dark_length_diag": 2.399,
-            "thin_dark_width_px": 2.59
+            "dark_share": 0.043,
+            "thin_dark_share": 0.0117,
+            "thin_dark_length_diag": 2.223,
+            "thin_dark_width_px": 2.63
           }
         }
       },
       "timings_ms": {
-        "metrics": 974.0,
-        "style": 306.4
+        "metrics": 1166.8,
+        "style": 345.5
       },
       "pipeline_stats": {
         "shape_count": {
           "bg": 4,
           "fg": 14
         },
-        "shape_anchors": 227,
-        "stroke_paths": 17,
-        "stage3_ms": 2266.98
+        "shape_anchors": 169,
+        "stroke_paths": 19,
+        "stage3_ms": 2985.58
       }
     },
     "mj05_sofa_girls": {
@@ -1870,16 +1870,16 @@
       ],
       "color": {
         "full": {
-          "mean": 0.07979,
-          "p90": 0.15762,
-          "bad_frac": 0.23085,
-          "largest_blob": 0.00668
+          "mean": 0.08059,
+          "p90": 0.16042,
+          "bad_frac": 0.23489,
+          "largest_blob": 0.00664
         },
         "shapes": {
-          "mean": 0.06518,
-          "p90": 0.13789,
-          "bad_frac": 0.2089,
-          "largest_blob": 0.00671
+          "mean": 0.06655,
+          "p90": 0.14059,
+          "bad_frac": 0.21381,
+          "largest_blob": 0.00664
         }
       },
       "complexity": {
@@ -1887,34 +1887,34 @@
         "shape_count_bg": 7,
         "shape_count_fg": 61,
         "shape_count_other": 0,
-        "shape_anchors": 738,
-        "stroke_paths": 83,
-        "stroke_anchors": 539,
+        "shape_anchors": 672,
+        "stroke_paths": 93,
+        "stroke_anchors": 504,
         "ground_rects": 1,
-        "svg_bytes": 47197
+        "svg_bytes": 45472
       },
       "boundary": {
         "tau": 3.072,
         "all": {
-          "recall": 0.65518,
-          "precision": 0.8477,
-          "f1": 0.73911,
+          "recall": 0.62802,
+          "precision": 0.8231,
+          "f1": 0.71244,
           "ref_px": 23743,
-          "cand_px": 21720
+          "cand_px": 21232
         },
         "shapes": {
-          "recall": 0.56269,
-          "precision": 0.82982,
-          "f1": 0.67063,
+          "recall": 0.52592,
+          "precision": 0.80675,
+          "f1": 0.63675,
           "ref_px": 23743,
-          "cand_px": 16488
+          "cand_px": 15850
         },
         "strokes": {
-          "recall": 0.55823,
-          "precision": 0.86753,
-          "f1": 0.67933,
+          "recall": 0.53401,
+          "precision": 0.83478,
+          "f1": 0.65135,
           "ref_px": 23743,
-          "cand_px": 15973
+          "cand_px": 15664
         }
       },
       "strokes": {
@@ -1931,12 +1931,12 @@
       },
       "consistency": {
         "final": {
-          "mean": 0.00266,
-          "frac_gt_005": 0.01779
+          "mean": 0.00267,
+          "frac_gt_005": 0.0175
         },
         "shapes": {
-          "mean": 0.00327,
-          "frac_gt_005": 0.01617
+          "mean": 0.00317,
+          "frac_gt_005": 0.01575
         }
       },
       "style": {
@@ -1948,25 +1948,25 @@
           "colors_95": 10,
           "families": 3,
           "families_95": 3,
-          "neutral_share": 0.0734,
+          "neutral_share": 0.0732,
           "steps_mean": 3.358,
           "steps_max": 4,
           "families_detail": [
             {
               "hue": 122,
-              "area": 0.4952,
+              "area": 0.4955,
               "colors": 3,
               "steps": 3
             },
             {
               "hue": 30,
-              "area": 0.4314,
+              "area": 0.4313,
               "colors": 7,
               "steps": 4
             },
             {
               "hue": null,
-              "area": 0.0734,
+              "area": 0.0732,
               "colors": 2,
               "steps": 2
             }
@@ -1974,42 +1974,42 @@
         },
         "false_contour": {
           "edge_de": 0.03,
-          "boundary_per_diag": 11.804,
-          "unsupported_share": 0.0219,
-          "unsupported_per_diag": 0.259,
-          "supported_per_diag": 11.546,
-          "unsupported_share_image_only": 0.053,
+          "boundary_per_diag": 11.299,
+          "unsupported_share": 0.0243,
+          "unsupported_per_diag": 0.275,
+          "supported_per_diag": 11.025,
+          "unsupported_share_image_only": 0.0527,
           "ink_used": true
         },
         "geometry": {
           "shapes": {
-            "contour_length": 33693.1,
-            "segments": 696,
-            "straight_share": 0.6206,
-            "arc_share": 0.148,
-            "primitive_share": 0.7686,
-            "straight_share_raw": 0.6423,
-            "arc_share_raw": 0.1497,
-            "inflections_per_100px": 1.121,
-            "excess_turn_deg_per_100px": 87.84,
-            "mean_segment_len_diag": 0.03777,
-            "hv_share": 0.0667,
-            "parallel_top4": 0.2885,
-            "anchors_per_shape": 10.85
+            "contour_length": 34165.9,
+            "segments": 631,
+            "straight_share": 0.6171,
+            "arc_share": 0.1607,
+            "primitive_share": 0.7778,
+            "straight_share_raw": 0.6307,
+            "arc_share_raw": 0.1624,
+            "inflections_per_100px": 1.001,
+            "excess_turn_deg_per_100px": 78.84,
+            "mean_segment_len_diag": 0.04224,
+            "hv_share": 0.0859,
+            "parallel_top4": 0.3467,
+            "anchors_per_shape": 9.88
           },
           "strokes": {
-            "contour_length": 15374.4,
-            "segments": 460,
-            "straight_share": 0.362,
-            "arc_share": 0.2403,
-            "primitive_share": 0.6022,
-            "straight_share_raw": 0.3978,
-            "arc_share_raw": 0.2424,
-            "inflections_per_100px": 2.049,
-            "excess_turn_deg_per_100px": 155.65,
-            "mean_segment_len_diag": 0.02607,
-            "hv_share": 0.1382,
-            "parallel_top4": 0.3311
+            "contour_length": 15376.0,
+            "segments": 415,
+            "straight_share": 0.4048,
+            "arc_share": 0.2234,
+            "primitive_share": 0.6282,
+            "straight_share_raw": 0.4339,
+            "arc_share_raw": 0.225,
+            "inflections_per_100px": 1.626,
+            "excess_turn_deg_per_100px": 112.29,
+            "mean_segment_len_diag": 0.02891,
+            "hv_share": 0.1444,
+            "parallel_top4": 0.3164
           },
           "primitives": {
             "circle": 0,
@@ -2019,17 +2019,17 @@
           }
         },
         "lines": {
-          "count": 83,
+          "count": 93,
           "envelopes": 0,
           "opacity_lt1": 0,
           "widths_distinct": 2,
           "width_modal": 2.6,
-          "width_modal_share": 0.8132,
-          "width_cv": 0.1273,
-          "total_length_diag": 11.994,
+          "width_modal_share": 0.783,
+          "width_cv": 0.1359,
+          "total_length_diag": 11.995,
           "colors": 2,
-          "boundary_stroked_share": 0.819,
-          "stroke_on_boundary_share": 0.8774
+          "boundary_stroked_share": 0.8203,
+          "stroke_on_boundary_share": 0.8648
         },
         "flat": {
           "gradients": 0,
@@ -2041,57 +2041,57 @@
           "paint_server_fills": 0
         },
         "raster": {
-          "flat_share": 0.8389,
+          "flat_share": 0.8425,
           "palette": {
-            "colors": 15,
+            "colors": 13,
             "colors_90": 9,
             "colors_95": 10,
             "families": 3,
             "families_95": 3,
-            "neutral_share": 0.075,
-            "steps_mean": 3.31,
+            "neutral_share": 0.0738,
+            "steps_mean": 3.312,
             "steps_max": 4,
             "families_detail": [
               {
                 "hue": 120,
-                "area": 0.5404,
+                "area": 0.5403,
                 "colors": 3,
                 "steps": 3
               },
               {
-                "hue": 30,
-                "area": 0.3846,
+                "hue": 65,
+                "area": 0.3859,
                 "colors": 8,
                 "steps": 4
               },
               {
                 "hue": null,
-                "area": 0.075,
+                "area": 0.0738,
                 "colors": 2,
                 "steps": 2
               }
             ]
           },
           "lines": {
-            "dark_share": 0.3252,
-            "thin_dark_share": 0.0282,
-            "thin_dark_length_diag": 6.359,
-            "thin_dark_width_px": 2.73
+            "dark_share": 0.3255,
+            "thin_dark_share": 0.028,
+            "thin_dark_length_diag": 6.287,
+            "thin_dark_width_px": 2.74
           }
         }
       },
       "timings_ms": {
-        "metrics": 1561.2,
-        "style": 531.2
+        "metrics": 1705.4,
+        "style": 542.4
       },
       "pipeline_stats": {
         "shape_count": {
           "bg": 7,
           "fg": 61
         },
-        "shape_anchors": 738,
-        "stroke_paths": 83,
-        "stage3_ms": 3938.54
+        "shape_anchors": 672,
+        "stroke_paths": 93,
+        "stage3_ms": 5503.44
       }
     },
     "mj06_jaguar_skull": {
@@ -2101,16 +2101,16 @@
       ],
       "color": {
         "full": {
-          "mean": 0.07937,
-          "p90": 0.18512,
-          "bad_frac": 0.24222,
-          "largest_blob": 0.01613
+          "mean": 0.08065,
+          "p90": 0.19041,
+          "bad_frac": 0.24841,
+          "largest_blob": 0.01663
         },
         "shapes": {
-          "mean": 0.05613,
-          "p90": 0.14884,
-          "bad_frac": 0.21489,
-          "largest_blob": 0.0169
+          "mean": 0.05804,
+          "p90": 0.15347,
+          "bad_frac": 0.22194,
+          "largest_blob": 0.01734
         }
       },
       "complexity": {
@@ -2118,34 +2118,34 @@
         "shape_count_bg": 1,
         "shape_count_fg": 64,
         "shape_count_other": 0,
-        "shape_anchors": 709,
-        "stroke_paths": 83,
-        "stroke_anchors": 542,
+        "shape_anchors": 627,
+        "stroke_paths": 97,
+        "stroke_anchors": 532,
         "ground_rects": 1,
-        "svg_bytes": 49286
+        "svg_bytes": 48164
       },
       "boundary": {
         "tau": 3.072,
         "all": {
-          "recall": 0.83215,
-          "precision": 0.82319,
-          "f1": 0.82764,
+          "recall": 0.80579,
+          "precision": 0.79103,
+          "f1": 0.79834,
           "ref_px": 14793,
-          "cand_px": 19399
+          "cand_px": 19223
         },
         "shapes": {
-          "recall": 0.77665,
-          "precision": 0.81638,
-          "f1": 0.79602,
+          "recall": 0.71879,
+          "precision": 0.77628,
+          "f1": 0.74643,
           "ref_px": 14793,
-          "cand_px": 15614
+          "cand_px": 15019
         },
         "strokes": {
-          "recall": 0.75772,
-          "precision": 0.82275,
-          "f1": 0.7889,
+          "recall": 0.73285,
+          "precision": 0.79013,
+          "f1": 0.76041,
           "ref_px": 14793,
-          "cand_px": 14855
+          "cand_px": 14900
         }
       },
       "strokes": {
@@ -2162,12 +2162,12 @@
       },
       "consistency": {
         "final": {
-          "mean": 0.00349,
-          "frac_gt_005": 0.02376
+          "mean": 0.00351,
+          "frac_gt_005": 0.02399
         },
         "shapes": {
-          "mean": 0.00604,
-          "frac_gt_005": 0.02657
+          "mean": 0.00587,
+          "frac_gt_005": 0.02577
         }
       },
       "style": {
@@ -2179,31 +2179,31 @@
           "colors_95": 13,
           "families": 4,
           "families_95": 4,
-          "neutral_share": 0.4631,
-          "steps_mean": 3.764,
+          "neutral_share": 0.4616,
+          "steps_mean": 3.768,
           "steps_max": 5,
           "families_detail": [
             {
               "hue": null,
-              "area": 0.4631,
+              "area": 0.4616,
               "colors": 3,
               "steps": 3
             },
             {
               "hue": 38,
-              "area": 0.382,
+              "area": 0.384,
               "colors": 9,
               "steps": 5
             },
             {
-              "hue": 178,
-              "area": 0.0783,
+              "hue": 179,
+              "area": 0.0782,
               "colors": 3,
               "steps": 3
             },
             {
               "hue": 321,
-              "area": 0.0767,
+              "area": 0.0762,
               "colors": 3,
               "steps": 3
             }
@@ -2211,42 +2211,42 @@
         },
         "false_contour": {
           "edge_de": 0.03,
-          "boundary_per_diag": 12.571,
-          "unsupported_share": 0.014,
-          "unsupported_per_diag": 0.176,
-          "supported_per_diag": 12.396,
-          "unsupported_share_image_only": 0.0348,
+          "boundary_per_diag": 12.066,
+          "unsupported_share": 0.0156,
+          "unsupported_per_diag": 0.188,
+          "supported_per_diag": 11.878,
+          "unsupported_share_image_only": 0.0332,
           "ink_used": true
         },
         "geometry": {
           "shapes": {
-            "contour_length": 26916.8,
-            "segments": 705,
-            "straight_share": 0.4384,
-            "arc_share": 0.2227,
-            "primitive_share": 0.661,
-            "straight_share_raw": 0.4636,
-            "arc_share_raw": 0.2249,
-            "inflections_per_100px": 1.561,
-            "excess_turn_deg_per_100px": 136.92,
-            "mean_segment_len_diag": 0.03335,
-            "hv_share": 0.0784,
-            "parallel_top4": 0.2923,
-            "anchors_per_shape": 10.91
+            "contour_length": 24872.0,
+            "segments": 623,
+            "straight_share": 0.4504,
+            "arc_share": 0.2688,
+            "primitive_share": 0.7192,
+            "straight_share_raw": 0.4713,
+            "arc_share_raw": 0.2708,
+            "inflections_per_100px": 1.317,
+            "excess_turn_deg_per_100px": 117.31,
+            "mean_segment_len_diag": 0.03487,
+            "hv_share": 0.0256,
+            "parallel_top4": 0.2395,
+            "anchors_per_shape": 9.65
           },
           "strokes": {
-            "contour_length": 14133.0,
-            "segments": 466,
-            "straight_share": 0.3152,
-            "arc_share": 0.3308,
-            "primitive_share": 0.646,
-            "straight_share_raw": 0.3518,
-            "arc_share_raw": 0.3334,
-            "inflections_per_100px": 1.974,
-            "excess_turn_deg_per_100px": 176.57,
-            "mean_segment_len_diag": 0.02649,
-            "hv_share": 0.0675,
-            "parallel_top4": 0.262
+            "contour_length": 14434.8,
+            "segments": 444,
+            "straight_share": 0.3322,
+            "arc_share": 0.3472,
+            "primitive_share": 0.6794,
+            "straight_share_raw": 0.3597,
+            "arc_share_raw": 0.3499,
+            "inflections_per_100px": 1.67,
+            "excess_turn_deg_per_100px": 134.3,
+            "mean_segment_len_diag": 0.0284,
+            "hv_share": 0.0604,
+            "parallel_top4": 0.2722
           },
           "primitives": {
             "circle": 0,
@@ -2256,17 +2256,17 @@
           }
         },
         "lines": {
-          "count": 83,
+          "count": 97,
           "envelopes": 0,
           "opacity_lt1": 0,
           "widths_distinct": 2,
           "width_modal": 2.6,
-          "width_modal_share": 0.9155,
-          "width_cv": 0.0879,
-          "total_length_diag": 12.344,
+          "width_modal_share": 0.8663,
+          "width_cv": 0.1092,
+          "total_length_diag": 12.607,
           "colors": 2,
-          "boundary_stroked_share": 0.9023,
-          "stroke_on_boundary_share": 0.9526
+          "boundary_stroked_share": 0.9028,
+          "stroke_on_boundary_share": 0.928
         },
         "flat": {
           "gradients": 0,
@@ -2278,63 +2278,63 @@
           "paint_server_fills": 0
         },
         "raster": {
-          "flat_share": 0.7837,
+          "flat_share": 0.7859,
           "palette": {
-            "colors": 18,
+            "colors": 17,
             "colors_90": 9,
-            "colors_95": 12,
+            "colors_95": 11,
             "families": 4,
             "families_95": 4,
-            "neutral_share": 0.5265,
-            "steps_mean": 3.664,
+            "neutral_share": 0.5234,
+            "steps_mean": 3.669,
             "steps_max": 5,
             "families_detail": [
               {
                 "hue": null,
-                "area": 0.5265,
+                "area": 0.5234,
                 "colors": 3,
                 "steps": 3
               },
               {
-                "hue": 40,
-                "area": 0.3318,
+                "hue": 41,
+                "area": 0.3347,
                 "colors": 8,
                 "steps": 5
               },
               {
                 "hue": 177,
-                "area": 0.0721,
+                "area": 0.0726,
                 "colors": 3,
                 "steps": 3
               },
               {
                 "hue": 322,
-                "area": 0.0696,
+                "area": 0.0693,
                 "colors": 3,
                 "steps": 3
               }
             ]
           },
           "lines": {
-            "dark_share": 0.1276,
-            "thin_dark_share": 0.0499,
-            "thin_dark_length_diag": 9.075,
-            "thin_dark_width_px": 2.52
+            "dark_share": 0.1265,
+            "thin_dark_share": 0.0492,
+            "thin_dark_length_diag": 8.988,
+            "thin_dark_width_px": 2.51
           }
         }
       },
       "timings_ms": {
-        "metrics": 1165.8,
-        "style": 415.2
+        "metrics": 1581.1,
+        "style": 540.1
       },
       "pipeline_stats": {
         "shape_count": {
           "bg": 1,
           "fg": 64
         },
-        "shape_anchors": 709,
-        "stroke_paths": 83,
-        "stage3_ms": 3173.32
+        "shape_anchors": 627,
+        "stroke_paths": 97,
+        "stage3_ms": 4428.08
       }
     },
     "mj07_tiger_samurai": {
@@ -2344,16 +2344,16 @@
       ],
       "color": {
         "full": {
-          "mean": 0.0713,
-          "p90": 0.15015,
-          "bad_frac": 0.18574,
-          "largest_blob": 0.00677
+          "mean": 0.07285,
+          "p90": 0.1563,
+          "bad_frac": 0.19134,
+          "largest_blob": 0.00688
         },
         "shapes": {
-          "mean": 0.05755,
-          "p90": 0.12722,
-          "bad_frac": 0.16093,
-          "largest_blob": 0.00677
+          "mean": 0.05904,
+          "p90": 0.13117,
+          "bad_frac": 0.16707,
+          "largest_blob": 0.00688
         }
       },
       "complexity": {
@@ -2361,34 +2361,34 @@
         "shape_count_bg": 6,
         "shape_count_fg": 52,
         "shape_count_other": 0,
-        "shape_anchors": 848,
-        "stroke_paths": 78,
-        "stroke_anchors": 506,
+        "shape_anchors": 689,
+        "stroke_paths": 82,
+        "stroke_anchors": 465,
         "ground_rects": 1,
-        "svg_bytes": 50315
+        "svg_bytes": 44887
       },
       "boundary": {
         "tau": 3.072,
         "all": {
-          "recall": 0.44871,
-          "precision": 0.78471,
-          "f1": 0.57094,
+          "recall": 0.42115,
+          "precision": 0.7467,
+          "f1": 0.53855,
           "ref_px": 34187,
-          "cand_px": 22124
+          "cand_px": 21575
         },
         "shapes": {
-          "recall": 0.39828,
-          "precision": 0.77001,
-          "f1": 0.52501,
+          "recall": 0.36409,
+          "precision": 0.72474,
+          "f1": 0.48468,
           "ref_px": 34187,
-          "cand_px": 17979
+          "cand_px": 17169
         },
         "strokes": {
-          "recall": 0.33554,
-          "precision": 0.81186,
-          "f1": 0.47483,
+          "recall": 0.33416,
+          "precision": 0.76504,
+          "f1": 0.46515,
           "ref_px": 34187,
-          "cand_px": 14362
+          "cand_px": 14977
         }
       },
       "strokes": {
@@ -2405,12 +2405,12 @@
       },
       "consistency": {
         "final": {
-          "mean": 0.00315,
-          "frac_gt_005": 0.01782
+          "mean": 0.0029,
+          "frac_gt_005": 0.01694
         },
         "shapes": {
-          "mean": 0.00404,
-          "frac_gt_005": 0.01934
+          "mean": 0.00386,
+          "frac_gt_005": 0.01854
         }
       },
       "style": {
@@ -2422,19 +2422,19 @@
           "colors_95": 7,
           "families": 2,
           "families_95": 2,
-          "neutral_share": 0.7261,
+          "neutral_share": 0.7255,
           "steps_mean": 3.274,
           "steps_max": 4,
           "families_detail": [
             {
               "hue": null,
-              "area": 0.7261,
+              "area": 0.7255,
               "colors": 3,
               "steps": 3
             },
             {
               "hue": 64,
-              "area": 0.2739,
+              "area": 0.2745,
               "colors": 9,
               "steps": 4
             }
@@ -2442,42 +2442,42 @@
         },
         "false_contour": {
           "edge_de": 0.03,
-          "boundary_per_diag": 12.929,
-          "unsupported_share": 0.0242,
-          "unsupported_per_diag": 0.313,
-          "supported_per_diag": 12.616,
-          "unsupported_share_image_only": 0.0716,
+          "boundary_per_diag": 12.269,
+          "unsupported_share": 0.0288,
+          "unsupported_per_diag": 0.353,
+          "supported_per_diag": 11.916,
+          "unsupported_share_image_only": 0.0734,
           "ink_used": true
         },
         "geometry": {
           "shapes": {
-            "contour_length": 29669.1,
-            "segments": 815,
-            "straight_share": 0.4837,
-            "arc_share": 0.2308,
-            "primitive_share": 0.7145,
-            "straight_share_raw": 0.5136,
-            "arc_share_raw": 0.2379,
-            "inflections_per_100px": 1.682,
-            "excess_turn_deg_per_100px": 146.92,
-            "mean_segment_len_diag": 0.0284,
-            "hv_share": 0.0598,
-            "parallel_top4": 0.2573,
-            "anchors_per_shape": 14.62
+            "contour_length": 29632.1,
+            "segments": 656,
+            "straight_share": 0.4814,
+            "arc_share": 0.2156,
+            "primitive_share": 0.697,
+            "straight_share_raw": 0.495,
+            "arc_share_raw": 0.2171,
+            "inflections_per_100px": 1.377,
+            "excess_turn_deg_per_100px": 124.26,
+            "mean_segment_len_diag": 0.03524,
+            "hv_share": 0.0844,
+            "parallel_top4": 0.3085,
+            "anchors_per_shape": 11.88
           },
           "strokes": {
-            "contour_length": 13897.9,
-            "segments": 440,
-            "straight_share": 0.3696,
-            "arc_share": 0.2796,
-            "primitive_share": 0.6493,
-            "straight_share_raw": 0.4072,
-            "arc_share_raw": 0.2846,
-            "inflections_per_100px": 1.907,
-            "excess_turn_deg_per_100px": 166.74,
-            "mean_segment_len_diag": 0.02464,
-            "hv_share": 0.0792,
-            "parallel_top4": 0.2991
+            "contour_length": 14637.0,
+            "segments": 397,
+            "straight_share": 0.3916,
+            "arc_share": 0.2606,
+            "primitive_share": 0.6522,
+            "straight_share_raw": 0.4106,
+            "arc_share_raw": 0.2622,
+            "inflections_per_100px": 1.653,
+            "excess_turn_deg_per_100px": 137.2,
+            "mean_segment_len_diag": 0.02876,
+            "hv_share": 0.0938,
+            "parallel_top4": 0.2861
           },
           "primitives": {
             "circle": 0,
@@ -2487,17 +2487,17 @@
           }
         },
         "lines": {
-          "count": 78,
+          "count": 82,
           "envelopes": 0,
           "opacity_lt1": 0,
           "widths_distinct": 2,
           "width_modal": 2.6,
-          "width_modal_share": 0.853,
-          "width_cv": 0.1141,
-          "total_length_diag": 10.842,
+          "width_modal_share": 0.8432,
+          "width_cv": 0.1176,
+          "total_length_diag": 11.418,
           "colors": 1,
-          "boundary_stroked_share": 0.7147,
-          "stroke_on_boundary_share": 0.9022
+          "boundary_stroked_share": 0.7749,
+          "stroke_on_boundary_share": 0.8928
         },
         "flat": {
           "gradients": 0,
@@ -2509,51 +2509,51 @@
           "paint_server_fills": 0
         },
         "raster": {
-          "flat_share": 0.8347,
+          "flat_share": 0.8373,
           "palette": {
             "colors": 12,
             "colors_90": 5,
             "colors_95": 6,
             "families": 2,
             "families_95": 2,
-            "neutral_share": 0.777,
-            "steps_mean": 3.223,
+            "neutral_share": 0.7757,
+            "steps_mean": 3.224,
             "steps_max": 4,
             "families_detail": [
               {
                 "hue": null,
-                "area": 0.777,
+                "area": 0.775,
                 "colors": 3,
                 "steps": 3
               },
               {
                 "hue": 65,
-                "area": 0.223,
-                "colors": 9,
+                "area": 0.224,
+                "colors": 8,
                 "steps": 4
               }
             ]
           },
           "lines": {
-            "dark_share": 0.7082,
-            "thin_dark_share": 0.0184,
-            "thin_dark_length_diag": 3.873,
-            "thin_dark_width_px": 2.93
+            "dark_share": 0.7076,
+            "thin_dark_share": 0.0169,
+            "thin_dark_length_diag": 3.66,
+            "thin_dark_width_px": 2.85
           }
         }
       },
       "timings_ms": {
-        "metrics": 1574.8,
-        "style": 498.7
+        "metrics": 1902.8,
+        "style": 589.8
       },
       "pipeline_stats": {
         "shape_count": {
           "bg": 6,
           "fg": 52
         },
-        "shape_anchors": 848,
-        "stroke_paths": 78,
-        "stage3_ms": 4132.44
+        "shape_anchors": 689,
+        "stroke_paths": 82,
+        "stage3_ms": 6303.38
       }
     },
     "mj08_jar_still_life": {
@@ -2563,51 +2563,51 @@
       ],
       "color": {
         "full": {
-          "mean": 0.07082,
-          "p90": 0.16744,
-          "bad_frac": 0.18947,
-          "largest_blob": 0.00407
+          "mean": 0.07164,
+          "p90": 0.17288,
+          "bad_frac": 0.19449,
+          "largest_blob": 0.00419
         },
         "shapes": {
-          "mean": 0.05769,
-          "p90": 0.14309,
-          "bad_frac": 0.17082,
+          "mean": 0.05962,
+          "p90": 0.14921,
+          "bad_frac": 0.17754,
           "largest_blob": 0.00418
         }
       },
       "complexity": {
         "shape_count": 64,
-        "shape_count_bg": 15,
-        "shape_count_fg": 49,
+        "shape_count_bg": 16,
+        "shape_count_fg": 48,
         "shape_count_other": 0,
-        "shape_anchors": 1152,
-        "stroke_paths": 94,
-        "stroke_anchors": 601,
+        "shape_anchors": 898,
+        "stroke_paths": 93,
+        "stroke_anchors": 484,
         "ground_rects": 1,
-        "svg_bytes": 59848
+        "svg_bytes": 50841
       },
       "boundary": {
         "tau": 3.072,
         "all": {
-          "recall": 0.66235,
-          "precision": 0.75283,
-          "f1": 0.7047,
+          "recall": 0.58717,
+          "precision": 0.7164,
+          "f1": 0.64538,
           "ref_px": 23530,
-          "cand_px": 23494
+          "cand_px": 21728
         },
         "shapes": {
-          "recall": 0.58003,
-          "precision": 0.72159,
-          "f1": 0.64311,
+          "recall": 0.5034,
+          "precision": 0.68295,
+          "f1": 0.57959,
           "ref_px": 23530,
-          "cand_px": 18602
+          "cand_px": 17051
         },
         "strokes": {
-          "recall": 0.49915,
-          "precision": 0.8033,
-          "f1": 0.61571,
+          "recall": 0.44658,
+          "precision": 0.76309,
+          "f1": 0.56343,
           "ref_px": 23530,
-          "cand_px": 14657
+          "cand_px": 13765
         }
       },
       "strokes": {
@@ -2624,12 +2624,12 @@
       },
       "consistency": {
         "final": {
-          "mean": 0.00337,
-          "frac_gt_005": 0.01927
+          "mean": 0.00328,
+          "frac_gt_005": 0.01851
         },
         "shapes": {
-          "mean": 0.00459,
-          "frac_gt_005": 0.02056
+          "mean": 0.00426,
+          "frac_gt_005": 0.01888
         }
       },
       "style": {
@@ -2641,19 +2641,19 @@
           "colors_95": 9,
           "families": 3,
           "families_95": 2,
-          "neutral_share": 0.5266,
-          "steps_mean": 5.468,
+          "neutral_share": 0.525,
+          "steps_mean": 5.47,
           "steps_max": 6,
           "families_detail": [
             {
               "hue": null,
-              "area": 0.5266,
+              "area": 0.525,
               "colors": 5,
               "steps": 5
             },
             {
               "hue": 60,
-              "area": 0.4723,
+              "area": 0.4739,
               "colors": 9,
               "steps": 6
             },
@@ -2667,42 +2667,42 @@
         },
         "false_contour": {
           "edge_de": 0.03,
-          "boundary_per_diag": 13.895,
-          "unsupported_share": 0.0355,
-          "unsupported_per_diag": 0.493,
-          "supported_per_diag": 13.402,
-          "unsupported_share_image_only": 0.0701,
+          "boundary_per_diag": 12.747,
+          "unsupported_share": 0.0452,
+          "unsupported_per_diag": 0.576,
+          "supported_per_diag": 12.171,
+          "unsupported_share_image_only": 0.0787,
           "ink_used": true
         },
         "geometry": {
           "shapes": {
-            "contour_length": 42375.4,
-            "segments": 1096,
-            "straight_share": 0.5455,
-            "arc_share": 0.1732,
-            "primitive_share": 0.7186,
-            "straight_share_raw": 0.5914,
-            "arc_share_raw": 0.1772,
-            "inflections_per_100px": 1.595,
-            "excess_turn_deg_per_100px": 159.32,
-            "mean_segment_len_diag": 0.03022,
-            "hv_share": 0.0291,
-            "parallel_top4": 0.2876,
-            "anchors_per_shape": 18.0
+            "contour_length": 41600.2,
+            "segments": 838,
+            "straight_share": 0.5548,
+            "arc_share": 0.1821,
+            "primitive_share": 0.7369,
+            "straight_share_raw": 0.5766,
+            "arc_share_raw": 0.1838,
+            "inflections_per_100px": 1.212,
+            "excess_turn_deg_per_100px": 114.64,
+            "mean_segment_len_diag": 0.0388,
+            "hv_share": 0.0411,
+            "parallel_top4": 0.2932,
+            "anchors_per_shape": 14.03
           },
           "strokes": {
-            "contour_length": 14225.0,
-            "segments": 518,
-            "straight_share": 0.388,
-            "arc_share": 0.2266,
-            "primitive_share": 0.6146,
-            "straight_share_raw": 0.4512,
-            "arc_share_raw": 0.2329,
-            "inflections_per_100px": 2.186,
-            "excess_turn_deg_per_100px": 204.12,
-            "mean_segment_len_diag": 0.02146,
-            "hv_share": 0.0926,
-            "parallel_top4": 0.2803
+            "contour_length": 13340.7,
+            "segments": 403,
+            "straight_share": 0.3892,
+            "arc_share": 0.2499,
+            "primitive_share": 0.6392,
+            "straight_share_raw": 0.424,
+            "arc_share_raw": 0.2527,
+            "inflections_per_100px": 1.687,
+            "excess_turn_deg_per_100px": 152.43,
+            "mean_segment_len_diag": 0.02587,
+            "hv_share": 0.0608,
+            "parallel_top4": 0.2499
           },
           "primitives": {
             "circle": 0,
@@ -2712,17 +2712,17 @@
           }
         },
         "lines": {
-          "count": 94,
+          "count": 93,
           "envelopes": 0,
           "opacity_lt1": 0,
           "widths_distinct": 2,
           "width_modal": 2.6,
-          "width_modal_share": 0.8283,
-          "width_cv": 0.1225,
-          "total_length_diag": 11.117,
+          "width_modal_share": 0.8203,
+          "width_cv": 0.1251,
+          "total_length_diag": 10.426,
           "colors": 2,
-          "boundary_stroked_share": 0.6984,
-          "stroke_on_boundary_share": 0.8882
+          "boundary_stroked_share": 0.7088,
+          "stroke_on_boundary_share": 0.8838
         },
         "flat": {
           "gradients": 0,
@@ -2734,51 +2734,51 @@
           "paint_server_fills": 0
         },
         "raster": {
-          "flat_share": 0.8284,
+          "flat_share": 0.8404,
           "palette": {
             "colors": 16,
             "colors_90": 8,
             "colors_95": 9,
             "families": 2,
             "families_95": 2,
-            "neutral_share": 0.5747,
-            "steps_mean": 5.425,
+            "neutral_share": 0.5684,
+            "steps_mean": 4.863,
             "steps_max": 6,
             "families_detail": [
               {
                 "hue": null,
-                "area": 0.5744,
-                "colors": 5,
-                "steps": 5
+                "area": 0.5675,
+                "colors": 4,
+                "steps": 4
               },
               {
                 "hue": 59,
-                "area": 0.425,
+                "area": 0.4308,
                 "colors": 10,
                 "steps": 6
               }
             ]
           },
           "lines": {
-            "dark_share": 0.2495,
-            "thin_dark_share": 0.022,
-            "thin_dark_length_diag": 4.995,
-            "thin_dark_width_px": 2.71
+            "dark_share": 0.2482,
+            "thin_dark_share": 0.0194,
+            "thin_dark_length_diag": 4.572,
+            "thin_dark_width_px": 2.61
           }
         }
       },
       "timings_ms": {
-        "metrics": 1550.4,
-        "style": 499.9
+        "metrics": 1951.8,
+        "style": 684.2
       },
       "pipeline_stats": {
         "shape_count": {
-          "bg": 15,
-          "fg": 49
+          "bg": 16,
+          "fg": 48
         },
-        "shape_anchors": 1152,
-        "stroke_paths": 94,
-        "stage3_ms": 4252.24
+        "shape_anchors": 898,
+        "stroke_paths": 93,
+        "stage3_ms": 5720.52
       }
     },
     "mj09_bubblegum": {
@@ -2788,16 +2788,16 @@
       ],
       "color": {
         "full": {
-          "mean": 0.05061,
-          "p90": 0.09122,
-          "bad_frac": 0.08352,
-          "largest_blob": 0.00923
+          "mean": 0.05121,
+          "p90": 0.0925,
+          "bad_frac": 0.08577,
+          "largest_blob": 0.01082
         },
         "shapes": {
-          "mean": 0.04519,
-          "p90": 0.08744,
-          "bad_frac": 0.07365,
-          "largest_blob": 0.00952
+          "mean": 0.04575,
+          "p90": 0.08846,
+          "bad_frac": 0.07581,
+          "largest_blob": 0.01155
         }
       },
       "complexity": {
@@ -2805,34 +2805,34 @@
         "shape_count_bg": 4,
         "shape_count_fg": 16,
         "shape_count_other": 0,
-        "shape_anchors": 246,
-        "stroke_paths": 38,
-        "stroke_anchors": 184,
+        "shape_anchors": 213,
+        "stroke_paths": 39,
+        "stroke_anchors": 177,
         "ground_rects": 1,
-        "svg_bytes": 17612
+        "svg_bytes": 17020
       },
       "boundary": {
         "tau": 3.072,
         "all": {
-          "recall": 0.41501,
-          "precision": 0.78919,
-          "f1": 0.54396,
+          "recall": 0.40104,
+          "precision": 0.77282,
+          "f1": 0.52805,
           "ref_px": 15607,
-          "cand_px": 9326
+          "cand_px": 9191
         },
         "shapes": {
-          "recall": 0.35523,
-          "precision": 0.7543,
-          "f1": 0.48299,
+          "recall": 0.33267,
+          "precision": 0.73307,
+          "f1": 0.45766,
           "ref_px": 15607,
-          "cand_px": 7501
+          "cand_px": 7249
         },
         "strokes": {
-          "recall": 0.31492,
-          "precision": 0.85729,
-          "f1": 0.46063,
+          "recall": 0.31697,
+          "precision": 0.84707,
+          "f1": 0.46132,
           "ref_px": 15607,
-          "cand_px": 5816
+          "cand_px": 5931
         }
       },
       "strokes": {
@@ -2849,12 +2849,12 @@
       },
       "consistency": {
         "final": {
-          "mean": 0.00147,
-          "frac_gt_005": 0.01059
+          "mean": 0.00146,
+          "frac_gt_005": 0.01049
         },
         "shapes": {
-          "mean": 0.00197,
-          "frac_gt_005": 0.01023
+          "mean": 0.00191,
+          "frac_gt_005": 0.0098
         }
       },
       "style": {
@@ -2866,37 +2866,37 @@
           "colors_95": 7,
           "families": 5,
           "families_95": 4,
-          "neutral_share": 0.5178,
-          "steps_mean": 2.121,
+          "neutral_share": 0.5176,
+          "steps_mean": 2.122,
           "steps_max": 3,
           "families_detail": [
             {
               "hue": null,
-              "area": 0.5177,
+              "area": 0.5175,
               "colors": 2,
               "steps": 2
             },
             {
               "hue": 254,
-              "area": 0.226,
+              "area": 0.2262,
               "colors": 3,
               "steps": 3
             },
             {
               "hue": 33,
-              "area": 0.1065,
+              "area": 0.1066,
               "colors": 2,
               "steps": 2
             },
             {
               "hue": 205,
-              "area": 0.1047,
+              "area": 0.1045,
               "colors": 1,
               "steps": 1
             },
             {
               "hue": 306,
-              "area": 0.0449,
+              "area": 0.045,
               "colors": 2,
               "steps": 2
             }
@@ -2904,42 +2904,42 @@
         },
         "false_contour": {
           "edge_de": 0.03,
-          "boundary_per_diag": 5.659,
-          "unsupported_share": 0.0827,
-          "unsupported_per_diag": 0.468,
-          "supported_per_diag": 5.191,
-          "unsupported_share_image_only": 0.1247,
+          "boundary_per_diag": 5.491,
+          "unsupported_share": 0.0903,
+          "unsupported_per_diag": 0.496,
+          "supported_per_diag": 4.995,
+          "unsupported_share_image_only": 0.1364,
           "ink_used": true
         },
         "geometry": {
           "shapes": {
-            "contour_length": 12201.8,
-            "segments": 224,
-            "straight_share": 0.5907,
-            "arc_share": 0.185,
-            "primitive_share": 0.7757,
-            "straight_share_raw": 0.6025,
-            "arc_share_raw": 0.1858,
-            "inflections_per_100px": 0.79,
-            "excess_turn_deg_per_100px": 71.56,
-            "mean_segment_len_diag": 0.04642,
-            "hv_share": 0.3003,
-            "parallel_top4": 0.4969,
-            "anchors_per_shape": 12.3
+            "contour_length": 11894.4,
+            "segments": 191,
+            "straight_share": 0.5607,
+            "arc_share": 0.2587,
+            "primitive_share": 0.8194,
+            "straight_share_raw": 0.5684,
+            "arc_share_raw": 0.2589,
+            "inflections_per_100px": 0.669,
+            "excess_turn_deg_per_100px": 60.48,
+            "mean_segment_len_diag": 0.05307,
+            "hv_share": 0.2567,
+            "parallel_top4": 0.4514,
+            "anchors_per_shape": 10.65
           },
           "strokes": {
-            "contour_length": 5627.4,
-            "segments": 149,
-            "straight_share": 0.4024,
-            "arc_share": 0.2495,
-            "primitive_share": 0.6519,
-            "straight_share_raw": 0.4256,
-            "arc_share_raw": 0.2495,
-            "inflections_per_100px": 1.493,
-            "excess_turn_deg_per_100px": 113.25,
-            "mean_segment_len_diag": 0.03219,
-            "hv_share": 0.3115,
-            "parallel_top4": 0.5294
+            "contour_length": 5760.3,
+            "segments": 141,
+            "straight_share": 0.4092,
+            "arc_share": 0.2186,
+            "primitive_share": 0.6279,
+            "straight_share_raw": 0.4285,
+            "arc_share_raw": 0.2191,
+            "inflections_per_100px": 1.389,
+            "excess_turn_deg_per_100px": 98.68,
+            "mean_segment_len_diag": 0.03482,
+            "hv_share": 0.2811,
+            "parallel_top4": 0.527
           },
           "primitives": {
             "circle": 0,
@@ -2949,17 +2949,17 @@
           }
         },
         "lines": {
-          "count": 38,
+          "count": 39,
           "envelopes": 0,
           "opacity_lt1": 0,
           "widths_distinct": 2,
           "width_modal": 2.6,
-          "width_modal_share": 0.7991,
-          "width_cv": 0.1314,
-          "total_length_diag": 4.795,
+          "width_modal_share": 0.7765,
+          "width_cv": 0.1377,
+          "total_length_diag": 4.909,
           "colors": 2,
-          "boundary_stroked_share": 0.6578,
-          "stroke_on_boundary_share": 0.8551
+          "boundary_stroked_share": 0.6805,
+          "stroke_on_boundary_share": 0.8381
         },
         "flat": {
           "gradients": 0,
@@ -2971,38 +2971,38 @@
           "paint_server_fills": 0
         },
         "raster": {
-          "flat_share": 0.9087,
+          "flat_share": 0.9094,
           "palette": {
             "colors": 10,
             "colors_90": 6,
             "colors_95": 7,
             "families": 5,
             "families_95": 4,
-            "neutral_share": 0.5316,
-            "steps_mean": 2.114,
+            "neutral_share": 0.5314,
+            "steps_mean": 2.115,
             "steps_max": 3,
             "families_detail": [
               {
                 "hue": null,
-                "area": 0.5316,
+                "area": 0.5314,
                 "colors": 2,
                 "steps": 2
               },
               {
                 "hue": 251,
-                "area": 0.2214,
+                "area": 0.2223,
                 "colors": 3,
                 "steps": 3
               },
               {
                 "hue": 210,
-                "area": 0.1077,
+                "area": 0.1076,
                 "colors": 1,
                 "steps": 1
               },
               {
                 "hue": 36,
-                "area": 0.0966,
+                "area": 0.0959,
                 "colors": 2,
                 "steps": 2
               },
@@ -3015,25 +3015,25 @@
             ]
           },
           "lines": {
-            "dark_share": 0.4941,
-            "thin_dark_share": 0.0061,
-            "thin_dark_length_diag": 0.994,
-            "thin_dark_width_px": 3.06
+            "dark_share": 0.4939,
+            "thin_dark_share": 0.0064,
+            "thin_dark_length_diag": 1.043,
+            "thin_dark_width_px": 3.07
           }
         }
       },
       "timings_ms": {
-        "metrics": 933.6,
-        "style": 267.7
+        "metrics": 1136.0,
+        "style": 356.8
       },
       "pipeline_stats": {
         "shape_count": {
           "bg": 4,
           "fg": 16
         },
-        "shape_anchors": 246,
-        "stroke_paths": 38,
-        "stage3_ms": 2336.4
+        "shape_anchors": 213,
+        "stroke_paths": 39,
+        "stage3_ms": 3183.03
       }
     },
     "mj10_neon_car": {
@@ -3043,16 +3043,16 @@
       ],
       "color": {
         "full": {
-          "mean": 0.08981,
-          "p90": 0.17884,
-          "bad_frac": 0.26988,
-          "largest_blob": 0.0572
+          "mean": 0.08962,
+          "p90": 0.18023,
+          "bad_frac": 0.27121,
+          "largest_blob": 0.057
         },
         "shapes": {
-          "mean": 0.07491,
-          "p90": 0.15002,
-          "bad_frac": 0.24398,
-          "largest_blob": 0.05619
+          "mean": 0.07605,
+          "p90": 0.15346,
+          "bad_frac": 0.24842,
+          "largest_blob": 0.05634
         }
       },
       "complexity": {
@@ -3060,34 +3060,34 @@
         "shape_count_bg": 6,
         "shape_count_fg": 55,
         "shape_count_other": 0,
-        "shape_anchors": 840,
-        "stroke_paths": 78,
-        "stroke_anchors": 501,
+        "shape_anchors": 718,
+        "stroke_paths": 76,
+        "stroke_anchors": 443,
         "ground_rects": 1,
-        "svg_bytes": 46303
+        "svg_bytes": 42274
       },
       "boundary": {
         "tau": 3.072,
         "all": {
-          "recall": 0.60148,
-          "precision": 0.81922,
-          "f1": 0.69366,
+          "recall": 0.55727,
+          "precision": 0.78313,
+          "f1": 0.65117,
           "ref_px": 21015,
-          "cand_px": 17568
+          "cand_px": 16973
         },
         "shapes": {
-          "recall": 0.536,
-          "precision": 0.80521,
-          "f1": 0.64359,
+          "recall": 0.47647,
+          "precision": 0.75952,
+          "f1": 0.58558,
           "ref_px": 21015,
-          "cand_px": 14349
+          "cand_px": 13373
         },
         "strokes": {
-          "recall": 0.43826,
-          "precision": 0.84973,
-          "f1": 0.57827,
+          "recall": 0.42046,
+          "precision": 0.83541,
+          "f1": 0.55939,
           "ref_px": 21015,
-          "cand_px": 10807
+          "cand_px": 10420
         }
       },
       "strokes": {
@@ -3104,12 +3104,12 @@
       },
       "consistency": {
         "final": {
-          "mean": 0.00273,
-          "frac_gt_005": 0.01799
+          "mean": 0.00261,
+          "frac_gt_005": 0.01768
         },
         "shapes": {
-          "mean": 0.0032,
-          "frac_gt_005": 0.01857
+          "mean": 0.00301,
+          "frac_gt_005": 0.01766
         }
       },
       "style": {
@@ -3121,31 +3121,31 @@
           "colors_95": 12,
           "families": 4,
           "families_95": 3,
-          "neutral_share": 0.0597,
-          "steps_mean": 4.698,
+          "neutral_share": 0.06,
+          "steps_mean": 4.694,
           "steps_max": 6,
           "families_detail": [
             {
               "hue": 29,
-              "area": 0.7238,
+              "area": 0.7227,
               "colors": 14,
               "steps": 6
             },
             {
               "hue": 273,
-              "area": 0.1986,
+              "area": 0.1983,
               "colors": 1,
               "steps": 1
             },
             {
               "hue": null,
-              "area": 0.0597,
+              "area": 0.06,
               "colors": 2,
               "steps": 2
             },
             {
               "hue": 199,
-              "area": 0.0172,
+              "area": 0.0183,
               "colors": 2,
               "steps": 2
             }
@@ -3153,42 +3153,42 @@
         },
         "false_contour": {
           "edge_de": 0.03,
-          "boundary_per_diag": 11.101,
-          "unsupported_share": 0.0374,
-          "unsupported_per_diag": 0.415,
-          "supported_per_diag": 10.686,
-          "unsupported_share_image_only": 0.0903,
+          "boundary_per_diag": 10.414,
+          "unsupported_share": 0.0475,
+          "unsupported_per_diag": 0.495,
+          "supported_per_diag": 9.919,
+          "unsupported_share_image_only": 0.0987,
           "ink_used": true
         },
         "geometry": {
           "shapes": {
-            "contour_length": 26826.7,
-            "segments": 802,
-            "straight_share": 0.6293,
-            "arc_share": 0.1295,
-            "primitive_share": 0.7588,
-            "straight_share_raw": 0.6682,
-            "arc_share_raw": 0.1339,
-            "inflections_per_100px": 1.606,
-            "excess_turn_deg_per_100px": 139.78,
-            "mean_segment_len_diag": 0.02849,
-            "hv_share": 0.0577,
-            "parallel_top4": 0.2725,
-            "anchors_per_shape": 13.77
+            "contour_length": 26498.6,
+            "segments": 681,
+            "straight_share": 0.6144,
+            "arc_share": 0.1204,
+            "primitive_share": 0.7348,
+            "straight_share_raw": 0.6403,
+            "arc_share_raw": 0.1243,
+            "inflections_per_100px": 1.368,
+            "excess_turn_deg_per_100px": 111.12,
+            "mean_segment_len_diag": 0.03315,
+            "hv_share": 0.0826,
+            "parallel_top4": 0.3345,
+            "anchors_per_shape": 11.77
           },
           "strokes": {
-            "contour_length": 10851.8,
-            "segments": 432,
-            "straight_share": 0.4467,
-            "arc_share": 0.2089,
-            "primitive_share": 0.6556,
-            "straight_share_raw": 0.5008,
-            "arc_share_raw": 0.2167,
-            "inflections_per_100px": 2.45,
-            "excess_turn_deg_per_100px": 210.51,
-            "mean_segment_len_diag": 0.0214,
-            "hv_share": 0.1179,
-            "parallel_top4": 0.3726
+            "contour_length": 10417.7,
+            "segments": 380,
+            "straight_share": 0.4698,
+            "arc_share": 0.1281,
+            "primitive_share": 0.5979,
+            "straight_share_raw": 0.5037,
+            "arc_share_raw": 0.1341,
+            "inflections_per_100px": 2.15,
+            "excess_turn_deg_per_100px": 171.41,
+            "mean_segment_len_diag": 0.02335,
+            "hv_share": 0.1406,
+            "parallel_top4": 0.3577
           },
           "primitives": {
             "circle": 0,
@@ -3198,17 +3198,17 @@
           }
         },
         "lines": {
-          "count": 78,
+          "count": 76,
           "envelopes": 0,
           "opacity_lt1": 0,
           "widths_distinct": 2,
           "width_modal": 2.6,
-          "width_modal_share": 0.8284,
-          "width_cv": 0.1225,
-          "total_length_diag": 9.246,
+          "width_modal_share": 0.7904,
+          "width_cv": 0.1339,
+          "total_length_diag": 8.874,
           "colors": 1,
-          "boundary_stroked_share": 0.7088,
-          "stroke_on_boundary_share": 0.8875
+          "boundary_stroked_share": 0.7013,
+          "stroke_on_boundary_share": 0.8583
         },
         "flat": {
           "gradients": 0,
@@ -3220,63 +3220,63 @@
           "paint_server_fills": 0
         },
         "raster": {
-          "flat_share": 0.8312,
+          "flat_share": 0.8384,
           "palette": {
-            "colors": 21,
+            "colors": 22,
             "colors_90": 8,
             "colors_95": 10,
             "families": 4,
             "families_95": 3,
-            "neutral_share": 0.0498,
-            "steps_mean": 4.626,
+            "neutral_share": 0.0503,
+            "steps_mean": 4.627,
             "steps_max": 6,
             "families_detail": [
               {
                 "hue": 33,
-                "area": 0.7121,
+                "area": 0.7122,
                 "colors": 13,
                 "steps": 6
               },
               {
                 "hue": 270,
-                "area": 0.2247,
+                "area": 0.2232,
                 "colors": 1,
                 "steps": 1
               },
               {
                 "hue": null,
-                "area": 0.0497,
+                "area": 0.0503,
                 "colors": 2,
                 "steps": 2
               },
               {
                 "hue": 198,
-                "area": 0.0127,
+                "area": 0.0136,
                 "colors": 2,
                 "steps": 2
               }
             ]
           },
           "lines": {
-            "dark_share": 0.5761,
-            "thin_dark_share": 0.0154,
-            "thin_dark_length_diag": 2.765,
-            "thin_dark_width_px": 2.8
+            "dark_share": 0.5767,
+            "thin_dark_share": 0.0134,
+            "thin_dark_length_diag": 2.369,
+            "thin_dark_width_px": 2.83
           }
         }
       },
       "timings_ms": {
-        "metrics": 1102.1,
-        "style": 372.7
+        "metrics": 1281.1,
+        "style": 427.8
       },
       "pipeline_stats": {
         "shape_count": {
           "bg": 6,
           "fg": 55
         },
-        "shape_anchors": 840,
-        "stroke_paths": 78,
-        "stage3_ms": 3050.79
+        "shape_anchors": 718,
+        "stroke_paths": 76,
+        "stage3_ms": 4407.69
       }
     },
     "mj11_seaside_garden": {
@@ -3286,16 +3286,16 @@
       ],
       "color": {
         "full": {
-          "mean": 0.08579,
-          "p90": 0.1638,
-          "bad_frac": 0.2605,
-          "largest_blob": 0.05161
+          "mean": 0.08591,
+          "p90": 0.16548,
+          "bad_frac": 0.26478,
+          "largest_blob": 0.05182
         },
         "shapes": {
-          "mean": 0.06797,
-          "p90": 0.13811,
-          "bad_frac": 0.23126,
-          "largest_blob": 0.04855
+          "mean": 0.06926,
+          "p90": 0.14146,
+          "bad_frac": 0.23888,
+          "largest_blob": 0.05064
         }
       },
       "complexity": {
@@ -3303,34 +3303,34 @@
         "shape_count_bg": 9,
         "shape_count_fg": 42,
         "shape_count_other": 0,
-        "shape_anchors": 714,
-        "stroke_paths": 81,
-        "stroke_anchors": 519,
+        "shape_anchors": 509,
+        "stroke_paths": 86,
+        "stroke_anchors": 415,
         "ground_rects": 1,
-        "svg_bytes": 41766
+        "svg_bytes": 37088
       },
       "boundary": {
         "tau": 3.072,
         "all": {
-          "recall": 0.56603,
-          "precision": 0.75899,
-          "f1": 0.64846,
+          "recall": 0.50793,
+          "precision": 0.72362,
+          "f1": 0.59688,
           "ref_px": 20310,
-          "cand_px": 16352
+          "cand_px": 15001
         },
         "shapes": {
-          "recall": 0.47784,
-          "precision": 0.74007,
-          "f1": 0.58073,
+          "recall": 0.40758,
+          "precision": 0.69019,
+          "f1": 0.51251,
           "ref_px": 20310,
-          "cand_px": 12619
+          "cand_px": 11462
         },
         "strokes": {
-          "recall": 0.45121,
-          "precision": 0.74605,
-          "f1": 0.56232,
+          "recall": 0.41581,
+          "precision": 0.71483,
+          "f1": 0.52577,
           "ref_px": 20310,
-          "cand_px": 11766
+          "cand_px": 11095
         }
       },
       "strokes": {
@@ -3347,12 +3347,12 @@
       },
       "consistency": {
         "final": {
-          "mean": 0.00272,
-          "frac_gt_005": 0.01805
+          "mean": 0.0025,
+          "frac_gt_005": 0.01709
         },
         "shapes": {
-          "mean": 0.00253,
-          "frac_gt_005": 0.01559
+          "mean": 0.00228,
+          "frac_gt_005": 0.01441
         }
       },
       "style": {
@@ -3364,25 +3364,25 @@
           "colors_95": 8,
           "families": 3,
           "families_95": 2,
-          "neutral_share": 0.0028,
-          "steps_mean": 4.177,
+          "neutral_share": 0.0029,
+          "steps_mean": 4.178,
           "steps_max": 6,
           "families_detail": [
             {
               "hue": 82,
-              "area": 0.5442,
+              "area": 0.5446,
               "colors": 7,
               "steps": 6
             },
             {
               "hue": 261,
-              "area": 0.453,
+              "area": 0.4525,
               "colors": 2,
               "steps": 2
             },
             {
               "hue": null,
-              "area": 0.0028,
+              "area": 0.0029,
               "colors": 2,
               "steps": 2
             }
@@ -3390,42 +3390,42 @@
         },
         "false_contour": {
           "edge_de": 0.03,
-          "boundary_per_diag": 9.647,
-          "unsupported_share": 0.0396,
-          "unsupported_per_diag": 0.382,
-          "supported_per_diag": 9.265,
-          "unsupported_share_image_only": 0.0924,
+          "boundary_per_diag": 8.553,
+          "unsupported_share": 0.0441,
+          "unsupported_per_diag": 0.377,
+          "supported_per_diag": 8.176,
+          "unsupported_share_image_only": 0.0958,
           "ink_used": true
         },
         "geometry": {
           "shapes": {
-            "contour_length": 22551.1,
-            "segments": 665,
-            "straight_share": 0.6697,
-            "arc_share": 0.186,
-            "primitive_share": 0.8558,
-            "straight_share_raw": 0.7016,
-            "arc_share_raw": 0.1878,
-            "inflections_per_100px": 1.432,
-            "excess_turn_deg_per_100px": 146.85,
-            "mean_segment_len_diag": 0.02889,
-            "hv_share": 0.1023,
-            "parallel_top4": 0.3115,
-            "anchors_per_shape": 14.0
+            "contour_length": 20681.8,
+            "segments": 459,
+            "straight_share": 0.6123,
+            "arc_share": 0.2234,
+            "primitive_share": 0.8357,
+            "straight_share_raw": 0.6236,
+            "arc_share_raw": 0.2247,
+            "inflections_per_100px": 1.043,
+            "excess_turn_deg_per_100px": 92.04,
+            "mean_segment_len_diag": 0.03838,
+            "hv_share": 0.1484,
+            "parallel_top4": 0.3859,
+            "anchors_per_shape": 9.98
           },
           "strokes": {
-            "contour_length": 11573.9,
-            "segments": 446,
-            "straight_share": 0.4915,
-            "arc_share": 0.23,
-            "primitive_share": 0.7215,
-            "straight_share_raw": 0.5378,
-            "arc_share_raw": 0.2318,
-            "inflections_per_100px": 2.497,
-            "excess_turn_deg_per_100px": 231.73,
-            "mean_segment_len_diag": 0.02211,
-            "hv_share": 0.1323,
-            "parallel_top4": 0.2969
+            "contour_length": 10936.7,
+            "segments": 337,
+            "straight_share": 0.3893,
+            "arc_share": 0.3076,
+            "primitive_share": 0.697,
+            "straight_share_raw": 0.4128,
+            "arc_share_raw": 0.3087,
+            "inflections_per_100px": 2.021,
+            "excess_turn_deg_per_100px": 157.22,
+            "mean_segment_len_diag": 0.02765,
+            "hv_share": 0.1654,
+            "parallel_top4": 0.3851
           },
           "primitives": {
             "circle": 0,
@@ -3435,17 +3435,17 @@
           }
         },
         "lines": {
-          "count": 81,
+          "count": 86,
           "envelopes": 0,
           "opacity_lt1": 0,
           "widths_distinct": 2,
           "width_modal": 2.6,
-          "width_modal_share": 0.8139,
-          "width_cv": 0.127,
-          "total_length_diag": 9.859,
+          "width_modal_share": 0.8024,
+          "width_cv": 0.1305,
+          "total_length_diag": 9.316,
           "colors": 1,
-          "boundary_stroked_share": 0.8203,
-          "stroke_on_boundary_share": 0.8735
+          "boundary_stroked_share": 0.8367,
+          "stroke_on_boundary_share": 0.8594
         },
         "flat": {
           "gradients": 0,
@@ -3457,7 +3457,7 @@
           "paint_server_fills": 0
         },
         "raster": {
-          "flat_share": 0.8342,
+          "flat_share": 0.8464,
           "palette": {
             "colors": 12,
             "colors_90": 6,
@@ -3465,43 +3465,43 @@
             "families": 2,
             "families_95": 2,
             "neutral_share": 0.0,
-            "steps_mean": 3.998,
+            "steps_mean": 4.016,
             "steps_max": 6,
             "families_detail": [
               {
-                "hue": 265,
-                "area": 0.5002,
-                "colors": 2,
-                "steps": 2
-              },
-              {
                 "hue": 81,
-                "area": 0.499,
+                "area": 0.5034,
                 "colors": 8,
                 "steps": 6
+              },
+              {
+                "hue": 264,
+                "area": 0.4956,
+                "colors": 2,
+                "steps": 2
               }
             ]
           },
           "lines": {
-            "dark_share": 0.1624,
-            "thin_dark_share": 0.0415,
-            "thin_dark_length_diag": 7.388,
-            "thin_dark_width_px": 2.81
+            "dark_share": 0.1608,
+            "thin_dark_share": 0.04,
+            "thin_dark_length_diag": 7.26,
+            "thin_dark_width_px": 2.76
           }
         }
       },
       "timings_ms": {
-        "metrics": 1124.1,
-        "style": 370.4
+        "metrics": 1477.2,
+        "style": 477.4
       },
       "pipeline_stats": {
         "shape_count": {
           "bg": 9,
           "fg": 42
         },
-        "shape_anchors": 714,
-        "stroke_paths": 81,
-        "stage3_ms": 3158.22
+        "shape_anchors": 509,
+        "stroke_paths": 86,
+        "stage3_ms": 4310.89
       }
     }
   },
@@ -3532,7 +3532,7 @@
     },
     "mj01_felt_wolf": {
       "short": "毛氈狼",
-      "split": "holdout",
+      "split": "tune",
       "kind": "object",
       "file": "samples/mj01_felt_wolf.jpg"
     },
@@ -3599,106 +3599,106 @@
   },
   "aggregate": {
     "tune": {
-      "n": 10,
-      "color.full.mean": 0.06897800000000001,
-      "color.full.p90": 0.14973,
-      "color.full.bad_frac": 0.18196500000000002,
-      "color.full.largest_blob": 0.017053000000000002,
-      "boundary.all.recall": 0.6361779999999999,
-      "boundary.all.precision": 0.769799,
-      "boundary.shapes.recall": 0.5749869999999999,
-      "strokes.path_count": 262.1,
-      "strokes.closed_ratio": 0.109591,
-      "strokes.dangling_endpoints": 219.3,
-      "strokes.ink_recall": 0.9242839999999999,
-      "complexity.shape_count": 63.8,
-      "complexity.shape_anchors": 833.7,
-      "complexity.svg_bytes": 47964.5,
-      "consistency.final.mean": 0.0036169999999999996,
-      "style.palette.fills": 16.4,
-      "style.palette.colors_90": 6.4,
-      "style.palette.colors_95": 8.5,
-      "style.palette.families_95": 3.0,
-      "style.palette.steps_mean": 4.0536,
-      "style.false_contour.unsupported_share": 0.04328,
-      "style.false_contour.unsupported_per_diag": 0.4931,
-      "style.geometry.shapes.straight_share": 0.5308399999999999,
-      "style.geometry.shapes.arc_share": 0.18663000000000002,
-      "style.geometry.shapes.inflections_per_100px": 1.4916,
-      "style.geometry.shapes.excess_turn_deg_per_100px": 131.761,
-      "style.geometry.shapes.anchors_per_shape": 13.092000000000002,
-      "style.lines.width_modal_share": 0.84473,
-      "style.lines.boundary_stroked_share": 0.64984,
-      "style.lines.stroke_on_boundary_share": 0.9039399999999999,
-      "style.raster.flat_share": 0.8414300000000001
+      "n": 11,
+      "color.full.mean": 0.06910363636363637,
+      "color.full.p90": 0.15227454545454544,
+      "color.full.bad_frac": 0.18203909090909096,
+      "color.full.largest_blob": 0.01588181818181818,
+      "boundary.all.recall": 0.5964781818181818,
+      "boundary.all.precision": 0.7321645454545455,
+      "boundary.shapes.recall": 0.5227554545454546,
+      "strokes.path_count": 262.8181818181818,
+      "strokes.closed_ratio": 0.11040272727272726,
+      "strokes.dangling_endpoints": 219.1818181818182,
+      "strokes.ink_recall": 0.923910909090909,
+      "complexity.shape_count": 61.81818181818182,
+      "complexity.shape_anchors": 688.3636363636364,
+      "complexity.svg_bytes": 42886.818181818184,
+      "consistency.final.mean": 0.00342,
+      "style.palette.fills": 16.363636363636363,
+      "style.palette.colors_90": 6.454545454545454,
+      "style.palette.colors_95": 8.545454545454545,
+      "style.palette.families_95": 2.909090909090909,
+      "style.palette.steps_mean": 4.139272727272727,
+      "style.false_contour.unsupported_share": 0.04985454545454546,
+      "style.false_contour.unsupported_per_diag": 0.5381818181818182,
+      "style.geometry.shapes.straight_share": 0.5099454545454546,
+      "style.geometry.shapes.arc_share": 0.21044545454545457,
+      "style.geometry.shapes.inflections_per_100px": 1.2000000000000002,
+      "style.geometry.shapes.excess_turn_deg_per_100px": 101.20818181818181,
+      "style.geometry.shapes.anchors_per_shape": 11.09,
+      "style.lines.width_modal_share": 0.8221909090909091,
+      "style.lines.boundary_stroked_share": 0.655390909090909,
+      "style.lines.stroke_on_boundary_share": 0.8883636363636364,
+      "style.raster.flat_share": 0.8470363636363636
     },
     "holdout": {
-      "n": 5,
-      "color.full.mean": 0.068864,
-      "color.full.p90": 0.13592200000000002,
-      "color.full.bad_frac": 0.18459799999999998,
-      "color.full.largest_blob": 0.021372000000000002,
-      "boundary.all.recall": 0.47134599999999993,
-      "boundary.all.precision": 0.755358,
-      "boundary.shapes.recall": 0.412908,
-      "strokes.path_count": 333.6,
-      "strokes.closed_ratio": 0.08914799999999999,
-      "strokes.dangling_endpoints": 313.2,
-      "strokes.ink_recall": 0.9215220000000001,
-      "complexity.shape_count": 37.8,
-      "complexity.shape_anchors": 529.0,
-      "complexity.svg_bytes": 31190.2,
-      "consistency.final.mean": 0.00229,
-      "style.palette.fills": 13.0,
-      "style.palette.colors_90": 5.6,
-      "style.palette.colors_95": 7.0,
-      "style.palette.families_95": 2.2,
-      "style.palette.steps_mean": 4.1144,
-      "style.false_contour.unsupported_share": 0.06146,
-      "style.false_contour.unsupported_per_diag": 0.48100000000000004,
-      "style.geometry.shapes.straight_share": 0.5379799999999999,
-      "style.geometry.shapes.arc_share": 0.23163999999999998,
-      "style.geometry.shapes.inflections_per_100px": 1.3725999999999998,
-      "style.geometry.shapes.excess_turn_deg_per_100px": 123.58999999999999,
-      "style.geometry.shapes.anchors_per_shape": 13.61,
-      "style.lines.width_modal_share": 0.8215800000000002,
-      "style.lines.boundary_stroked_share": 0.63362,
-      "style.lines.stroke_on_boundary_share": 0.88028,
-      "style.raster.flat_share": 0.8705999999999999
+      "n": 4,
+      "color.full.mean": 0.072265,
+      "color.full.p90": 0.14289,
+      "color.full.bad_frac": 0.2009,
+      "color.full.largest_blob": 0.0276625,
+      "boundary.all.recall": 0.3931875,
+      "boundary.all.precision": 0.7370049999999999,
+      "boundary.shapes.recall": 0.3291625,
+      "strokes.path_count": 349.5,
+      "strokes.closed_ratio": 0.08180499999999999,
+      "strokes.dangling_endpoints": 337.0,
+      "strokes.ink_recall": 0.9218575,
+      "complexity.shape_count": 36.75,
+      "complexity.shape_anchors": 395.0,
+      "complexity.svg_bytes": 27474.75,
+      "consistency.final.mean": 0.0020925,
+      "style.palette.fills": 12.25,
+      "style.palette.colors_90": 5.25,
+      "style.palette.colors_95": 6.5,
+      "style.palette.families_95": 2.25,
+      "style.palette.steps_mean": 3.8935000000000004,
+      "style.false_contour.unsupported_share": 0.06835,
+      "style.false_contour.unsupported_per_diag": 0.43925,
+      "style.geometry.shapes.straight_share": 0.5139,
+      "style.geometry.shapes.arc_share": 0.255425,
+      "style.geometry.shapes.inflections_per_100px": 0.9737499999999999,
+      "style.geometry.shapes.excess_turn_deg_per_100px": 89.29,
+      "style.geometry.shapes.anchors_per_shape": 10.475000000000001,
+      "style.lines.width_modal_share": 0.7924749999999999,
+      "style.lines.boundary_stroked_share": 0.67515,
+      "style.lines.stroke_on_boundary_share": 0.8573999999999999,
+      "style.raster.flat_share": 0.881025
     },
     "all": {
       "n": 15,
-      "color.full.mean": 0.06894,
-      "color.full.p90": 0.14512733333333336,
-      "color.full.bad_frac": 0.18284266666666668,
-      "color.full.largest_blob": 0.018492666666666664,
-      "boundary.all.recall": 0.5812339999999999,
-      "boundary.all.precision": 0.7649853333333333,
-      "boundary.shapes.recall": 0.5209606666666666,
+      "color.full.mean": 0.06994666666666666,
+      "color.full.p90": 0.149772,
+      "color.full.bad_frac": 0.1870686666666667,
+      "color.full.largest_blob": 0.019023333333333333,
+      "boundary.all.recall": 0.5422673333333333,
+      "boundary.all.precision": 0.7334553333333333,
+      "boundary.shapes.recall": 0.4711306666666667,
       "strokes.path_count": 285.93333333333334,
       "strokes.closed_ratio": 0.10277666666666667,
       "strokes.dangling_endpoints": 250.6,
       "strokes.ink_recall": 0.9233633333333332,
       "complexity.shape_count": 55.13333333333333,
-      "complexity.shape_anchors": 732.1333333333333,
-      "complexity.svg_bytes": 42373.066666666666,
-      "consistency.final.mean": 0.0031746666666666663,
+      "complexity.shape_anchors": 610.1333333333333,
+      "complexity.svg_bytes": 38776.933333333334,
+      "consistency.final.mean": 0.003066,
       "style.palette.fills": 15.266666666666667,
       "style.palette.colors_90": 6.133333333333334,
       "style.palette.colors_95": 8.0,
       "style.palette.families_95": 2.7333333333333334,
-      "style.palette.steps_mean": 4.073866666666667,
-      "style.false_contour.unsupported_share": 0.04934,
-      "style.false_contour.unsupported_per_diag": 0.4890666666666667,
-      "style.geometry.shapes.straight_share": 0.5332199999999999,
-      "style.geometry.shapes.arc_share": 0.2016333333333333,
-      "style.geometry.shapes.inflections_per_100px": 1.4519333333333333,
-      "style.geometry.shapes.excess_turn_deg_per_100px": 129.03733333333332,
-      "style.geometry.shapes.anchors_per_shape": 13.264666666666667,
-      "style.lines.width_modal_share": 0.8370133333333333,
-      "style.lines.boundary_stroked_share": 0.6444333333333334,
-      "style.lines.stroke_on_boundary_share": 0.8960533333333333,
-      "style.raster.flat_share": 0.8511533333333332
+      "style.palette.steps_mean": 4.073733333333333,
+      "style.false_contour.unsupported_share": 0.05478666666666667,
+      "style.false_contour.unsupported_per_diag": 0.5117999999999999,
+      "style.geometry.shapes.straight_share": 0.511,
+      "style.geometry.shapes.arc_share": 0.22244,
+      "style.geometry.shapes.inflections_per_100px": 1.1396666666666666,
+      "style.geometry.shapes.excess_turn_deg_per_100px": 98.03000000000002,
+      "style.geometry.shapes.anchors_per_shape": 10.925999999999998,
+      "style.lines.width_modal_share": 0.8142666666666667,
+      "style.lines.boundary_stroked_share": 0.66066,
+      "style.lines.stroke_on_boundary_share": 0.8801066666666667,
+      "style.raster.flat_share": 0.8561000000000002
     }
   },
   "overrides": {
