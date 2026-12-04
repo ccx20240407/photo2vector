@@ -62,7 +62,7 @@ npm run build    # 產出 web/dist
 
 階段三分成兩個入口：
 
-- 提取（`stage3.extract`）：從照片取出與風格無關的畫面信息，即顯著度、階段二筆畫的測量、固有色分區（區域類型、所屬材質、邊界類型）。分區的參數（`partition_mode`、`rd_*`、`mt_*`、`shade_levels` 等）屬於這一層。`partition_mode` 除了預設用的固有色分區（`material`）和寫實分區（`rd`），還有可選的色調分離分區（`tone`，參數 `ts_*`）：先把平滑後的圖按色階切成細塊，再合併相鄰的近色，適合過渡柔和的照片。
+- 提取（`stage3.extract`）：從照片取出與風格無關的畫面信息，即顯著度、階段二筆畫的測量、固有色分區（區域類型、所屬材質、邊界類型）。分區的參數（`partition_mode`、`rd_*`、`mt_*`、`shade_levels` 等）屬於這一層。`partition_mode` 除了預設用的固有色分區（`material`）和寫實分區（`rd`），還有可選的色調分離分區（`tone`，參數 `ts_*`）：先把平滑後的圖按色階切成細塊，再合併相鄰的近色，適合過渡柔和的照片。`auto` 按圖在這兩種之間選（規則還不穩，選錯時可手動指定）。
 - 繪製（`stage3.draw`）：按風格把畫面信息畫成 SVG，包括配色（`palette_mode`、`pal_*`）、幾何規整（`geometry_mode`、`geo_*`、`shape_fit_tol`）、描線（`line_mode`、`line_*`、`solid_line_gate`、`line_color_mode`）和顯示開關（`show_*`）。
 
 `stage3.illustrate` 仍然可用，等於 `draw(extract(...))`，輸出與拆分前逐位相同。同一個提取結果（scene）可以用不同的繪製參數反復重畫，不必重算提取；重畫約為完整運行的三分之一時間。`stage3.EXTRACT_KEYS` 與 `stage3.DRAW_KEYS` 列出兩層各自的參數；`draw` 收到提取層參數（包括 `preset`）會報錯。
