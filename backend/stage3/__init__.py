@@ -11,6 +11,7 @@ import numpy as np
 
 from color_space import srgb_to_oklab
 from stage3 import arcs as arc_geometry
+from stage3 import detail as detail_layer
 from stage3.edge_routing import dam_polylines, measure, select, stroke_hex
 from stage3.material import MT_DEFAULTS
 from stage3.material import build as build_material
@@ -25,6 +26,7 @@ from stage3.rd_partition import build as build_rd
 from stage3.recursive_ucm import build as build_legacy
 from stage3.saliency import compute as compute_saliency
 from stage3.scene import SCENE_VERSION, check_scene, load_scene, save_scene  # noqa: F401
+from stage3.detail import DT_INTS, DT_RANGES
 from stage3.texture import TX_RANGES
 from stage3.tidy import TIDY_DEFAULTS, TIDY_INTS, TIDY_RANGES
 from stage3.tidy import key as tidy_key
@@ -61,6 +63,8 @@ DEFAULTS = {
     **PAL_DEFAULTS,
     # 描线（D-4）："strokes" 阶段二笔画（默认，旧行为）；"outline" 轮廓线取共享弧，参数见 stage3/outline.py
     **OUTLINE_DEFAULTS,
+    # 细节层（F-1）画到第几层：0 只画基础色块，1 加细节，2 再加细节的细节；去掉的细节露出父区域的颜色，不必重新提取
+    "detail_level": 2,
     # 预设：成套的参数，见 PRESETS；显式给出的参数优先于预设。
     "preset": "faithful",
 }
@@ -70,7 +74,9 @@ DEFAULTS = {
 _ILLUSTRATION = {"partition_mode": "material", "palette_mode": "design", "line_mode": "outline", "line_color": "auto",
                  # 光滑轮廓（F-2）：标签图上保面积的阈值动力学抹平锯齿（tidy_scale 是「多光滑」的滑杆），
                  # 规整尺度 6、细结构保护放宽；无支持的边界再放宽规整（D-3′），隐藏段拉直
-                 "tidy_scale": 4.0, "geo_scale": 6.0, "tidy_fit_thin": 1.2, "tidy_boost": 0.6, "tidy_hidden": 1}
+                 "tidy_scale": 4.0, "geo_scale": 6.0, "tidy_fit_thin": 1.2, "tidy_boost": 0.6, "tidy_hidden": 1,
+                 # 两轮提取（F-1）：固有色分区之后再提一层细节（含细节里的细节），参数见 stage3/detail.py
+                 "dt_levels": 2}
 PRESETS = {
     "faithful": {},
     "illustration": dict(_ILLUSTRATION),
@@ -145,13 +151,15 @@ _RANGES = {
     "mt_raw": (0.0, 10.0),
     "mt_raw_band": (0.0, 1.0),
     **TX_RANGES,
+    **DT_RANGES,
+    "detail_level": (0, 2),
     **PAL_RANGES,
     **OUTLINE_RANGES,
     **TIDY_RANGES,
 }
 
 _INTS = {"palette_k", "rd_regions", "rd_palette", "rd_seeds", "rd_refine", "rd_min_regions",
-         "shade_levels", "mt_seed_regions", "mt_min_regions", "mt_max_regions", "mt_max_shapes", "mt_refine", *PAL_INTS, *TIDY_INTS}
+         "shade_levels", "mt_seed_regions", "mt_min_regions", "mt_max_regions", "mt_max_shapes", "mt_refine", *PAL_INTS, *TIDY_INTS, *DT_INTS, "detail_level"}
 
 _LOCK = threading.Lock()
 _SALIENCY: OrderedDict[tuple, np.ndarray] = OrderedDict()
@@ -239,7 +247,7 @@ EXTRACT_KEYS = frozenset(
 DRAW_KEYS = frozenset(
     {
         "shape_fit_tol", "solid_line_gate", "line_color_mode", "show_bg_shapes", "show_fg_shapes", "show_strokes",
-        "geometry_mode", "geo_scale", "geo_align",
+        "geometry_mode", "geo_scale", "geo_align", "detail_level",
     }
     | set(PAL_DEFAULTS)
     | set(OUTLINE_DEFAULTS)
@@ -339,7 +347,9 @@ def draw(scene: dict, params: dict | None = None) -> dict:
     source_key, paths_key = scene["source_key"], scene["paths_key"]
     hits = {**scene["cache"], "geometry": False}
     t0 = time.perf_counter()
-    partition, palette_design = design_palette(scene["partition"], user)
+    # 细节层按层级取舍（叠纸：去掉的细节并回父区域，露出父区域的颜色）
+    partition = detail_layer.at_level(scene["partition"], int(user["detail_level"]))
+    partition, palette_design = design_palette(partition, user)
     palette_ms = (time.perf_counter() - t0) * 1000.0
     t0 = time.perf_counter()
     tidy_stats = None
@@ -414,6 +424,7 @@ def draw(scene: dict, params: dict | None = None) -> dict:
     if extraction is not None:
         stats["materials"] = extraction["materials"]
         stats["shade_parts"] = extraction["shade_parts"]
+        stats["details"] = int(extraction.get("details", 0))
     return {
         "svg_text": svg,
         "palette": partition["palette"],
@@ -571,6 +582,7 @@ def _geometry(partition, params, display_size, source_key: str, paths_key: str, 
         display_size,
         *_partition_key(params),
         *palette_key(params),
+        int(params["detail_level"]),
         round(float(params["shape_fit_tol"]), 3),
         params["geometry_mode"],
         round(float(params["geo_scale"]), 3),
@@ -608,7 +620,7 @@ def _geometry(partition, params, display_size, source_key: str, paths_key: str, 
 def _tidy(partition, lab, params, display_size, source_key: str, paths_key: str, work_size: tuple[int, int], raw: bool, measured=None):
     if float(params["tidy_scale"]) <= 0 or int(params["tidy_iters"]) <= 0:
         return partition, None
-    key = (source_key, paths_key, work_size, raw, display_size, *_partition_key(params), *palette_key(params), *tidy_key(params))
+    key = (source_key, paths_key, work_size, raw, display_size, *_partition_key(params), *palette_key(params), int(params["detail_level"]), *tidy_key(params))
     if source_key and paths_key:
         with _LOCK:
             found = _TIDY.get(key)

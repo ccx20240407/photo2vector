@@ -1,6 +1,7 @@
 """场景（scene）的存取：提取层的输出存成单个 .npz 文件。
 
-格式（scene_version 1）：
+格式（scene_version 2；版本 2 起 material 分区的每个区域带分层信息 layer / parent / detail_level，
+绘制参数 detail_level 按它取舍细节，见 stage3/detail.py）：
 - 数组各占一项 a0、a1……（npz 压缩，保留 dtype 和形状）；
 - 其余一切放进一项 "doc"：一份 UTF-8 JSON（存成 uint8 数组），顶层有 "format"、"scene_version" 和 "scene"。
   scene 里的 numpy 数组换成 {"__a__": 序号}，numpy 标量换成 {"__np__": dtype, "v": 值}，
@@ -14,7 +15,7 @@ import json
 
 import numpy as np
 
-SCENE_VERSION = 1
+SCENE_VERSION = 2
 _FORMAT = "photo2vector-scene"
 _REQUIRED = (
     "scene_version", "size", "work_size", "params", "raw", "source_key", "paths_key",

@@ -25,7 +25,7 @@ import numpy as np
 
 from color_space import oklab_to_srgb, srgb_to_linear
 from multiband import luminance_weights
-from stage3 import texture
+from stage3 import detail, texture
 from stage3.edge_routing import lab_to_hex
 from stage3.rd_partition import RD_DEFAULTS, _overseg, _relabel
 from stage3.recursive_ucm import _paint
@@ -91,6 +91,8 @@ MT_DEFAULTS = {
     "mt_raw_band": 1.0,
     # 纹理线索（E-6），参数见 stage3/texture.py
     **texture.TX_DEFAULTS,
+    # 细节层（F-1，两轮提取的第二轮），参数见 stage3/detail.py；dt_levels=0（默认）关闭
+    **detail.DT_DEFAULTS,
 }
 
 _LEVELS = (20, 5)
@@ -177,6 +179,9 @@ def build(
     final = final_of_basin[basins]
     region_n = int(final.max()) + 1
     colors = _medians(lab, final, region_n)
+    # 五：第二轮（细节层）：平涂与原图差得多、成片的地方挖成细节，叠在所属色块上（见 stage3/detail.py）
+    final, colors, kinds, parents, levels_of, layers = detail.carve(final, colors, lab, raw_lab, saliency, kinds, parents, levels_of, opts, dams)
+    region_n = len(colors)
     area = np.bincount(final.ravel(), minlength=region_n).astype(np.float64)
     smean = np.bincount(final.ravel(), weights=saliency.ravel().astype(np.float64), minlength=region_n) / np.maximum(area, 1.0)
     # 投射阴影的其余几条边（阴影落在另一种材质上）：区域不并，边界类型仍记为阴影边。
@@ -187,7 +192,7 @@ def build(
         for ev in evidence
         if ev.get("cast")
     }
-    extraction = _describe(lab, rgb_lin, final, region_n, colors, area, smean, kinds, parents, levels_of, opts, cast_edges)
+    extraction = _describe(lab, rgb_lin, final, region_n, colors, area, smean, kinds, parents, levels_of, opts, cast_edges, layers)
     extraction["fine_regions"] = fine_n
     if tex_hist is not None:
         # 每个最终区域的纹理强度（细、中、粗三个尺度，0 为无纹理），记在区域信息里供绘制层（如纹样规整）使用。
@@ -1132,8 +1137,10 @@ def _medians(lab: np.ndarray, labels: np.ndarray, count: int) -> np.ndarray:
     return out
 
 
-def _describe(lab, rgb_lin, final, count, colors, area, smean, kinds, parents, levels, opts, cast_edges=frozenset()) -> dict:
-    """新增的画面信息：每个区域的类型、所属材质、色度和明度统计；每对相邻区域的边界类型和证据。"""
+def _describe(lab, rgb_lin, final, count, colors, area, smean, kinds, parents, levels, opts, cast_edges=frozenset(),
+              layers=None) -> dict:
+    """新增的画面信息：每个区域的类型、所属材质、色度和明度统计；每对相邻区域的边界类型和证据。
+    layers：每个区域的分层信息（layer 基础色块 / 细节、parent 父区域、detail_level 层级，见 stage3/detail.py）。"""
     flat = final.ravel()
     order = np.argsort(flat, kind="stable")
     bounds = np.searchsorted(flat[order], np.arange(count + 1))
@@ -1150,6 +1157,7 @@ def _describe(lab, rgb_lin, final, count, colors, area, smean, kinds, parents, l
                 "kind": kinds[index],
                 "material": int(parents[index]),
                 "shade_level": int(levels[index]),
+                **(layers[index] if layers is not None else {}),
                 "area": float(area[index]),
                 "saliency": round(float(smean[index]), 4),
                 "lab": [round(float(item), 4) for item in color],
@@ -1191,6 +1199,7 @@ def _describe(lab, rgb_lin, final, count, colors, area, smean, kinds, parents, l
         "boundaries": boundaries,
         "materials": int(sum(1 for kind in kinds if kind == "material")),
         "shade_parts": int(sum(1 for kind in kinds if kind == "shade")),
+        "details": int(sum(1 for kind in kinds if kind == "detail")),
     }
 
 
