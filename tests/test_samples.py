@@ -26,8 +26,8 @@ def test_files_exist_and_open():
 
 
 def test_split_counts():
-    assert len(select_samples("tune")) == 10
-    assert len(select_samples("holdout")) == 5
+    assert len(select_samples("tune")) == 11
+    assert len(select_samples("holdout")) == 4
     assert len(select_samples("all")) == 15
     assert not {s["id"] for s in select_samples("tune")} & {s["id"] for s in select_samples("holdout")}
 

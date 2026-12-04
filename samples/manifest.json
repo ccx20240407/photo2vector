@@ -42,10 +42,10 @@
       "id": "mj01_felt_wolf",
       "short": "毛氈狼",
       "file": "samples/mj01_felt_wolf.jpg",
-      "split": "holdout",
+      "split": "tune",
       "kind": "object",
       "builtin": false,
-      "note": "毛氈玩偶特寫：絨毛邊緣、純色背景",
+      "note": "毛氈玩偶特寫：絨毛邊緣、純色背景（2026-12-04 由留出集移入調參集：用戶以它為例提出輪廓要更光滑，之後會照著它調）",
       "size": [
         923,
         1536
