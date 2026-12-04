@@ -26,10 +26,14 @@
   · 按颜色：同一粗分区里相邻、原图平均色相差不到 ts_merge 的并成一块（跨粗分区不并）。
   · 碎块：面积不到门槛的格子并给颜色最近的邻居；门槛在主体上、与周围对比强时放宽（眼、眉、嘴、手指留下），
     在纹理区（原图与去纹理图差得多）收紧（织物、毛、岩石不碎）。
-  · 总数：仍多于 ts_max_regions 时按「(原图色差² + 台阶²) × √质量」最小的一对合并，主体上的块、线稿压着的边界、
-    跨粗分区的合并贵。
+  · 总数（P-3，块数预算跟着画面走）：按「(色差² + 台阶²) × √质量」最小的一对继续合并，主体上的块（× 1 + ts_cap_sal·主体度）、
+    线稿压着的边界、跨粗分区的合并贵，同一表面上只差明暗的两块（皮肤、天空的色调）便宜；色差在分析图上量（明度按本图拉伸），
+    暗图和亮图用同一把尺子。多于 ts_max_regions（硬上限）时照并；之后最便宜的一对代价达到 ts_budget 就停（至少留
+    ts_min_regions 块）。所以主体复杂、对比清楚的图留得多，背景、平淡的图留得少；ts_budget=0 是旧做法（正好并到上限）。
+  · 合并之前先把格子的边界贴回真实的边（snap，ts_snap 轮）：大半径的表面模糊让弱边上的等值线偏开几个像素。
 - 四：之后与固有色分区完全相同（复用 material.py）：线性光照比的阴影检验和投射阴影推理把受光 / 背光并成同一材质，
-  每个材质最多 shade_levels 块阴影（kind "shade"，不描线）；线稿闭合分区（lc_ball）、细节层（dt_levels）照常；
+  每个材质最多 shade_levels 块阴影（kind "shade"，不描线；区域多时至少给最大的 ts_shade_reserve 个材质留名额）；
+  线稿闭合分区（lc_ball）、细节层（dt_levels，ts_total > 0 时只用区域数之外剩下的名额）照常；
   只有一块细区域的材质（并成一块的长渐变）按原始格子的明度二分，类间方差比不低于 ts_shade_bimodal 即可。
   区域颜色取原图（未去纹理、未做影调校正，轻度平滑后的中位数），从不用量化的类别色。返回与 material.build 相同的结构。
 
@@ -83,7 +87,17 @@ from stage3.tone import edge_weights
 # ts_texture 纹理区门槛的最大倍数，ts_tex_lo / ts_tex_hi 纹理强度（原图与去纹理图的局部色差）从 0 到满的区间；
 # ts_raw_color 1 时区域颜色取原图（未去纹理）的中位数，0 时取去纹理图的中位数（与 material 相同）；
 # ts_ink_cut 1 时阶段二线稿把同一类别的连通块切开（线两侧是不同的格子，0 关闭）；
-# ts_max_regions 合并后的区域数上限；ts_cap_ink 钳到上限时，边界落在线稿上的比例每满一份代价乘 1 + 它。
+# ts_max_regions 合并后的区域数上限（硬上限，工作台的滑杆）；ts_cap_ink 合并时边界落在线稿上的比例每满一份代价乘 1 + 它；
+# ts_cap_sal 合并代价按两块里较高的主体度乘 1 + 它（主体上的块贵、背景上的便宜，块数花在主体上）；
+# ts_budget 块数预算（P-3）：不多于 ts_max_regions 块后，按代价从小到大继续合并，直到最便宜的一对代价达到它
+#   （代价 =（色差² + 台阶²）× √调和面积 × 权重，除以 √画布面积再乘 1000；0 = 旧做法，正好并到 ts_max_regions 块），
+#   至少留 ts_min_regions 块；所以块数跟着画面走：主体复杂、对比清楚的图留得多，平淡的图留得少，ts_max_regions 只是上限；
+# ts_cap_ana 1 时代价里的色差用分析图（明度按本图拉伸、做过影调校正），暗图、灰图与亮图用同一把尺子；0 时用原图的颜色；
+# ts_tone_cost 同一表面上只差明暗的两块（ts_tone_ab、ts_tone_soft，见 _Graph.tone_step）合并代价乘它，先并掉，
+#   之后每个材质照常至多分 shade_levels 块阴影（皮肤、天空不再占三四个色调）；1 关闭；
+# ts_shade_reserve 区域多时至少给最大的这么多个材质留阴影块的名额；
+# ts_snap 格子边界贴回真实边缘的轮数（0 关闭），ts_snap_beta 贴边时每个不同标签的四邻的代价（色差² 单位，越大边界越平滑）；
+# ts_total 区域加细节的总块数（0 关闭）：细节层只用区域数之外剩下的名额。
 TS_DEFAULTS = {
     "ts_eq": 0.5,
     "ts_blur": 0.015,
@@ -117,10 +131,21 @@ TS_DEFAULTS = {
     "ts_texture": 6.0,
     "ts_tex_lo": 0.015,
     "ts_tex_hi": 0.05,
-    "ts_max_regions": 80,
+    "ts_max_regions": 160,
     "ts_cap_ink": 4.0,
     "ts_raw_color": 1.0,
     "ts_ink_cut": 1.0,
+    "ts_shade_reserve": 16,
+    "ts_cap_sal": 6.0,
+    "ts_tone_cost": 0.3,
+    "ts_tone_ab": 0.02,
+    "ts_tone_soft": 0.6,
+    "ts_budget": 10.0,
+    "ts_cap_ana": 1.0,
+    "ts_snap": 3,
+    "ts_snap_beta": 0.006,
+    "ts_total": 140,
+    "ts_min_regions": 30,
 }
 TS_RANGES = {
     "ts_eq": (0.0, 1.0),
@@ -159,8 +184,19 @@ TS_RANGES = {
     "ts_cap_ink": (0.0, 100.0),
     "ts_raw_color": (0.0, 1.0),
     "ts_ink_cut": (0.0, 1.0),
+    "ts_shade_reserve": (0, 200),
+    "ts_cap_sal": (0.0, 50.0),
+    "ts_tone_cost": (0.0, 1.0),
+    "ts_tone_ab": (0.0, 0.5),
+    "ts_tone_soft": (0.0, 5.0),
+    "ts_budget": (0.0, 1000.0),
+    "ts_cap_ana": (0.0, 1.0),
+    "ts_snap": (0, 20),
+    "ts_snap_beta": (0.0, 1.0),
+    "ts_total": (0, 2000),
+    "ts_min_regions": (2, 2000),
 }
-TS_INTS = {"ts_coarse", "ts_blur_iters", "ts_zones", "ts_hues", "ts_chromas", "ts_majority", "ts_max_regions"}
+TS_INTS = {"ts_coarse", "ts_blur_iters", "ts_zones", "ts_hues", "ts_chromas", "ts_majority", "ts_max_regions", "ts_shade_reserve", "ts_min_regions", "ts_snap", "ts_total"}
 
 _TINY = 0.00002  # 量化后不到画布这么多的连通块直接归给最近的大块（只是去噪，不是取舍）
 
@@ -215,6 +251,8 @@ def build(
     classes = _majority(classes, int(round(float(opts["ts_majority"]) * max(height, width) / 896.0)))
     ink = raster_dams((height, width), dams) if dams else np.zeros((height, width), bool)
     cells = _components(classes, _TINY * height * width, ink if float(opts["ts_ink_cut"]) > 0 else None)
+    if int(opts["ts_snap"]) > 0:
+        cells = snap(cells, lab, int(opts["ts_snap"]), float(opts["ts_snap_beta"]))
     cell_n = int(cells.max()) + 1
     # 每个格子的类别取其中最多的（归进来的线稿像素、碎点可能是别的类别）
     n_class = int(classes.max()) + 1
@@ -225,7 +263,7 @@ def build(
     cell_zone = cell_class // (n_hue * n_sat)
     cell_hue = (cell_class // n_sat) % n_hue
     mass = zone_coarse[cell_zone] * n_hue + cell_hue
-    graph = _Graph(cells, ana, plab, saliency, tex, cell_zone, cell_hue, cell_class % n_sat, mass, ink, opts)
+    graph = _Graph(cells, ana, plab, saliency, tex, cell_zone, cell_hue, cell_class % n_sat, mass, ink, opts, n_hue=n_hue)
     counts = {"cells": cell_n}
     graph.merge_soft()
     counts["after_bands"] = graph.alive
@@ -233,8 +271,14 @@ def build(
     counts["after_color"] = graph.alive
     graph.merge_specks()
     counts["after_specks"] = graph.alive
-    graph.merge_cap(int(opts["ts_max_regions"]))
+    # 代价按本图的明度跨度归一（色差² ∝ 跨度²）：灰暗、低对比的图与高对比的图用同一个门槛
+    span = max(float(norm["l_hi"]) - float(norm["l_lo"]), 0.15) if float(opts["ts_cap_ana"]) <= 0 else 1.0
+    graph.merge_cap(int(opts["ts_max_regions"]), float(opts["ts_budget"]) * span * span, int(opts["ts_min_regions"]))
     counts["fine"] = graph.alive
+    budget_info = None
+    if float(opts["ts_budget"]) > 0:
+        budget_info = {"regions": graph.alive, "stop_cost": round(float(graph.stop_cost), 3),
+                       "bound": int(opts["ts_max_regions"]), "floor": int(opts["ts_min_regions"])}
     fine = _relabel(graph.roots())
     fine_n = int(fine.max()) + 1
     basins = cells
@@ -247,8 +291,12 @@ def build(
     group, evidence = _shadow_groups(fine_n, cross, stats, opts, _pair_dams(fine, links))
     # 单块细区域的材质按原始格子二分明暗：去色带把整片渐变（天空、球面）并成了一块，这里再按最好的一刀切成受光 / 背光两块
     # （至多 shade_levels 块阴影），不要求明显双峰（均匀渐变的类间方差比约 0.75）
+    # 阴影块的名额：material 的 mt_max_shapes 是材质 + 阴影块的总数；这里的区域数随画面变（见 merge_cap），
+    # 区域多时至少给最大的 ts_shade_reserve 个材质留阴影块（否则天空、墙面这类大渐变只剩一个平均色）
+    shape_cap = max(int(opts["mt_max_shapes"]), int(group.max()) + 1 + int(opts["ts_shade_reserve"]))
     final_of_basin, kinds, parents, levels_of = _shade_parts(fine, group, basins, lab, links,
-                                                             {**opts, "mt_shade_bimodal": float(opts["ts_shade_bimodal"])})
+                                                             {**opts, "mt_shade_bimodal": float(opts["ts_shade_bimodal"]),
+                                                              "mt_max_shapes": shape_cap})
     cells_info = linecells.analyse(lab.shape[:2], dams, opts)
     bands = None
     if cells_info is not None:
@@ -269,8 +317,16 @@ def build(
     paint = None
     if paint_lab is not None:
         paint = (plab, praw, _medians(plab, final, region_n))
-    # 五：细节层（见 stage3/detail.py），颜色同样取原图
-    final, colors, kinds, parents, levels_of, layers = detail.carve(final, colors, lab, raw, saliency, kinds, parents, levels_of, opts, dams,
+    # 五：细节层（见 stage3/detail.py），颜色同样取原图。ts_total > 0 时细节只用总块数里剩下的名额：
+    # 区域已经多的图（主体复杂、块数预算给得多）细节少取，区域少的图细节照常
+    carve_opts = opts
+    if int(opts["ts_total"]) > 0:
+        room = max(int(opts["ts_total"]) - region_n, 0)
+        first = min(int(opts["dt_budget"]), room)
+        carve_opts = {**opts, "dt_budget": first, "dt_budget2": min(int(opts["dt_budget2"]), room - first)}
+        if budget_info is not None:
+            budget_info["detail_room"] = room
+    final, colors, kinds, parents, levels_of, layers = detail.carve(final, colors, lab, raw, saliency, kinds, parents, levels_of, carve_opts, dams,
                                                                     paint=paint)
     region_n = len(colors)
     if float(opts["ts_raw_color"]) > 0 and praw is not None:
@@ -310,6 +366,7 @@ def build(
         "coarse_cuts": [round(float(c), 4) for c in coarse_cuts],
         "hue": hue_info,
         "counts": counts,
+        "budget": budget_info,
     }
     class_colors = _class_colors(ana, classes)
     previews = {
@@ -545,6 +602,44 @@ def _components(classes: np.ndarray, tiny: float, cut: np.ndarray | None = None)
     return _relabel(comp.ravel()).reshape(classes.shape)
 
 
+def snap(cells: np.ndarray, lab: np.ndarray, rounds: int, beta: float) -> np.ndarray:
+    """把格子的边界贴回真实的边：分析图做过大半径的表面模糊，弱边上的等值线会偏开几个像素。
+    每轮只动边界像素：在自己和四邻的格子里选「与格子平均色（去纹理图，σ 1 像素）的色差² + beta × 四邻里标签不同的个数」最小的。
+    格子平均色每轮重算。返回 0..n-1 的标签图（个别格子可能整块被邻居吃掉，按顺序重编号）。"""
+    img = cv2.GaussianBlur(np.ascontiguousarray(lab, np.float32), (0, 0), 1.0)
+    lab_px = img.reshape(-1, 3).astype(np.float64)
+    out = cells.astype(np.int64)
+    height, width = out.shape
+    for _ in range(max(rounds, 0)):
+        n = int(out.max()) + 1
+        flat = out.ravel()
+        cnt = np.maximum(np.bincount(flat, minlength=n), 1).astype(np.float64)
+        means = np.stack([np.bincount(flat, weights=lab_px[:, c], minlength=n) / cnt for c in range(3)], axis=1)
+        pad = np.pad(out, 1, mode="edge")
+        nbrs = [pad[:-2, 1:-1], pad[2:, 1:-1], pad[1:-1, :-2], pad[1:-1, 2:]]
+        edge = np.zeros(out.shape, bool)
+        for item in nbrs:
+            edge |= item != out
+        if not edge.any():
+            break
+        ys, xs = np.nonzero(edge)
+        idx = ys * width + xs
+        cands = [out[ys, xs]] + [item[ys, xs] for item in nbrs]
+        around = [item[ys, xs] for item in nbrs]
+        best = cands[0].copy()
+        best_cost = np.full(len(idx), np.inf)
+        for cand in cands:
+            diff = lab_px[idx] - means[cand]
+            cost = (diff * diff).sum(axis=1) + beta * sum((other != cand).astype(np.float64) for other in around)
+            better = cost < best_cost - 1e-12
+            best[better] = cand[better]
+            best_cost[better] = cost[better]
+        if np.array_equal(best, out[ys, xs]):
+            break
+        out[ys, xs] = best
+    return _relabel(out.ravel()).reshape(height, width).astype(np.int32)
+
+
 def _texture_field(lab: np.ndarray, raw: np.ndarray | None) -> np.ndarray:
     """纹理强度：原图与去纹理图的局部色差（高斯 σ 4 像素）。没有原图时为 0。"""
     if raw is None:
@@ -571,9 +666,12 @@ class _Graph:
     """每个区域记面积、分析图颜色和、主体度和、纹理和、明度区范围；每对相邻区域记
     [共享边界长度, 其中「只差一档明度、色系相同」的长度, 落在线稿上的长度, 近边带样本数, {区域: 近边带颜色和}]。"""
 
-    def __init__(self, cells, ana, paint, sal, tex, zone, hue, sat, mass, ink, opts):
+    def __init__(self, cells, ana, paint, sal, tex, zone, hue, sat, mass, ink, opts, n_hue: int = 1):
         n = int(cells.max()) + 1
         self.n = n
+        # 色系数（mass = 粗明度区 × n_hue + 色系）
+        self.n_hue = max(int(n_hue), 1)
+        self.stop_cost = 0.0
         self.opts = opts
         flat = cells.ravel()
         self.area = np.bincount(flat, minlength=n).astype(np.float64)
@@ -828,7 +926,12 @@ class _Graph:
     # -- 总数上限
 
     def _cap_cost(self, r: int, s: int) -> float:
-        d = (self.color(r) - self.color(s)) * (1.0 if self.mass[r] == self.mass[s] else 2.0)
+        o = self.opts
+        if float(o["ts_cap_ana"]) > 0:
+            d = self.mean(r) - self.mean(s)
+        else:
+            d = self.color(r) - self.color(s)
+        d = d * (1.0 if self.mass[r] == self.mass[s] else 2.0)
         step = self.step(r, s)
         ar, as_ = self.area[r], self.area[s]
         hm = ar * as_ / max(ar + as_, 1.0)
@@ -836,9 +939,29 @@ class _Graph:
         rec = self.adj[r][s]
         # 线稿压着的边界贵（多半是物体轮廓或内部的结构线）
         lined = rec[2] / max(rec[0], 1.0)
-        return (float((d * d).sum()) + step * step) * math.sqrt(hm) * (1.0 + 2.0 * sal) * (1.0 + float(self.opts["ts_cap_ink"]) * lined)
+        cost = (float((d * d).sum()) + step * step) * math.sqrt(hm) * (1.0 + float(o["ts_cap_sal"]) * sal) * (1.0 + float(o["ts_cap_ink"]) * lined)
+        if float(o["ts_tone_cost"]) < 1.0 and self.tone_step(r, s, lined):
+            # 同一种颜色只差明暗、边界上没有真实的边（皮肤、天空的色调）：便宜，先并；之后按材质重新分至多 shade_levels 块阴影
+            cost *= float(o["ts_tone_cost"])
+        return cost
 
-    def merge_cap(self, target: int) -> None:
+    def tone_step(self, r: int, s: int, lined: float) -> bool:
+        """r、s 是不是同一表面上的两档明暗：同一色系，原图平均色的色度差（a、b）不到 ts_tone_ab，
+        并且边界上的原图台阶不到两块平均色差的 ts_tone_soft 倍（渐变，不是一条边），边界不在线稿上。"""
+        o = self.opts
+        if self.mass[r] % self.n_hue != self.mass[s] % self.n_hue or lined >= 0.25:
+            return False
+        cr, cs = self.color(r), self.color(s)
+        if float(np.hypot(cr[1] - cs[1], cr[2] - cs[2])) >= float(o["ts_tone_ab"]):
+            return False
+        de = float(np.linalg.norm(cr - cs))
+        return self._step_raw(self.adj[r][s], r, s, original=True) < float(o["ts_tone_soft"]) * max(de, 1e-6)
+
+    def merge_cap(self, target: int, budget: float = 0.0, floor: int = 2) -> None:
+        """合并到 target 块以下；budget > 0 时继续合并，直到最便宜的一对代价达到 budget（或剩 floor 块）。"""
+        if budget > 0:
+            self._merge_until(target, budget, floor)
+            return
         if self.alive <= target:
             return
         heap = []
@@ -853,6 +976,31 @@ class _Graph:
             _c, r, s, vr, vs = heapq.heappop(heap)
             if self.parent[r] != r or self.parent[s] != s or vr != self.version[r] or vs != self.version[s]:
                 continue
+            keep = self.unite(r, s)
+            for other in self.adj[keep]:
+                heapq.heappush(heap, (self._cap_cost(keep, other), keep, other, int(self.version[keep]), int(self.version[other])))
+
+    def _merge_until(self, target: int, budget: float, floor: int) -> None:
+        """按代价从小到大合并：多于 target 块时照并（target 是硬上限，比 floor 优先）；不多于 target 块后，
+        最便宜的一对代价（除以 √画布面积 × 1000，与画布尺寸无关）达到 budget 就停，至少留 floor 块。记下停下时的代价。"""
+        scale = 1000.0 / math.sqrt(max(self.total, 1.0))
+        heap = []
+        for r in range(self.n):
+            if self.parent[r] != r:
+                continue
+            for s in self.adj[r]:
+                if r < s:
+                    heap.append((self._cap_cost(r, s), r, s, int(self.version[r]), int(self.version[s])))
+        heapq.heapify(heap)
+        self.stop_cost = 0.0
+        while heap and self.alive > 1:
+            c, r, s, vr, vs = heapq.heappop(heap)
+            if self.parent[r] != r or self.parent[s] != s or vr != self.version[r] or vs != self.version[s]:
+                continue
+            # 上限 target 总是做到；不多于上限之后，代价到了预算或只剩 floor 块就停
+            if self.alive <= target and (self.alive <= floor or c * scale >= budget):
+                self.stop_cost = c * scale
+                break
             keep = self.unite(r, s)
             for other in self.adj[keep]:
                 heapq.heappush(heap, (self._cap_cost(keep, other), keep, other, int(self.version[keep]), int(self.version[other])))

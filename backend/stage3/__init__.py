@@ -11,6 +11,7 @@ import numpy as np
 
 from color_space import srgb_to_oklab
 from stage3 import arcs as arc_geometry
+from stage3 import autoselect
 from stage3 import detail as detail_layer
 from stage3.edge_routing import dam_polylines, measure, select, stroke_hex
 from stage3.material import MT_DEFAULTS
@@ -51,7 +52,8 @@ DEFAULTS = {
     "dust_scale": 1.0,
     "albedo_group": 0.40,
     "shade_threshold": 0.13,
-    # 分块后端："material" 固有色分区 + 阴影块；"tone" 色调分离分区（等值线切块再收拾，见 stage3/tonesplit.py）；"rd" 率失真合并；"legacy" 旧的主体分区 + 定额合并。
+    # 分块后端："material" 固有色分区 + 阴影块；"tone" 色调分离分区（等值线切块再收拾，见 stage3/tonesplit.py）；
+    # "auto" 按图在 material 和 tone 之间选（两个连续统计量的得分，见 stage3/autoselect.py）；"rd" 率失真合并；"legacy" 旧的主体分区 + 定额合并。
     "partition_mode": "rd",
     # 色块几何："arcs" 共享边界弧（每段边界只拟合一次）；"stack" 旧的逐区域描轮廓叠纸。
     "geometry_mode": "arcs",
@@ -64,7 +66,7 @@ DEFAULTS = {
     **TIDY_DEFAULTS,
     **RD_DEFAULTS,
     **MT_DEFAULTS,
-    # 色调分离分区（T-1，只在 partition_mode="tone" 时起作用），参数见 stage3/tonesplit.py
+    # 色调分离分区（T-1，只在 partition_mode="tone" 或 auto 选中 tone 时起作用），参数见 stage3/tonesplit.py
     **TS_DEFAULTS,
     # 分析用的影调校正（P-2，只在 material 分区时起作用）：暗调的图先拉开暗部再找形状，颜色仍取原图；
     # tn_strength=0（默认）关闭，与之前逐位相同。参数见 stage3/tone.py
@@ -97,7 +99,7 @@ PRESETS = {
     "flat": {**_ILLUSTRATION, "line_mode": "strokes", "line_color_mode": "none"},
 }
 
-_MODES = {"material", "tone", "rd", "legacy"}
+_MODES = {"material", "tone", "auto", "rd", "legacy"}
 
 _RANGES = {
     "palette_k": (6, 22),
@@ -444,6 +446,9 @@ def draw(scene: dict, params: dict | None = None) -> dict:
         stats["materials"] = extraction["materials"]
         stats["shade_parts"] = extraction["shade_parts"]
         stats["details"] = int(extraction.get("details", 0))
+        if extraction.get("auto") is not None:
+            # partition_mode="auto"：选了哪种分区、得分和依据（界面可以直接显示）
+            stats["partition_auto"] = extraction["auto"]
     return {
         "svg_text": svg,
         "palette": partition["palette"],
@@ -538,7 +543,7 @@ def _routing(paths, lab, saliency, display_size, source_key: str, paths_key: str
 
 def _partition_key(params: dict) -> tuple:
     extra = tuple(round(float(params[key]), 5) for key in (*MT_DEFAULTS, *TN_DEFAULTS)) if params["partition_mode"] == "material" else ()
-    if params["partition_mode"] == "tone":
+    if params["partition_mode"] in ("tone", "auto"):
         extra = tuple(round(float(params[key]), 5) for key in (*MT_DEFAULTS, *TN_DEFAULTS, *TS_DEFAULTS))
     return (
         params["partition_mode"],
@@ -563,9 +568,15 @@ def _regions(lab, saliency, measured, params, source_key: str, paths_key: str, w
                 _REGION.move_to_end(key)
                 return found, True
     token = (source_key, paths_key, work_size, round(float(params["dust_scale"]), 4)) if source_key and paths_key else None
-    build_partition = {"material": build_material, "tone": build_tone, "rd": build_rd}.get(params["partition_mode"], build_legacy)
+    mode = params["partition_mode"]
+    auto = None
+    if mode == "auto":
+        # 按图选择（P-3）：两个连续统计量的得分，见 stage3/autoselect.py；决定和依据记进 extraction["auto"]
+        auto = autoselect.choose(source_rgb, lab)
+        mode = auto["chosen"]
+    build_partition = {"material": build_material, "tone": build_tone, "rd": build_rd}.get(mode, build_legacy)
     # tone 分区与 material 用同样的输入（原图、影调校正），输出结构也相同
-    uses_raw = params["partition_mode"] in ("material", "tone")
+    uses_raw = mode in ("material", "tone")
     extra = {}
     if uses_raw and source_rgb is not None:
         extra["raw_lab"] = _source_lab(source_rgb, work_size)
@@ -592,6 +603,8 @@ def _regions(lab, saliency, measured, params, source_key: str, paths_key: str, w
     )
     if curve is not None and partition.get("extraction") is not None:
         partition["extraction"]["tone"] = curve.summary()
+    if auto is not None and partition.get("extraction") is not None:
+        partition["extraction"]["auto"] = auto
     if source_key and paths_key:
         with _LOCK:
             _REGION[key] = partition
