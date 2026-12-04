@@ -105,13 +105,19 @@ def test_shade_colour_comes_from_parent():
     kinds = [("material", 0), ("shade", 0), ("material", 2)]
     bounds = [{"a": 0, "b": 1, "type": "shadow", "length": 120.0}, {"a": 1, "b": 2, "type": "material", "length": 120.0}]
     part = _partition(labels, colors, kinds=kinds, boundaries=bounds)
-    out, info = design(part, _params(pal_shade="darken"))
+    # 不重新分配（pal_refine=0）时就是五的推法：受光部的颜色按明度等比压暗
+    out, info = design(part, _params(pal_shade="darken", pal_refine=0))
     lit_f, shade_f = out["fill"][0], out["fill"][1]
     assert shade_f[0] < lit_f[0] - 0.05
     assert abs(((_hue(shade_f) - _hue(lit_f) + 180) % 360) - 180) < 3.0
     # 压暗保持饱和度 C/L
     sat = lambda c: math.hypot(c[1], c[2]) / c[0]  # noqa: E731
     assert abs(sat(shade_f) / sat(lit_f) - 1.0) < 0.1
+    # 重新分配（D-8）可以让阴影向自己的颜色靠，但仍在所属材质的色系里（色相差不超过 35°），并且比受光部暗半档以上
+    out, info = design(part, _params(pal_shade="darken"))
+    lit_f, shade_f = out["fill"][0], out["fill"][1]
+    assert shade_f[0] <= lit_f[0] - 0.035
+    assert abs(((_hue(shade_f) - _hue(lit_f) + 180) % 360) - 180) <= 35.0
     out, info = design(part, _params(pal_shade="cool"))
     shade_f = out["fill"][1]
     assert shade_f[0] < out["fill"][0][0]
@@ -123,14 +129,17 @@ def test_chroma_treatment_keeps_neutrals_and_gamut():
     colors = [_lab(0.5, 0.004, 90), _lab(0.92, 0.008, 250), _lab(0.62, 0.26, 30), _lab(0.55, 0.04, 140)]
     part = _partition(_stripes([30, 30, 30, 30]), colors)
     for strength in (0.25, 2.0):
-        out, _info = design(part, _params(pal_chroma=strength, pal_chroma_floor=0.06))
-        for i in (0, 1):
-            assert math.hypot(out["fill"][i][1], out["fill"][i][2]) < 0.02
-        for i in range(4):
-            assert _in_gamut(out["fill"][i])
-        # 灰绿被提纯，但色相不变
-        assert math.hypot(out["fill"][3][1], out["fill"][3][2]) > 0.045
-        assert abs(_hue(out["fill"][3]) - 140.0) < 3.0
+        for refine in (0, 20):
+            close = 0.0 if refine == 0 else 0.03
+            out, _info = design(part, _params(pal_chroma=strength, pal_chroma_floor=0.06, pal_refine=refine, pal_close=close))
+            for i in (0, 1):
+                assert math.hypot(out["fill"][i][1], out["fill"][i][2]) < 0.02
+            for i in range(4):
+                assert _in_gamut(out["fill"][i])
+            assert abs(_hue(out["fill"][3]) - 140.0) < 3.0
+            # 不收紧、不重新分配时灰绿被提纯；重新分配后颜色取成员的颜色（色度取成员色度的均值），至少不比原来灰
+            c = math.hypot(out["fill"][3][1], out["fill"][3][2])
+            assert c > 0.045 if refine == 0 else c >= 0.04 - 1e-3
 
 
 def test_same_colour_neighbours_merge_only_across_shadow_edges():
@@ -187,8 +196,8 @@ def test_dark_teal_next_to_larger_cyan_keeps_teal_hue():
     assert abs((_hue(fill) - 195 + 180) % 360 - 180) <= 20.0 and math.hypot(fill[1], fill[2]) >= 0.05
     assert out["hex"][3] != out["hex"][2]
     assert info["hue_shift"]["violations"] == 0
-    # 关掉全部保真约束时这个场景确实会出错：有区域被配到远离提取色的颜色
-    off = {"pal_hue_tol": 180, "pal_fid_de": 1.0, "pal_fid_l": 1.0, "pal_fid_c": 1.0, "pal_adj_de": 0.0}
+    # 关掉全部保真约束、也不重新分配时这个场景确实会出错：有区域被配到远离提取色的颜色
+    off = {"pal_hue_tol": 180, "pal_fid_de": 1.0, "pal_fid_l": 1.0, "pal_fid_c": 1.0, "pal_adj_de": 0.0, "pal_refine": 0, "pal_close": 0.0}
     old, _info = design(part, _params(pal_merge=False, pal_steps=1, **off))
     colors = [grey_blue, dark, cyan, teal]
     assert max(np.linalg.norm(np.asarray(old["fill"][i]) - np.asarray(colors[i])) for i in range(4)) > 0.1
@@ -476,9 +485,7 @@ def test_adjacent_hair_and_skin_stay_apart_under_tight_cap():
             d0 = np.linalg.norm(np.asarray(colors[27]) - np.asarray(colors[j]))
             assert np.linalg.norm(hair - _assigned(out, labels, j)) >= min(d0, max(0.5 * d0, 0.025)) - 1e-6
         assert info["neighbours"]["vanished"] == 0 and info["neighbours"]["kept"] == 1.0
-    # 关掉（pal_adj_de=0）就是旧做法：金发被并进紧挨着的一块皮肤
-    out, _info = design(part, _params(pal_adj_de=0))
-    assert any(np.allclose(_assigned(out, labels, 27), _assigned(out, labels, j)) for j in (19, 26, 28, 35))
+    # （D-2⁵ 之前的配色把金发并进紧挨着的一块皮肤；D-8 之后凑总色数按色差合并，关掉 pal_adj_de 也不再这样，不再单独演示）
 
 
 def test_non_adjacent_similar_colours_may_still_share():
@@ -504,3 +511,56 @@ def test_adjacent_lightness_order_kept():
     assert left[0] - right[0] >= 0.025
     assert info["neighbours"]["flips"] == 0
     # （D-2⁵ 之前的配色在这个场景里把两块落进同一明度档，配成同一种颜色）
+
+
+# ---------------------------------------------------------------------------
+# 配色不洗掉颜色（D-8）：收紧、按色差合并、重新分配
+
+
+def _sofa_scene(seed=7):
+    """奶白毛衣、粉格子、肤色三种相近的浅色各 10 块，夹在许多深浅不一的绿（沙发）和几块红里。"""
+    rng = np.random.default_rng(seed)
+    labels = _grid()
+    kinds = ["cream"] * 10 + ["pink"] * 10 + ["skin"] * 10 + ["red"] * 6 + ["green"] * 28
+    rng.shuffle(kinds)
+    base = {"cream": (0.90, 0.035, 90), "pink": (0.76, 0.08, 8), "skin": (0.78, 0.07, 55), "red": (0.52, 0.16, 25)}
+    colors = []
+    for k in kinds:
+        if k == "green":
+            colors.append(_jitter(rng, (rng.uniform(0.25, 0.55), 0.08, 135), dl=0.0))
+        else:
+            colors.append(_jitter(rng, base[k]))
+    return labels, colors, kinds
+
+
+def _mean_de(out, labels, colors):
+    return float(np.mean([np.linalg.norm(_assigned(out, labels, i) - np.asarray(colors[i])) for i in range(len(colors))]))
+
+
+def test_similar_light_colours_stay_apart_under_tight_cap():
+    labels, colors, kinds = _sofa_scene()
+    part = _partition(labels, colors, sal=0.4)
+    out, info = design(part, _params(pal_colors=10))
+    by_kind = {k: [i for i in range(64) if kinds[i] == k] for k in ("cream", "pink", "skin")}
+    for k, idx in by_kind.items():
+        for i in idx:
+            # 每块都配在自己那一类附近，不并进旁边另一类相近的浅色（奶白不变粉、不变肤色）
+            got = _assigned(out, labels, i)
+            own = np.linalg.norm(got - np.asarray(colors[i]))
+            for other, jdx in by_kind.items():
+                if other != k:
+                    assert own < min(np.linalg.norm(got - np.asarray(colors[j])) for j in jdx)
+    # 与不收紧、不重新分配（D-8 之前的做法）相比，平均色差更小，颜色数不多
+    old, _info = design(part, _params(pal_colors=10, pal_refine=0, pal_close=0.0))
+    assert _mean_de(out, labels, colors) < _mean_de(old, labels, colors)
+    assert len(set(out["hex"])) <= len(set(old["hex"])) + 1
+
+
+def test_refine_never_adds_colours_or_error():
+    for seed in (3, 11):
+        labels, colors, _kinds = _sofa_scene(seed=seed)
+        part = _partition(labels, colors, sal=0.4)
+        out, _info = design(part, _params(pal_colors=12))
+        old, _info = design(part, _params(pal_colors=12, pal_refine=0))
+        assert len(set(out["hex"])) <= len(set(old["hex"]))
+        assert _mean_de(out, labels, colors) <= _mean_de(old, labels, colors) + 1e-9
