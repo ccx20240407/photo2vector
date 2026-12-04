@@ -74,7 +74,8 @@ def test_auto_mode_records_decision_and_matches_explicit_mode():
 
 def test_presets_and_explicit_modes_unchanged():
     for preset in ("illustration", "flat"):
-        assert parse_params({"preset": preset})["partition_mode"] == "material"
+        # T-4 起预设用色调分离分区，不再用自动选择
+        assert parse_params({"preset": preset})["partition_mode"] == "tone"
     for mode in ("material", "tone", "auto"):
         assert parse_params({"preset": "illustration", "partition_mode": mode})["partition_mode"] == mode
 

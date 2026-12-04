@@ -207,10 +207,30 @@ def test_material_mode_ignores_tone_parameters():
     assert np.array_equal(a["fill"], b["fill"])
 
 
-def test_presets_still_select_material():
+def test_presets_select_tone_material_still_selectable():
+    # T-4：勾线平涂 / 无线平涂改用色调分离分区；固有色分区仍可手动选
     for preset in ("illustration", "flat"):
-        assert parse_params({"preset": preset})["partition_mode"] == "material"
-    assert parse_params({"preset": "illustration", "partition_mode": "tone"})["partition_mode"] == "tone"
+        assert parse_params({"preset": preset})["partition_mode"] == "tone"
+        assert parse_params({"preset": preset, "partition_mode": "material"})["partition_mode"] == "material"
+
+
+def test_regions_carry_texture_strength():
+    # 左半是有起伏的纹理（原图上的颗粒，去纹理图上是平的），右半是平涂：纹理强度记在区域上，左边高、右边为 0
+    h, w = 160, 240
+    rng = np.random.default_rng(11)
+    rgb = np.empty((h, w, 3), np.float32)
+    rgb[:, : w // 2] = (0.45, 0.35, 0.25)
+    rgb[:, w // 2 :] = (0.25, 0.45, 0.70)
+    smooth = _lab(rgb)
+    grain = rgb.copy()
+    grain[:, : w // 2] += rng.normal(0.0, 0.12, (h, w // 2, 1)).astype(np.float32)
+    raw = _lab(grain)
+    part = build(smooth, np.zeros((h, w), np.float32), [], _params(), raw_lab=raw)
+    labels = part["labels"]
+    tex = {item["id"]: item["tex"] for item in part["extraction"]["regions"]}
+    assert all(0.0 <= value <= 1.0 for value in tex.values())
+    assert tex[int(labels[80, 40])] >= 0.5
+    assert tex[int(labels[80, 200])] == 0.0
 
 
 def test_reference_chain_posterises_to_few_colours():

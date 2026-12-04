@@ -114,7 +114,9 @@ def test_dropping_details_reveals_parent_colour():
     lab[:, 150:] = (0.85, 0.0, 0.0)
     _disk(lab, 70, 100, 14, SPOT)
     # 第一轮只许两块：圆斑只能由第二轮补上
-    params = {"preset": "illustration", "palette_mode": "off", "line_mode": "strokes", "mt_max_regions": 2, "mt_max_shapes": 2}
+    # （固有色分区的两轮提取；T-4 起预设默认是色调分离分区，这里显式选固有色）
+    params = {"preset": "illustration", "partition_mode": "material", "palette_mode": "off", "line_mode": "strokes",
+              "mt_max_regions": 2, "mt_max_shapes": 2}
     scene = extract(lab, [], params)
     regions = scene["partition"]["extraction"]["regions"]
     details = [item for item in regions if item["layer"] == "detail"]

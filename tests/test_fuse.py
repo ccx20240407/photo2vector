@@ -152,3 +152,39 @@ def test_same_colour_neighbours_merge_across_material_edges_only_without_outline
     for params in ({**flat, "line_mode": "outline"}, {**flat, "pal_fuse": 0.0}):
         out, _info = design(part, params)
         assert out["region_count"] == 3
+
+
+# ---------------------------------------------------------------------------
+# 纹理区（T-4，pal_tex）：两侧都是纹理时，部分有支持的分界和纹理里的小块并掉；没有纹理时照旧
+
+
+def _textured(part, tex):
+    for item in part["extraction"]["regions"]:
+        item["tex"] = float(tex[item["id"]]) if hasattr(tex, "__getitem__") else float(tex)
+    return part
+
+
+def test_partly_supported_boundary_in_texture_fuses_only_with_pal_tex():
+    # 两条厚涂的笔触带：分界 60% 有「支持」（笔触的起伏），颜色差 0.05
+    colors = [(0.30, 0.02, 0.03), (0.35, 0.02, 0.03)]
+    part = _partition(_stripes([100, 100]), colors, {(0, 1): 0.6})
+    assert fuse(_textured(part, 1.0), 0.09)["region_count"] == 2
+    assert fuse(_textured(part, 1.0), 0.09, 1.0)["region_count"] == 1
+    # 没有纹理（平涂、皮肤）时，60% 有支持的边界是淡而真实的轮廓，照样留着
+    assert fuse(_textured(part, 0.0), 0.09, 1.0)["region_count"] == 2
+    # 几乎整条有支持的分界即使在纹理里也留着（物体的轮廓）
+    part = _partition(_stripes([100, 100]), colors, {(0, 1): 0.95})
+    assert fuse(_textured(part, 1.0), 0.09, 1.0)["region_count"] == 2
+
+
+def test_texture_patch_goes_striking_detail_stays():
+    # 纹理里一块约 0.5% 画布的小块（比普通碎块的面积门槛大），与周围差 0.06、轮廓处处有「支持」：pal_tex 时并掉，关掉时留着
+    patch = _textured(_island(6, (0.36, 0.0, -0.1), outer=(0.30, 0.0, -0.1)), 1.0)
+    assert fuse(patch, 0.09)["region_count"] == 2
+    assert fuse(patch, 0.09, 1.0)["region_count"] == 1
+    # 同样大小、醒目的（与周围差 0.3）留下
+    bright = _textured(_island(6, (0.60, 0.0, -0.1), outer=(0.30, 0.0, -0.1)), 1.0)
+    assert fuse(bright, 0.09, 1.0)["region_count"] == 2
+    # 没有纹理时照旧不并
+    flat = _textured(_island(6, (0.36, 0.0, -0.1), outer=(0.30, 0.0, -0.1)), 0.0)
+    assert fuse(flat, 0.09, 1.0)["region_count"] == 2

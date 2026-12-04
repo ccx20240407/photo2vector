@@ -188,7 +188,8 @@ def build(
         if col.shape[:2] != (height, width):
             col = cv2.resize(col, (width, height), interpolation=cv2.INTER_AREA)
     ink = raster_dams((height, width), dams) if dams else np.zeros((height, width), bool)
-    graph = _Graph(cells, plab, col, saliency, _texture_field(lab, raw), ink, opts)
+    tex_field = _texture_field(lab, raw)
+    graph = _Graph(cells, plab, col, saliency, tex_field, ink, opts)
     counts = {"cells": cell_n}
     graph.merge_bands()
     counts["after_bands"] = graph.alive
@@ -285,6 +286,8 @@ def build(
         extraction["line_cells"] = int(cells_info["cells"].max()) + 1
     # 每条边界上有真实边缘支持的长度（绘制层的去无边色块 pal_fuse 用它，提取本身不看）
     mark_support(extraction["boundaries"], final, plab if praw is None else np.asarray(praw, np.float32), ink)
+    # 每个区域的纹理强度（与合并时的纹理判据同一取法，归一到 [0, 1]）：绘制层的去无边色块按它放宽纹理区的碎块（pal_tex），提取本身不看
+    mark_texture(extraction["regions"], final, tex_field, opts)
     if texture.enabled(opts):
         tex_hist = texture.histograms(basins, texture.fields(plab if praw is None else np.asarray(praw, np.float32), opts))
         per_region = np.zeros((region_n, tex_hist.shape[1]), np.float64)
@@ -469,6 +472,19 @@ def _texture_field(lab: np.ndarray, raw: np.ndarray | None) -> np.ndarray:
         return np.zeros(lab.shape[:2], np.float32)
     diff = np.sqrt(((raw - lab) ** 2).sum(axis=2)).astype(np.float32)
     return cv2.GaussianBlur(diff, (0, 0), 4.0)
+
+
+def mark_texture(regions: list, labels: np.ndarray, tex: np.ndarray, opts: dict) -> None:
+    """在提取信息的区域上记纹理强度（原地修改）：tex 为区域内纹理场（_texture_field）的均值，
+    按 ts_tex_lo（0）到 ts_tex_hi（1）归一并截断，与 _Graph.texture 相同。厚涂的笔触、毛毡、岩石、碎石接近 1，平涂、皮肤、虚化的背景为 0。"""
+    count = int(labels.max()) + 1
+    area = np.bincount(labels.ravel(), minlength=count).astype(np.float64)
+    total = np.bincount(labels.ravel(), weights=np.asarray(tex, np.float64).ravel(), minlength=count)
+    lo, hi = float(opts["ts_tex_lo"]), max(float(opts["ts_tex_hi"]), float(opts["ts_tex_lo"]) + 1e-6)
+    strength = np.clip((total / np.maximum(area, 1.0) - lo) / (hi - lo), 0.0, 1.0)
+    for item in regions:
+        r = int(item["id"])
+        item["tex"] = round(float(strength[r]), 4) if r < count else 0.0
 
 
 _EDGE_DE = 0.03  # 边界两侧（法向各约 5 像素处）原图色差至少这么大才算这一点上有真实的边

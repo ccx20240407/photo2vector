@@ -59,17 +59,17 @@ def test_meta_range_values_survive_parse_params():
 def runs():
     first = _illustrate({"preset": "illustration"})
     second = _illustrate({"preset": "illustration", "geo_scale": 10.0})
-    third = _illustrate({"preset": "illustration", "mt_rate": 0.01})
+    third = _illustrate({"preset": "illustration", "ts_merge": 0.12})
     return first, second, third
 
 
-def test_illustration_preset_reports_material_partition(runs):
+def test_illustration_preset_reports_tone_partition(runs):
     first = runs[0]
     assert first["svg_text"].lstrip().startswith("<svg")
     stats = first["illustration_stats"]
     assert stats["materials"] > 0
     assert first["params"]["preset"] == "illustration"
-    assert first["params"]["partition_mode"] == "material"
+    assert first["params"]["partition_mode"] == "tone"
     assert first["layers"]["extract"]["ran"] is True
     assert first["layers"]["draw"]["ran"] is True
     assert first["timings_ms"]["extract"] > 0
@@ -98,7 +98,7 @@ def test_extract_layer_change_reextracts(runs):
 
 def test_draw_after_reuse_matches_fresh_draw(runs):
     # 复用场景重画的结果与一次完整提取加绘制相同
-    again = _illustrate({"preset": "illustration", "mt_rate": 0.01})
+    again = _illustrate({"preset": "illustration", "ts_merge": 0.12})
     assert again["layers"]["extract"]["ran"] is False
     assert again["svg_text"] == runs[2]["svg_text"]
 

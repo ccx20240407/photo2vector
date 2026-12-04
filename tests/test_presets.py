@@ -15,13 +15,14 @@ def test_illustration_preset_expands():
     assert params["preset"] == "illustration"
     for key, value in PRESETS["illustration"].items():
         assert params[key] == value
-    assert params["partition_mode"] == "material"
+    # T-4 起勾线平涂 / 无线平涂用色调分离分区（固有色分区仍可手动选）
+    assert params["partition_mode"] == "tone"
     assert params["palette_mode"] == "design"
 
 
 def test_explicit_parameter_overrides_preset():
     params = parse_params({"preset": "illustration", "palette_mode": "off", "shade_levels": 0})
-    assert params["partition_mode"] == "material"
+    assert params["partition_mode"] == "tone"
     assert params["palette_mode"] == "off"
     assert params["shade_levels"] == 0
 
@@ -42,3 +43,12 @@ def test_flat_preset_shares_extraction_with_illustration_and_draws_no_lines():
     assert flat["palette_mode"] == "design"
     assert flat["line_mode"] == "strokes"
     assert flat["line_color_mode"] == "none"
+
+
+def test_material_partition_still_selectable_under_presets():
+    # 预设换成色调分离后，固有色分区和按图自动选择仍可手动选，显式参数优先于预设
+    for preset in ("illustration", "flat"):
+        for mode in ("material", "auto"):
+            params = parse_params({"preset": preset, "partition_mode": mode})
+            assert params["partition_mode"] == mode
+            assert params["palette_mode"] == "design"

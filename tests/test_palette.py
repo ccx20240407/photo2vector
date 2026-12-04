@@ -564,3 +564,88 @@ def test_refine_never_adds_colours_or_error():
         old, _info = design(part, _params(pal_colors=12, pal_refine=0))
         assert len(set(out["hex"])) <= len(set(old["hex"]))
         assert _mean_de(out, labels, colors) <= _mean_de(old, labels, colors) + 1e-9
+
+
+# ---------------------------------------------------------------------------
+# 配色的组织（T-4）：类别跟着颜色走，每片色相的明度档数收在 pal_steps + 1 以内
+
+
+def _levels_by_patch(info):
+    """配色结果里每片色相（同一色相组）正在用的颜色的明度档数（与 palette._levels 同一数法）。"""
+    from stage3.palette import _levels
+
+    groups: dict = {}
+    fam_group = {f["id"]: f["hue_group"] for f in info["families"]}
+    for entry in info["entries"]:
+        if entry["area"] <= 0 or entry["role"] == "accent":
+            continue
+        key = -1 if entry["family"] < 0 else fam_group[entry["family"]]
+        groups.setdefault(key, []).append(entry["lab"][0])
+    return {key: _levels(values) for key, values in groups.items()}
+
+
+def _brush_scene(seed, chroma=0.035):
+    """暗调厚涂：一种暖褐（色度在中性线附近）从暗到亮铺满 16 档明度，加几块灰。"""
+    rng = np.random.default_rng(seed)
+    labels = _grid()
+    colors = []
+    for i in range(64):
+        light = 0.15 + 0.75 * (i % 16) / 15.0 + rng.uniform(-0.01, 0.01)
+        if i % 9 == 0:
+            colors.append(_lab(light, 0.006, 90))
+        else:
+            colors.append(_lab(light, chroma + rng.uniform(-0.008, 0.008), 70 + rng.uniform(-4, 4)))
+    return labels, colors
+
+
+def test_cap_levels_aligns_lightness_within_a_hue_patch():
+    from stage3.palette import _cap_levels, _levels
+
+    # 一片色相里 8 种颜色、8 档明度（合并到预算之后常见）：收成 6 档，每种颜色只挪明度，色相、色度不动
+    entries = [{"family": k % 2, "group": 0, "role": "lit", "weight": 1.0 + k, "lab": np.array(_lab(0.2 + 0.09 * k, 0.06, 50 + 10 * (k % 2)))}
+               for k in range(8)]
+    entries.append({"family": -1, "group": -1, "role": "lit", "weight": 1.0, "lab": np.array(_lab(0.5, 0.005, 0))})
+    entry_of = np.arange(9)
+    before = [e["lab"].copy() for e in entries]
+    _cap_levels(entries, entry_of, 6)
+    assert _levels([e["lab"][0] for e in entries[:8]]) <= 6
+    for old, entry in zip(before, entries):
+        assert np.allclose(old[1:], entry["lab"][1:], atol=1e-6)
+    assert np.allclose(before[8], entries[8]["lab"])  # 中性色是另一片
+    # 条件不许时不挪（救回、细节之后再收时，已经保住的关系不破坏）
+    entries2 = [{**e, "lab": b.copy()} for e, b in zip(entries, before)]
+    _cap_levels(entries2, entry_of, 6, cond=lambda i, lab: abs(float(lab[0]) - float(before[i][0])) < 1e-9)
+    for old, entry in zip(before, entries2):
+        assert np.allclose(old, entry["lab"])
+
+
+def test_brush_scene_lightness_steps_held():
+    labels, colors = _brush_scene(31)
+    _out, info = design(_partition(labels, colors, sal=0.5), _params())
+    assert max(_levels_by_patch(info).values()) <= 5 + 1
+
+
+def test_colours_are_clearly_neutral_or_clearly_chromatic():
+    # 色度在中性线附近的暖褐：配色后的颜色要么是中性色（色度 < pal_neutral），要么是彩色（色度 ≥ pal_chroma_floor），
+    # 不落在两者之间（之前取成员均值后会落在 0.02–0.035 之间，色系的归属随参数来回跳）
+    for seed in (34, 35):
+        for chroma in (0.024, 0.03):
+            labels, colors = _brush_scene(seed, chroma)
+            _out, info = design(_partition(labels, colors, sal=0.5), _params())
+            for entry in info["entries"]:
+                if entry["area"] <= 0 or entry["role"] == "accent":
+                    continue
+                c = entry["chroma"]
+                # （很暗的颜色在 sRGB 色域里色度到不了下限时，按色域降一点）
+                assert c < 0.02 or c >= 0.03, (seed, chroma, entry)
+                assert (entry["family"] < 0) == (c < 0.02)
+
+
+def test_material_partition_palette_still_faithful_with_level_cap():
+    # 收明度档不破坏已有的保真：深色把手、白框照样（与上面的老测试同一场景，组织更紧时）
+    rng = np.random.default_rng(2)
+    labels = _grid()
+    colors = [_jitter(rng, (0.15 + 0.75 * (i % 16) / 15.0, 0.07, 45)) for i in range(64)]
+    _out, info = design(_partition(labels, colors, sal=0.5), _params())
+    assert max(_levels_by_patch(info).values()) <= 6
+    assert info["fidelity"]["violations"]["category"] == 0.0

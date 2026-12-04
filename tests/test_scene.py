@@ -72,7 +72,7 @@ def test_explicit_parameters_override_preset(inputs):
         inputs["oklab"], inputs["paths"], {"preset": "illustration", "palette_mode": "off", "shade_levels": 0},
         **inputs["kwargs"],
     )
-    assert scene["params"]["partition_mode"] == "material"
+    assert scene["params"]["partition_mode"] == "tone"
     assert scene["extract_params"]["shade_levels"] == 0
     assert stage3.draw(scene)["params"]["palette_mode"] == "off"
 

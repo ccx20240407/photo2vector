@@ -81,9 +81,12 @@ DEFAULTS = {
     "preset": "faithful",
 }
 
-# faithful：忠于照片的色块（当前默认）。illustration：固有色分区 + 配色设计 + 共享弧描线，扁平插画（勾线平涂）的整套配置。
+# faithful：忠于照片的色块（当前默认）。illustration：色调分离分区 + 配色设计 + 共享弧描线，扁平插画（勾线平涂）的整套配置。
 # flat：无线平涂。提取层与 illustration 完全相同（同一份场景可以在两者之间直接重画），绘制层不描线。
-_ILLUSTRATION = {"partition_mode": "material", "palette_mode": "design", "line_mode": "outline", "line_color": "auto",
+# T-4 起两个预设用色调分离分区（15 张样张色差都优于固有色分区）；固有色分区和按图自动选择（auto）仍可手动选。
+_ILLUSTRATION = {"partition_mode": "tone", "palette_mode": "design", "line_mode": "outline", "line_color": "auto",
+                 # 色调分离的细区域最多 200 块（合并按代价，主体、压线的难并）：最碎的几张（潮玩的迷彩、沙发、豹头骨）先在提取时收一些
+                 "ts_max_regions": 200,
                  # 光滑轮廓（F-2）：标签图上保面积的阈值动力学抹平锯齿（tidy_scale 是「多光滑」的滑杆），
                  # 规整尺度 6、细结构保护放宽；无支持的边界再放宽规整（D-3′），隐藏段拉直
                  "tidy_scale": 4.0, "geo_scale": 6.0, "tidy_fit_thin": 1.2, "tidy_boost": 0.6, "tidy_hidden": 1,
@@ -94,8 +97,11 @@ _ILLUSTRATION = {"partition_mode": "material", "palette_mode": "design", "line_m
                  # 线稿闭合分区（E-7）：被线稿围住的区域即使颜色相近也切开，参数见 stage3/linecells.py
                  "lc_ball": 14.0,
                  # 平滑处并色（T-3，绘制层）：缓渐变上没有真实边缘的色带、小杂斑并成一块，参数见 stage3/palette.py 的 fuse；
-                 # 只对记了边缘支持的分区（色调分离）起作用，固有色分区不变
-                 "pal_fuse": 0.07}
+                 # 只对记了边缘支持的分区（色调分离）起作用。0.09（T-4，看图定）：0.07、0.085 时蓝砖、潮玩的块数过不了门槛，
+                 # 0.095 起海滩出现大块坏色、霓虹跑车的色差多 4 个百分点
+                 "pal_fuse": 0.09,
+                 # 纹理区的分界与碎块（T-4，绘制层）：厚涂的笔触、碎石里的小块不单独画，见 stage3/palette.py 的 pal_tex
+                 "pal_tex": 1.0}
 PRESETS = {
     "faithful": {},
     "illustration": dict(_ILLUSTRATION),
