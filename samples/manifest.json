@@ -235,6 +235,344 @@
         1456
       ],
       "orig_sha256": "51cf869927b8dc2f6f1de9ff45a46534a4bf079e9799702148995522e7ce73dc"
+    },
+    {
+      "id": "sci_astronaut",
+      "short": "宇航员肖像",
+      "file": "samples/sci_astronaut.png",
+      "split": "tune",
+      "kind": "photo",
+      "builtin": false,
+      "note": "宇航员人像、服装纹理及背景",
+      "size": [
+        512,
+        512
+      ],
+      "orig_size": [
+        512,
+        512
+      ],
+      "orig_sha256": "88431cd9653ccd539741b555fb0a46b61558b301d4110412b5bc28b5e3ea6cb5",
+      "import_sha256": "7f5d38a7dc6bb6d0090a44e64473cf30b04116d3c3d217565dced3836b7f64f6",
+      "source_url": "https://flic.kr/p/r9qvLn",
+      "download_url": "https://raw.githubusercontent.com/scikit-image/scikit-image/v0.26.0/src/skimage/data/astronaut.png",
+      "author": "NASA; Eileen Collins",
+      "license": "Public domain",
+      "license_url": "https://www.nasa.gov/nasa-brand-center/images-and-media/",
+      "license_evidence_url": "https://github.com/scikit-image/scikit-image/blob/v0.26.0/src/skimage/data/_fetchers.py",
+      "import_changes": "EXIF orientation applied, converted to RGB, longest side capped at 1536 px; PNG encoded"
+    },
+    {
+      "id": "sci_camera",
+      "short": "摄影师",
+      "file": "samples/sci_camera.png",
+      "split": "tune",
+      "kind": "photo",
+      "builtin": false,
+      "note": "灰阶人物、相机与相近背景",
+      "size": [
+        512,
+        512
+      ],
+      "orig_size": [
+        512,
+        512
+      ],
+      "orig_sha256": "b0793d2adda0fa6ae899c03989482bff9a42d3d5690fc7e3648f2795d730c23a",
+      "import_sha256": "513f15681982b1a9854d0657d7d4e624cecfe91b922ea62eb66b90b632c7a82a",
+      "source_url": "https://github.com/scikit-image/scikit-image/issues/3927",
+      "download_url": "https://raw.githubusercontent.com/scikit-image/scikit-image/v0.26.0/src/skimage/data/camera.png",
+      "author": "Lav Varshney",
+      "license": "CC0-1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "license_evidence_url": "https://github.com/scikit-image/scikit-image/blob/v0.26.0/src/skimage/data/_fetchers.py",
+      "import_changes": "EXIF orientation applied, converted to RGB, longest side capped at 1536 px; PNG encoded"
+    },
+    {
+      "id": "sci_chelsea",
+      "short": "虎斑猫",
+      "file": "samples/sci_chelsea.png",
+      "split": "holdout",
+      "kind": "photo",
+      "builtin": false,
+      "note": "猫毛纹理与背景接近的边界",
+      "size": [
+        451,
+        300
+      ],
+      "orig_size": [
+        451,
+        300
+      ],
+      "orig_sha256": "596aa1e7cb875eb79f437e310381d26b338a81c2da23439704a73c4651e8c4bb",
+      "import_sha256": "0f03d60a1fa59ec45ffa578939d820a48855684d16a105ad396280edbadf0218",
+      "source_url": "https://github.com/scikit-image/scikit-image/blob/v0.26.0/src/skimage/data/_fetchers.py",
+      "download_url": "https://raw.githubusercontent.com/scikit-image/scikit-image/v0.26.0/src/skimage/data/chelsea.png",
+      "author": "Stefan van der Walt",
+      "license": "CC0-1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "license_evidence_url": "https://github.com/scikit-image/scikit-image/blob/v0.26.0/src/skimage/data/_fetchers.py",
+      "import_changes": "EXIF orientation applied, converted to RGB, longest side capped at 1536 px; PNG encoded"
+    },
+    {
+      "id": "sci_coffee",
+      "short": "咖啡杯",
+      "file": "samples/sci_coffee.png",
+      "split": "tune",
+      "kind": "photo",
+      "builtin": false,
+      "note": "瓷杯渐变、咖啡泡沫和木纹",
+      "size": [
+        600,
+        400
+      ],
+      "orig_size": [
+        600,
+        400
+      ],
+      "orig_sha256": "cc02f8ca188b167c775a7101b5d767d1e71792cf762c33d6fa15a4599b5a8de7",
+      "import_sha256": "7cc91c4805735f94919f114660fc75394fa0ca29d8ade7482c1f47b192ec7d58",
+      "source_url": "https://github.com/scikit-image/scikit-image/blob/v0.26.0/src/skimage/data/_fetchers.py",
+      "download_url": "https://raw.githubusercontent.com/scikit-image/scikit-image/v0.26.0/src/skimage/data/coffee.png",
+      "author": "Rachel Michetti",
+      "license": "CC0-1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "license_evidence_url": "https://github.com/scikit-image/scikit-image/blob/v0.26.0/src/skimage/data/_fetchers.py",
+      "import_changes": "EXIF orientation applied, converted to RGB, longest side capped at 1536 px; PNG encoded"
+    },
+    {
+      "id": "sci_eagle",
+      "short": "金鹰",
+      "file": "samples/sci_eagle.png",
+      "split": "tune",
+      "kind": "photo",
+      "builtin": false,
+      "note": "灰阶金鹰羽毛、草地与人工背景",
+      "size": [
+        1389,
+        1536
+      ],
+      "orig_size": [
+        1826,
+        2019
+      ],
+      "orig_sha256": "928f1bbe7403b533265f56db3a6b07c835dfa8e2513f5c5075ca2f1960f6179e",
+      "import_sha256": "22dafe72e404a92b4c4968e2b99d6de11493f7a551f1aeaa3efb50821dcb294a",
+      "source_url": "https://github.com/scikit-image/scikit-image/blob/v0.26.0/src/skimage/data/_fetchers.py",
+      "download_url": "https://gitlab.com/scikit-image/data/-/raw/1e4f62ac31ba4553d176d4473a5967ad1b076d62/eagle.png",
+      "author": "Dayane Machado",
+      "license": "CC0-1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "license_evidence_url": "https://github.com/scikit-image/scikit-image/blob/v0.26.0/src/skimage/data/_fetchers.py",
+      "import_changes": "EXIF orientation applied, converted to RGB, longest side capped at 1536 px; PNG encoded"
+    },
+    {
+      "id": "sci_gravel",
+      "short": "碎石",
+      "file": "samples/sci_gravel.png",
+      "split": "holdout",
+      "kind": "photo",
+      "builtin": false,
+      "note": "灰阶碎石纹理和相近色块",
+      "size": [
+        512,
+        512
+      ],
+      "orig_size": [
+        512,
+        512
+      ],
+      "orig_sha256": "c48615b451bf1e606fbd72c0aa9f8cc0f068ab7111ef7d93bb9b0f2586440c12",
+      "import_sha256": "ff2120a822bd46072d68762ebccc92634b687ad5b8a0afe25a678b0138004679",
+      "source_url": "https://cc0textures.com/view.php?tex=Gravel04",
+      "download_url": "https://raw.githubusercontent.com/scikit-image/scikit-image/v0.26.0/src/skimage/data/gravel.png",
+      "author": "CC0Textures",
+      "license": "CC0-1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "license_evidence_url": "https://github.com/scikit-image/scikit-image/blob/v0.26.0/src/skimage/data/_fetchers.py",
+      "import_changes": "EXIF orientation applied, converted to RGB, longest side capped at 1536 px; PNG encoded"
+    },
+    {
+      "id": "sci_rocket",
+      "short": "火箭升空",
+      "file": "samples/sci_rocket.png",
+      "split": "tune",
+      "kind": "scene",
+      "builtin": false,
+      "note": "夜间火箭、灯光与暗色背景",
+      "size": [
+        640,
+        427
+      ],
+      "orig_size": [
+        640,
+        427
+      ],
+      "orig_sha256": "c2dd0de7c538df8d111e479619b129464d0269d0ae5fd18ca91d33a7fdfea95c",
+      "import_sha256": "61cd7bd1d1fcaf02f35159130d5f769da64cd997bff260c78c44fa6e695fbc56",
+      "source_url": "https://www.flickr.com/photos/spacexphotos/16511594820/",
+      "download_url": "https://raw.githubusercontent.com/scikit-image/scikit-image/v0.26.0/src/skimage/data/rocket.jpg",
+      "author": "SpaceX",
+      "license": "Public domain",
+      "license_url": "https://github.com/scikit-image/scikit-image/blob/v0.26.0/src/skimage/data/_fetchers.py",
+      "license_evidence_url": "https://github.com/scikit-image/scikit-image/blob/v0.26.0/src/skimage/data/_fetchers.py",
+      "import_changes": "EXIF orientation applied, converted to RGB, longest side capped at 1536 px; PNG encoded"
+    },
+    {
+      "id": "sci_grass",
+      "short": "草地",
+      "file": "samples/sci_grass.png",
+      "split": "tune",
+      "kind": "photo",
+      "builtin": false,
+      "note": "密集自然草叶纹理；官方裁切灰阶图",
+      "size": [
+        512,
+        512
+      ],
+      "orig_size": [
+        512,
+        512
+      ],
+      "orig_sha256": "b6b6022426b38936c43a4ac09635cd78af074e90f42ffa8227ac8b7452d39f89",
+      "import_sha256": "4ae393f85ebd82d2b45c70a9f369f211b5f8470957b0a461e55588d24eecd2ab",
+      "source_url": "https://www.deviantart.com/linolafett/art/Grass-01-434853879",
+      "download_url": "https://raw.githubusercontent.com/scikit-image/scikit-image/v0.26.0/src/skimage/data/grass.png",
+      "author": "linolafett",
+      "license": "CC0-1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "license_evidence_url": "https://github.com/scikit-image/scikit-image/blob/v0.26.0/src/skimage/data/_fetchers.py",
+      "import_changes": "EXIF orientation applied, converted to RGB, longest side capped at 1536 px; PNG encoded"
+    },
+    {
+      "id": "nasa_crew_earth",
+      "short": "太空舱双人",
+      "file": "samples/nasa_crew_earth.png",
+      "split": "tune",
+      "kind": "photo",
+      "builtin": false,
+      "note": "双人近背景、机舱结构与窗外云层",
+      "size": [
+        1280,
+        834
+      ],
+      "orig_size": [
+        1280,
+        834
+      ],
+      "orig_sha256": "9fe7536c09e80797aeb3bdf78aef985a8a0ce79d0939241c79990f62acc94f96",
+      "import_sha256": "cb7f931fd2f5cc75cb95b26bd5b1495846a1a0bc8d4bade3cab4eae528e69629",
+      "source_url": "https://images.nasa.gov/details/sts059-13-030",
+      "download_url": "https://images-assets.nasa.gov/image/sts059-13-030/sts059-13-030~medium.jpg",
+      "author": "NASA",
+      "license": "NASA media usage guidelines",
+      "license_url": "https://www.nasa.gov/nasa-brand-center/images-and-media/",
+      "license_evidence_url": "https://www.nasa.gov/nasa-brand-center/images-and-media/",
+      "import_changes": "EXIF orientation applied, converted to RGB, longest side capped at 1536 px; PNG encoded"
+    },
+    {
+      "id": "nasa_earth_day",
+      "short": "地球日人物",
+      "file": "samples/nasa_earth_day.png",
+      "split": "tune",
+      "kind": "photo",
+      "builtin": false,
+      "note": "人物和复杂环境的真实现场",
+      "size": [
+        1280,
+        851
+      ],
+      "orig_size": [
+        1280,
+        851
+      ],
+      "orig_sha256": "dfddf2fb6f47e028af0827887d600054d3ecc18eab6a924a08a851bd92b76219",
+      "import_sha256": "705d0c50ed6a8e4b2f524f700044c75cfce6410467dd45583ba4a0f6e4f903b7",
+      "source_url": "https://images.nasa.gov/details/201404220010HQ",
+      "download_url": "https://images-assets.nasa.gov/image/201404220010HQ/201404220010HQ~medium.jpg",
+      "author": "NASA/Aubrey Gemignani",
+      "license": "NASA media usage guidelines",
+      "license_url": "https://www.nasa.gov/nasa-brand-center/images-and-media/",
+      "license_evidence_url": "https://www.nasa.gov/nasa-brand-center/images-and-media/",
+      "import_changes": "EXIF orientation applied, converted to RGB, longest side capped at 1536 px; PNG encoded"
+    },
+    {
+      "id": "nasa_williams",
+      "short": "宇航员肖像二",
+      "file": "samples/nasa_williams.png",
+      "split": "holdout",
+      "kind": "photo",
+      "builtin": false,
+      "note": "彩色人物肖像、衣物与背景",
+      "size": [
+        959,
+        1280
+      ],
+      "orig_size": [
+        959,
+        1280
+      ],
+      "orig_sha256": "592faf56f31ad19238cb996ced28ca6a8427d0d8d4288ef03426d9e8ee4afa55",
+      "import_sha256": "8ff1f6c9afab0f708b0500d6876f7c65cac0b0382e3293a00070b5210757bd8a",
+      "source_url": "https://images.nasa.gov/details/jsc2024e077054_alt",
+      "download_url": "https://images-assets.nasa.gov/image/jsc2024e077054_alt/jsc2024e077054_alt~medium.jpg",
+      "author": "NASA/James Blair",
+      "license": "NASA media usage guidelines",
+      "license_url": "https://www.nasa.gov/nasa-brand-center/images-and-media/",
+      "license_evidence_url": "https://www.nasa.gov/nasa-brand-center/images-and-media/",
+      "import_changes": "EXIF orientation applied, converted to RGB, longest side capped at 1536 px; PNG encoded"
+    },
+    {
+      "id": "gltf_toy_car",
+      "short": "玩具赛车",
+      "file": "samples/gltf_toy_car.png",
+      "split": "tune",
+      "kind": "object",
+      "builtin": false,
+      "note": "三维玩具车渲染：车漆反光、金属镀铬、透明窗与布料",
+      "size": [
+        1536,
+        848
+      ],
+      "orig_size": [
+        1870,
+        1033
+      ],
+      "orig_sha256": "e86ecd7cc5e7edf5b1ea24e1f8b24e3b4956ed6d22005cbb131745c58e8ccdac",
+      "import_sha256": "f64cd0f2e048c4005fd076ed833384ce73b7c57ac92b6eb5119d3d3e3ea028f4",
+      "source_url": "https://github.com/KhronosGroup/glTF-Sample-Assets/blob/main/Models/ToyCar/README.md",
+      "download_url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/ToyCar/screenshot/screenshot_large.jpg",
+      "author": "Guido Odendahl; Eric Chadwick",
+      "license": "CC0-1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "license_evidence_url": "https://github.com/KhronosGroup/glTF-Sample-Assets/blob/main/Models/ToyCar/LICENSE.md",
+      "import_changes": "EXIF orientation applied, converted to RGB, longest side capped at 1536 px; PNG encoded"
+    },
+    {
+      "id": "gltf_sheen_chair",
+      "short": "天鹅绒座椅",
+      "file": "samples/gltf_sheen_chair.png",
+      "split": "holdout",
+      "kind": "object",
+      "builtin": false,
+      "note": "三维座椅渲染：绒布渐变、木纹、细杆轮廓与柔和背景",
+      "size": [
+        1280,
+        1003
+      ],
+      "orig_size": [
+        1280,
+        1003
+      ],
+      "orig_sha256": "e41a9080903f4415f014470f934b3aec1bc1cacf6f03bc929d1561be65606678",
+      "import_sha256": "f80e215bff2f2d520ce8d5088fe89864eca0c8c6d0bafea027f07958425e253f",
+      "source_url": "https://github.com/KhronosGroup/glTF-Sample-Assets/blob/main/Models/SheenChair/README.md",
+      "download_url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/SheenChair/screenshot/screenshot-large.jpg",
+      "author": "Wayfair, LLC; Eric Chadwick",
+      "license": "CC0-1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "license_evidence_url": "https://github.com/KhronosGroup/glTF-Sample-Assets/blob/main/Models/SheenChair/LICENSE.md",
+      "import_changes": "EXIF orientation applied, converted to RGB, longest side capped at 1536 px; PNG encoded"
     }
   ]
 }

@@ -12,10 +12,10 @@ import run_metrics
 from presets import SAMPLES, load_manifest, select_samples
 
 
-def test_manifest_loads_15_unique_ids():
+def test_manifest_loads_unique_ids():
     manifest = load_manifest()
-    assert len(manifest) == 15
-    assert len({s["id"] for s in manifest}) == 15
+    assert manifest
+    assert len({s["id"] for s in manifest}) == len(manifest)
 
 
 def test_files_exist_and_open():
@@ -25,11 +25,13 @@ def test_files_exist_and_open():
             assert min(im.size) > 100
 
 
-def test_split_counts():
-    assert len(select_samples("tune")) == 11
-    assert len(select_samples("holdout")) == 4
-    assert len(select_samples("all")) == 15
-    assert not {s["id"] for s in select_samples("tune")} & {s["id"] for s in select_samples("holdout")}
+def test_sample_splits_cover_manifest_in_order():
+    manifest = load_manifest()
+    assert select_samples("all") == manifest
+    for split in presets.SPLITS:
+        selected = select_samples(split)
+        assert selected
+        assert selected == [s for s in manifest if s["split"] == split]
 
 
 def test_builtin_match_presets_samples():
@@ -57,9 +59,9 @@ def test_manifest_rejects_duplicates_and_missing(tmp_path):
 
 def test_workbench_samples_order():
     ws = presets.workbench_samples()
-    assert len(ws) == 15
-    assert [s["id"] for s in ws[:4]] == [s["id"] for s in SAMPLES]
-    assert [s["id"] for s in ws[4:]] == [s["id"] for s in load_manifest() if not s["builtin"]]
+    builtin = [s["id"] for s in SAMPLES]
+    extended = [s["id"] for s in load_manifest() if not s["builtin"]]
+    assert [s["id"] for s in ws] == builtin + extended
     assert all(s["path"].is_file() for s in ws)
 
 
