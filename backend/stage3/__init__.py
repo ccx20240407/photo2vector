@@ -553,7 +553,8 @@ def _routing(paths, lab, saliency, display_size, source_key: str, paths_key: str
 def _partition_key(params: dict) -> tuple:
     extra = tuple(round(float(params[key]), 5) for key in (*MT_DEFAULTS, *TN_DEFAULTS)) if params["partition_mode"] == "material" else ()
     if params["partition_mode"] in ("tone", "auto"):
-        extra = tuple(round(float(params[key]), 5) for key in (*MT_DEFAULTS, *TN_DEFAULTS, *TS_DEFAULTS))
+        extra = (params["preset"] in {"illustration", "flat"},
+                 *(round(float(params[key]), 5) for key in (*MT_DEFAULTS, *TN_DEFAULTS, *TS_DEFAULTS)))
     return (
         params["partition_mode"],
         *(round(float(params[key]), 4) for key in RD_DEFAULTS),

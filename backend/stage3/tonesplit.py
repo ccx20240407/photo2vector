@@ -189,7 +189,11 @@ def build(
             col = cv2.resize(col, (width, height), interpolation=cv2.INTER_AREA)
     ink = raster_dams((height, width), dams) if dams else np.zeros((height, width), bool)
     tex_field = _texture_field(lab, raw)
-    graph = _Graph(cells, plab, col, saliency, tex_field, ink, opts)
+    weak_edges = None
+    if params.get("preset") in {"illustration", "flat"} and float(opts["ts_ab_weight"]) > 1.0:
+        # 用原始 OKLab 量台阶，避免影调校正放大暗部的纹理。取色仍沿用上面的原图。
+        weak_edges = _weak_material_edges(col)
+    graph = _Graph(cells, plab, col, saliency, tex_field, ink, opts, weak_edges)
     counts = {"cells": cell_n}
     graph.merge_bands()
     counts["after_bands"] = graph.alive
@@ -216,7 +220,8 @@ def build(
         roots = np.unique(graph.roots())
         for r in roots.tolist():
             for s, rec in graph.adj[r].items():
-                if r < s and rec[2] >= 4 and graph.edge_ratio(r, s) >= float(opts["ts_shade_edge"]):
+                if r < s and (graph.material_edge(r, s) or
+                              (rec[2] >= 4 and graph.edge_ratio(r, s) >= float(opts["ts_shade_edge"]))):
                     a, b = int(np.searchsorted(roots, r)), int(np.searchsorted(roots, s))
                     key = (min(a, b), max(a, b))
                     if key in pair_dams:
@@ -285,7 +290,7 @@ def build(
         linecells.mark_boundaries(extraction["boundaries"], final, cells_info["walls"], opts)
         extraction["line_cells"] = int(cells_info["cells"].max()) + 1
     # 每条边界上有真实边缘支持的长度（绘制层的去无边色块 pal_fuse 用它，提取本身不看）
-    mark_support(extraction["boundaries"], final, plab if praw is None else np.asarray(praw, np.float32), ink)
+    mark_support(extraction["boundaries"], final, plab if praw is None else np.asarray(praw, np.float32), ink, weak_edges)
     # 每个区域的纹理强度（与合并时的纹理判据同一取法，归一到 [0, 1]）：绘制层的去无边色块按它放宽纹理区的碎块（pal_tex），提取本身不看
     mark_texture(extraction["regions"], final, tex_field, opts)
     if texture.enabled(opts):
@@ -491,7 +496,48 @@ _EDGE_DE = 0.03  # 边界两侧（法向各约 5 像素处）原图色差至少�
 _EDGE_ALONG = 0.015  # 取样窗口沿边界方向的长度（占长边，至少 9 像素）：把细纹理平均掉，只留两侧的系统性差别
 
 
-def mark_support(boundaries: list, labels: np.ndarray, img: np.ndarray, ink: np.ndarray | None) -> None:
+def _weak_material_edges(lab: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """按横、纵邻接方向寻找弱色度台阶。窄、宽采样应看到方向和幅度一致的色差。"""
+    long_side = max(lab.shape[:2])
+    near = max(2, round(0.004 * long_side))
+    far = near * 2 + 1
+    along = max(5, round(0.009 * long_side)) | 1
+    hits = []
+    for source in (lab, lab.transpose(1, 0, 2)):
+        width = source.shape[1]
+        result = np.zeros((source.shape[0], width - 1), bool)
+        hits.append(result)
+        if width < 2 * (far + 1):
+            continue
+        smooth = cv2.blur(source, (3, along), borderType=cv2.BORDER_REFLECT)
+        inner_left = smooth[:, far - near : width - far - near]
+        inner_right = smooth[:, far + near : width - far + near]
+        outer_left = smooth[:, : width - 2 * far]
+        outer_right = smooth[:, 2 * far :]
+
+        def chroma_step(left, right):
+            # 线性光照倍增会同比缩放 L、a、b。只保留无法用该比例解释的色度变化。
+            relative_light = (right[..., :1] - left[..., :1]) / np.maximum(right[..., :1] + left[..., :1], 0.12)
+            return right[..., 1:] - left[..., 1:] - relative_light * (right[..., 1:] + left[..., 1:])
+
+        fine, coarse = chroma_step(inner_left, inner_right), chroma_step(outer_left, outer_right)
+        fine2 = np.einsum("...c,...c->...", fine, fine)
+        coarse2 = np.einsum("...c,...c->...", coarse, coarse)
+        dot = np.einsum("...c,...c->...", fine, coarse)
+        result[:, far - 1 : width - far - 1] = (
+            (fine2 >= 0.012**2) & (fine2 >= 0.49 * coarse2) & (coarse2 >= 0.49 * fine2)
+            & (dot > 0) & (dot * dot >= 0.85**2 * fine2 * coarse2)
+        )
+    return hits[0], hits[1].T
+
+
+def mark_support(
+    boundaries: list,
+    labels: np.ndarray,
+    img: np.ndarray,
+    ink: np.ndarray | None,
+    weak_edges: tuple[np.ndarray, np.ndarray] | None = None,
+) -> None:
     """在提取信息的边界上记真实边缘的支持（原地修改）：edge_px 为边界的像素对数，supported_px 为其中有支持的个数，
     support 为两者之比。一个像素对有支持：原图（σ 为长边 0.2% 的高斯平滑）在边界法向两侧各约 5 像素处的窗口均值
     （法向 5 像素 × 切向 max(9, 长边 1.5%) 像素）色差不小于 _EDGE_DE，或者几个像素内压着线稿。
@@ -524,6 +570,8 @@ def mark_support(boundaries: list, labels: np.ndarray, img: np.ndarray, ink: np.
         else:
             p, q = (np.clip(ys - s + 1, 0, height - 1), xs), (np.clip(ys + s, 0, height - 1), xs)
         ok = np.sqrt(((box[p] - box[q]) ** 2).sum(axis=1)) >= _EDGE_DE
+        if weak_edges is not None:
+            ok |= weak_edges[1 - axis][ys, xs]
         if near is not None:
             ok |= near[ys, xs]
         lo = np.minimum(a[ys, xs], b[ys, xs]).astype(np.int64)
@@ -560,9 +608,9 @@ def _class_colors(ana: np.ndarray, classes: np.ndarray) -> np.ndarray:
 
 class _Graph:
     """每块记面积、去纹理图颜色和（paint）、原图颜色和（col，比颜色用）、主体度和、纹理和、所含格子平均色的包围盒（lo、hi）；
-    每对相邻块记 [共享边界长度, 其中落在线稿上的长度, 近边带样本数, {块: 近边带去纹理图颜色和}]。"""
+    每对相邻块记 [共享边界长度, 其中落在线稿上的长度, 近边带样本数, {块: 近边带去纹理图颜色和}, 弱材质边长度]。"""
 
-    def __init__(self, cells, paint, col, sal, tex, ink, opts):
+    def __init__(self, cells, paint, col, sal, tex, ink, opts, weak_edges=None):
         n = int(cells.max()) + 1
         self.n = n
         self.opts = opts
@@ -580,27 +628,32 @@ class _Graph:
         self.alive = n
         self.adj: list[dict[int, list]] = [dict() for _ in range(n)]
         self.raw_pairs: dict = {}
-        keys, dam_hits = [], []
-        for a, b, na, nb in ((cells[:, :-1], cells[:, 1:], ink[:, :-1], ink[:, 1:]), (cells[:-1, :], cells[1:, :], ink[:-1, :], ink[1:, :])):
+        keys, dam_hits, weak_hits = [], [], []
+        sides = ((cells[:, :-1], cells[:, 1:], ink[:, :-1], ink[:, 1:]),
+                 (cells[:-1, :], cells[1:, :], ink[:-1, :], ink[1:, :]))
+        for axis, (a, b, na, nb) in enumerate(sides):
             mask = a != b
             lo = np.minimum(a[mask], b[mask]).astype(np.int64)
             hi = np.maximum(a[mask], b[mask]).astype(np.int64)
             keys.append(lo * n + hi)
             dam_hits.append((na[mask] | nb[mask]).astype(np.float64))
+            if weak_edges is not None:
+                weak_hits.append(weak_edges[axis][mask])
         key = np.concatenate(keys) if keys else np.zeros(0, np.int64)
         dam = np.concatenate(dam_hits) if dam_hits else np.zeros(0)
         uniq, inv = np.unique(key, return_inverse=True)
         length = np.bincount(inv, minlength=len(uniq)).astype(np.float64)
         dam_len = np.bincount(inv, weights=dam, minlength=len(uniq))
+        weak_len = np.bincount(inv, weights=np.concatenate(weak_hits), minlength=len(uniq)) if weak_hits else np.zeros(len(uniq))
         # 近边带颜色和（去纹理图）：量「边界上有没有真实的边」
         bands = _band_sums(cells, np.ascontiguousarray(paint, np.float32))
         for k, item in enumerate(uniq.tolist()):
             lo, hi = item // n, item % n
             band = bands.get((lo, hi))
             if band is None:
-                rec = [float(length[k]), float(dam_len[k]), 0.0, {}]
+                rec = [float(length[k]), float(dam_len[k]), 0.0, {}, float(weak_len[k])]
             else:
-                rec = [float(length[k]), float(dam_len[k]), band[0], {lo: np.asarray(band[1]), hi: np.asarray(band[2])}]
+                rec = [float(length[k]), float(dam_len[k]), band[0], {lo: np.asarray(band[1]), hi: np.asarray(band[2])}, float(weak_len[k])]
             self.adj[lo][hi] = rec
             self.adj[hi][lo] = rec
             self.raw_pairs[(lo, hi)] = (self.step(lo, hi), float(dam_len[k]) / max(float(length[k]), 1.0), float(length[k]))
@@ -628,6 +681,16 @@ class _Graph:
     def edge_ratio(self, r: int, s: int) -> float:
         """贴边色差 / 平均色差：渐变被切开时远小于 1，真实的边接近或大于 1。"""
         return self.step(r, s) / max(self.merge_de(r, s), 1e-6)
+
+    def material_edge(self, r: int, s: int) -> bool:
+        length, _, _, _, weak = self.adj[r][s]
+        return weak >= max(12.0, 0.55 * length)
+
+    def _color_key(self, r: int, s: int) -> float:
+        de = self.merge_de(r, s)
+        if self.material_edge(r, s):
+            de += 0.07 * (float(self.opts["ts_ab_weight"]) - 1.0)
+        return de
 
     def saliency(self, r: int) -> float:
         return self.sal[r] / max(self.area[r], 1.0)
@@ -669,12 +732,12 @@ class _Graph:
             moved = {r: sides[s], other: sides[other]} if sides else {}
             prev = self.adj[r].get(other)
             if prev is None:
-                merged = [item[0], item[1], item[2], moved]
+                merged = [item[0], item[1], item[2], moved, item[4]]
             else:
                 both = dict(prev[3])
                 for key, val in moved.items():
                     both[key] = val if key not in both else both[key] + val
-                merged = [prev[0] + item[0], prev[1] + item[1], prev[2] + item[2], both]
+                merged = [prev[0] + item[0], prev[1] + item[1], prev[2] + item[2], both, prev[4] + item[4]]
             self.adj[r][other] = merged
             self.adj[other][r] = merged
         self.adj[s] = {}
@@ -717,6 +780,8 @@ class _Graph:
 
     def _band_fits(self, r: int, s: int) -> bool:
         """并完之后一块里各格子平均色的跨度不超过 ts_band_span（整块涂平均色仍不失真）。"""
+        if self.material_edge(r, s):
+            return False
         ext = np.maximum(self.hi[r], self.hi[s]) - np.minimum(self.lo[r], self.lo[s])
         return float(np.sqrt((ext * ext).sum())) <= float(self.opts["ts_band_span"])
 
@@ -731,7 +796,7 @@ class _Graph:
         """相邻两块原图平均色的色差（merge_de）不到 ts_merge 就并，从最近的一对开始，合并后更新平均色。"""
         if float(self.opts["ts_merge"]) <= 0:
             return
-        self._greedy(self.merge_de, float(self.opts["ts_merge"]) + 1e-12)
+        self._greedy(self._color_key, float(self.opts["ts_merge"]) + 1e-12)
 
     # -- 碎块
 
@@ -743,7 +808,7 @@ class _Graph:
         best, best_cost = None, math.inf
         perim = sum(rec[0] for rec in self.adj[r].values())
         for other, rec in self.adj[r].items():
-            cost = self.merge_de(r, other) / math.sqrt(rec[0] / max(perim, 1.0) + 0.05)
+            cost = self._color_key(r, other) / math.sqrt(rec[0] / max(perim, 1.0) + 0.05)
             if cost < best_cost:
                 best, best_cost = other, cost
         return best
@@ -774,7 +839,7 @@ class _Graph:
         sal = max(self.saliency(r), self.saliency(s))
         rec = self.adj[r][s]
         lined = rec[1] / max(rec[0], 1.0)
-        de = self.merge_de(r, s)
+        de = self._color_key(r, s)
         return de * de * math.sqrt(hm) * (1.0 + float(self.opts["ts_cap_sal"]) * sal) * (1.0 + float(self.opts["ts_cap_ink"]) * lined)
 
     def merge_cap(self, target: int) -> None:

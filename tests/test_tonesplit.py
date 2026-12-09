@@ -5,7 +5,8 @@ import numpy as np
 from color_space import srgb_to_oklab
 from stage3 import parse_params
 from stage3.material import build as build_material
-from stage3.tonesplit import TS_DEFAULTS, build, reference_chain
+from stage3.palette import fuse
+from stage3.tonesplit import TS_DEFAULTS, _weak_material_edges, build, reference_chain
 
 
 def _params(**extra):
@@ -113,6 +114,33 @@ def test_close_colours_of_different_hue_stay_apart():
     sal = np.zeros((h, w), np.float32)
     assert build(lab, sal, [], _params())["region_count"] == 2
     assert build(lab, sal, [], _params(ts_ab_weight=1.0))["region_count"] == 1
+
+
+def test_weak_material_step_survives_band_and_palette_fusion():
+    h, w = 112, 160
+    lab = np.empty((h, w, 3), np.float32)
+    lab[:, : w // 2] = (0.60, 0.012, 0.025)
+    lab[:, w // 2 :] = (0.608, 0.034, 0.025)
+    sal = np.zeros((h, w), np.float32)
+    params = _params()
+    old = build(lab, sal, [], {**params, "preset": "faithful"})
+    assert old["region_count"] == 1
+    for preset in ("illustration", "flat"):
+        part = build(lab, sal, [], {**params, "preset": preset})
+        part = fuse(part, params["pal_fuse"], params["pal_tex"])
+        assert part["labels"][h // 2, w // 4] != part["labels"][h // 2, w * 3 // 4]
+        for x in (w // 4, w * 3 // 4):
+            assert np.allclose(part["fill"][part["labels"][h // 2, x]], lab[h // 2, x], atol=1e-5)
+
+
+def test_weak_material_step_rejects_light_changes_and_fine_texture():
+    h, w = 112, 160
+    yy, xx = np.mgrid[:h, :w]
+    illumination = 0.75 + 0.2 * xx / w + 0.18 * (xx >= w // 2)
+    material = np.array([0.60, 0.05, 0.03], np.float32)
+    lab = (illumination[..., None] * material).astype(np.float32)
+    lab[..., 1] += 0.035 * (1 - 2 * ((yy + xx) % 2))
+    assert all(not edges.any() for edges in _weak_material_edges(lab))
 
 
 def test_region_count_follows_the_picture():
