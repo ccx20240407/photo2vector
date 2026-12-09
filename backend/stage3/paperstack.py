@@ -119,13 +119,22 @@ def assemble(shapes: list[dict], strokes: list[dict], params: dict, size: tuple[
     show_strokes = bool(params.get("show_strokes", True)) and params.get("line_color_mode") != "none"
     lines = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" width="{width}" height="{height}">',
+    ]
+    gradients = {shape["gradient_id"]: shape["gradient"] for shape in shapes if "gradient" in shape}
+    if gradients:
+        lines.append("<defs>")
+        for ident, ((x1, y1), (x2, y2), first, last) in sorted(gradients.items()):
+            lines.append(
+                f'<linearGradient id="ramp{ident}" gradientUnits="userSpaceOnUse" '
+                f'x1="{x1:.3f}" y1="{y1:.3f}" x2="{x2:.3f}" y2="{y2:.3f}">'
+                f'<stop offset="0" stop-color="{first}"/><stop offset="1" stop-color="{last}"/>'
+                f'</linearGradient>'
+            )
+        lines.append("</defs>")
+    lines.extend([
         f'<g id="bg-shapes" display="{_display(show_bg)}">',
         f'<rect id="canvas-ground" x="0" y="0" width="{width}" height="{height}" fill="{ground}"/>',
-    ]
-    clips = {shape["clip_id"]: shape["clip_commands"] for shape in shapes if "clip_id" in shape}
-    if clips:
-        definitions = [f'<clipPath id="sg{id_}"><path d="{_d(commands)}"/></clipPath>' for id_, commands in clips.items()]
-        lines.insert(1, "<defs>" + "".join(definitions) + "</defs>")
+    ])
     for shape in buckets["bg"]:
         lines.append(_fill_path(shape))
     lines.append("</g>")
@@ -175,19 +184,11 @@ def rasterize(
                 if len(poly) >= 3
             ]
             if cnts:
-                if "clip_commands" in shape:
-                    mask = np.zeros_like(cover)
-                    clip = np.zeros_like(cover)
-                    clipping = [np.round(poly).astype(np.int32).reshape(-1, 1, 2)
-                                for poly in _polygons(shape["clip_commands"], 1.35) if len(poly) >= 3]
-                    cv2.fillPoly(mask, cnts, 1)
-                    cv2.fillPoly(clip, clipping, 1)
-                    active = (mask & clip) > 0
-                    canvas[active] = color
-                    cover[active] = 1
+                if "gradient" in shape:
+                    _raster_gradient(canvas, cnts, shape["gradient"])
                 else:
                     cv2.fillPoly(canvas, cnts, color.tolist())
-                    cv2.fillPoly(cover, cnts, 1)
+                cv2.fillPoly(cover, cnts, 1)
     if draw_strokes:
         # 描线模式的线：按 SVG 的像素中心约定、4 倍超采样画（线宽是小数，线又粗又黑，取整会让预览和导出差半个像素）
         outline = [stroke for stroke in strokes if stroke.get("mode") == "outline"]
@@ -205,6 +206,24 @@ def rasterize(
                 cv2.polylines(canvas, [cnt], bool(stroke["closed"]), color.tolist(), width_px, cv2.LINE_AA)
     coverage = float(cover.mean()) if cover.size else 1.0
     return canvas, coverage
+
+
+def _raster_gradient(canvas, contours, gradient):
+    (x1, y1), (x2, y2), first, last = gradient
+    height, width = canvas.shape[:2]
+    x, y, w, h = cv2.boundingRect(np.concatenate(contours))
+    lo_x, lo_y = max(0, x), max(0, y)
+    hi_x, hi_y = min(width, x+w), min(height, y+h)
+    if hi_x <= lo_x or hi_y <= lo_y:
+        return
+    mask = np.zeros((hi_y-lo_y, hi_x-lo_x), dtype=np.uint8)
+    shift = np.array([lo_x, lo_y], dtype=np.int32)
+    cv2.fillPoly(mask, [contour-shift for contour in contours], 1)
+    ys, xs = np.nonzero(mask)
+    dx, dy = x2-x1, y2-y1
+    weights = np.clip(((xs+lo_x+0.5-x1)*dx+(ys+lo_y+0.5-y1)*dy)/(dx*dx+dy*dy), 0, 1)
+    start, stop = _hex_rgb(first).astype(float), _hex_rgb(last).astype(float)
+    canvas[ys+lo_y, xs+lo_x] = np.round(start+(stop-start)*weights[:, None]).astype(np.uint8)
 
 
 def _supersampled_strokes(canvas: np.ndarray, strokes: list[dict], factor: int = 4) -> None:
@@ -727,8 +746,13 @@ def _plain_anchors(anchors: list[dict]) -> list[dict]:
 
 
 def _fill_path(shape: dict) -> str:
-    clip = f' clip-path="url(#sg{shape["clip_id"]})"' if "clip_id" in shape else ""
-    return f'<path id="sh{shape["id"]}" d="{_d(shape["commands"])}" fill="{shape["fill"]}"{clip}/>'
+    color = shape["fill"]
+    palette = ""
+    if "gradient" in shape:
+        palette = f' data-palette-fill="{color}"'
+        color = f'url(#ramp{shape["gradient_id"]})'
+    return f'<path id="sh{shape["id"]}" d="{_d(shape["commands"])}" fill="{color}"{palette}/>'
+
 
 
 def _stroke_path(stroke: dict, mode: str) -> str:

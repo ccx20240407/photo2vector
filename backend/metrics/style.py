@@ -7,12 +7,13 @@
 from __future__ import annotations
 
 import math
+import xml.etree.ElementTree as ET
 
 import cv2
 import numpy as np
 from PIL import ImageColor
 
-from metrics import svggeom
+from metrics import render as svg_render, svggeom
 from metrics.boundary import FILL_EDGE_DE, thin, tolerance
 from metrics.color import delta_e, to_lab
 
@@ -514,8 +515,6 @@ def stroke_alignment(boundary_mask: np.ndarray, stroke_cover: np.ndarray, size: 
 
 
 def flatness(svg_text: str, els: list[dict]) -> dict:
-    import xml.etree.ElementTree as ET
-
     counts = {"gradients": 0, "filters": 0, "masks": 0, "patterns": 0, "images": 0}
     for node in ET.fromstring(svg_text).iter():
         if not isinstance(node.tag, str):
@@ -580,6 +579,23 @@ def _raster_lines(lab: np.ndarray, size: tuple[int, int]) -> dict:
 # ====================== 汇总 ======================
 
 
+def _palette_image(svg_text: str, size: tuple[int, int]) -> np.ndarray | None:
+    """Count the designed fills of gradient paths while retaining spatial scores."""
+    if "data-palette-fill=" not in svg_text:
+        return None
+    root = ET.fromstring(svg_text)
+    changed = False
+    for node in root.iter():
+        color = node.get("data-palette-fill", "")
+        if node.get("fill", "").startswith("url(") and _rgb(color) is not None:
+            node.set("fill", color)
+            changed = True
+    if not changed:
+        return None
+    snapshot = svg_render.shapes_only(ET.tostring(root, encoding="unicode"))
+    return svg_render.render(snapshot, size, crisp=True)
+
+
 def style_metrics(svg_text: str, size: tuple[int, int], reference: np.ndarray, crisp_shapes: np.ndarray,
                   crisp_full: np.ndarray, full: np.ndarray, ink_skel: np.ndarray | None = None) -> tuple[dict, dict]:
     """返回 (style 指标块, 附带图像)。reference 为平滑原图（float [0,1]，画布尺寸）。"""
@@ -628,6 +644,13 @@ def style_metrics(svg_text: str, size: tuple[int, int], reference: np.ndarray, c
         "flat": flatness(svg_text, els),
         "raster": raster_style(full),
     }
+    designed = _palette_image(svg_text, size)
+    if designed is not None:
+        _, designed_lab, designed_counts = render_palette(designed)
+        record["designed_palette"] = {
+            "fills": int(len(designed_counts)),
+            **palette_structure(designed_lab, designed_counts.astype(np.float64)),
+        }
     return record, {"false_contour": false_contour_panel(reference, crisp_shapes, maps)}
 
 
