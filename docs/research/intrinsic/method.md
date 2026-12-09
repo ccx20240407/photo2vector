@@ -21,3 +21,21 @@ python docs/research/intrinsic/show_layers.py samples/commons_gambian_portrait.p
 ```
 
 理论背景包括 Land 与 McCann 对相对亮度的研究、Finlayson 等对阴影与颜色不变量的研究，以及 Farbman 等对保边多尺度分解的研究。它们说明了各类分解所依赖的假设。[Retinex](https://doi.org/10.1364/JOSA.61.000001) · [On the Removal of Shadows from Images](https://doi.org/10.1109/TPAMI.2005.229) · [Edge-Preserving Decompositions](https://www.cs.huji.ac.il/~danix/epd/)
+
+## 复现一轮
+
+在仓库根目录运行。以下以第三轮为例，`--code` 指定该轮的后端源码，`--corpus` 指向含有本次 32 张样本的仓库。每张输入先走正常的图像分析和笔画提取，再用两种预设生成 SVG。颜色、几何和描线的评分取自项目的 `run_metrics.py`。需要安装后端与开发依赖。
+
+```bash
+rev=$(git rev-parse f7fb53d)
+mkdir -p outputs/replay/source-r03
+git archive "$rev" | tar -x -C outputs/replay/source-r03
+python docs/research/intrinsic/evaluate.py \
+  --code outputs/replay/source-r03 --corpus . --out outputs/replay/r03 \
+  --revision "$rev" --cache outputs/replay/preprocessing --jobs 3 --reuse-extraction
+python backend/run_contour_probes.py docs/research/intrinsic/diagnostic-curves.json \
+  --run illustration=outputs/replay/r03/illustration --run flat=outputs/replay/r03/flat \
+  --out outputs/replay/r03-probes.json
+```
+
+提取缓存只复用输入、预处理参数、软件版本与相关源码摘要一致的计算。对比时按 SVG 和源文件的 SHA-256 校验产物。计时受机器与缓存命中影响，未用于挑选画风。
