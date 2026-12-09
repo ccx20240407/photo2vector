@@ -11,7 +11,7 @@ import numpy as np
 
 from color_space import srgb_to_oklab
 from stage3 import arcs as arc_geometry
-from stage3 import autoselect
+from stage3 import autoselect, surface_groups
 from stage3 import detail as detail_layer
 from stage3.edge_routing import dam_polylines, measure, select, stroke_hex
 from stage3.material import MT_DEFAULTS
@@ -77,6 +77,8 @@ DEFAULTS = {
     **OUTLINE_DEFAULTS,
     # 细节层（F-1）画到第几层：0 只画基础色块，1 加细节，2 再加细节的细节；去掉的细节露出父区域的颜色，不必重新提取
     "detail_level": 2,
+    # 在大主体色面内分配有限的附加色面，启用时提取需保留原图 OKLab。
+    "surface_groups": 0,
     # 预设：成套的参数，见 PRESETS；显式给出的参数优先于预设。
     "preset": "faithful",
 }
@@ -87,7 +89,7 @@ DEFAULTS = {
 _ILLUSTRATION = {"partition_mode": "tone", "palette_mode": "design", "line_mode": "outline", "line_color": "auto",
                  # 色调分离的细区域最多 200 块（合并按代价，主体、压线的难并）：最碎的几张（潮玩的迷彩、沙发、豹头骨）先在提取时收一些
                  "ts_max_regions": 200,
-                 "ts_barrier": 0.012,
+                 "ts_barrier": 0.012, "surface_groups": 3,
                  # 光滑轮廓（F-2）：标签图上保面积的阈值动力学抹平锯齿（tidy_scale 是「多光滑」的滑杆），
                  # 规整尺度 6、细结构保护放宽；无支持的边界再放宽规整（D-3′），隐藏段拉直
                  "tidy_scale": 4.0, "geo_scale": 6.0, "tidy_fit_thin": 1.2, "tidy_boost": 0.6, "tidy_hidden": 1,
@@ -182,13 +184,14 @@ _RANGES = {
     **TN_RANGES,
     **LC_RANGES,
     "detail_level": (0, 2),
+    "surface_groups": (0, 4),
     **PAL_RANGES,
     **OUTLINE_RANGES,
     **TIDY_RANGES,
 }
 
 _INTS = {"palette_k", "rd_regions", "rd_palette", "rd_seeds", "rd_refine", "rd_min_regions",
-         "shade_levels", "mt_seed_regions", "mt_min_regions", "mt_max_regions", "mt_max_shapes", "mt_refine", *PAL_INTS, *TIDY_INTS, *DT_INTS, *TS_INTS, "detail_level"}
+         "shade_levels", "mt_seed_regions", "mt_min_regions", "mt_max_regions", "mt_max_shapes", "mt_refine", *PAL_INTS, *TIDY_INTS, *DT_INTS, *TS_INTS, "detail_level", "surface_groups"}
 
 _LOCK = threading.Lock()
 _SALIENCY: OrderedDict[tuple, np.ndarray] = OrderedDict()
@@ -269,7 +272,7 @@ def illustrate(
 # 判据：只改这个参数，提取的结果会不会变。分区（含旧分区的 palette_k、bg_simplify 等）是提取；
 # 配色、几何、描线、显示开关是绘制。preset 是两层参数的成套组合，两边都不算。
 EXTRACT_KEYS = frozenset(
-    {"partition_mode", "palette_k", "bg_simplify", "fg_detail", "dust_scale", "albedo_group", "shade_threshold"}
+    {"partition_mode", "palette_k", "bg_simplify", "fg_detail", "dust_scale", "albedo_group", "shade_threshold", "surface_groups"}
     | set(RD_DEFAULTS)
     | set(MT_DEFAULTS)
     | set(TS_DEFAULTS)
@@ -335,6 +338,8 @@ def extract(
         "extract_params": {key: user[key] for key in user if key in EXTRACT_KEYS or key == "preset"},
         # 是否给了原图（material 分区用它统计区域颜色，也是几何缓存键的一部分）
         "raw": source_rgb is not None,
+        **({"surface_source": _source_lab(source_rgb, (work_w, work_h))}
+           if source_rgb is not None and user["surface_groups"] else {}),
         # 缓存键；load_scene 后清空（磁盘上的场景不与进程内缓存挂钩）
         "source_key": source_key,
         "paths_key": paths_key,
@@ -392,6 +397,17 @@ def draw(scene: dict, params: dict | None = None) -> dict:
     shapes, ground, shape_stats, arc_data, hits["geometry"] = _geometry(
         partition, user, (disp_w, disp_h), source_key, paths_key, work_size, scene["raw"], lab
     )
+    group_stats = []
+    if user["surface_groups"]:
+        shapes, group_stats = surface_groups.paint_groups(
+            shapes, partition, scene.get("surface_source", lab), (disp_w, disp_h), user["surface_groups"]
+        )
+        if group_stats:
+            shape_stats = {
+                "shape_count": {"bg": sum(shape["group"] == "bg" for shape in shapes),
+                                "fg": sum(shape["group"] != "bg" for shape in shapes)},
+                "shape_anchors": sum(len(shape["anchors"]) for shape in shapes),
+            }
     geometry_ms = (time.perf_counter() - t0) * 1000.0
     kept = select(measured, float(user["solid_line_gate"]), (disp_w, disp_h))
     mode = user["line_color_mode"]
@@ -453,6 +469,8 @@ def draw(scene: dict, params: dict | None = None) -> dict:
     }
     extraction = partition.get("extraction")
     if extraction is not None:
+        if group_stats:
+            extraction = {**extraction, "surface_groups": group_stats}
         stats["materials"] = extraction["materials"]
         stats["shade_parts"] = extraction["shade_parts"]
         stats["details"] = int(extraction.get("details", 0))

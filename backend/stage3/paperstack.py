@@ -122,6 +122,10 @@ def assemble(shapes: list[dict], strokes: list[dict], params: dict, size: tuple[
         f'<g id="bg-shapes" display="{_display(show_bg)}">',
         f'<rect id="canvas-ground" x="0" y="0" width="{width}" height="{height}" fill="{ground}"/>',
     ]
+    clips = {shape["clip_id"]: shape["clip_commands"] for shape in shapes if "clip_id" in shape}
+    if clips:
+        definitions = [f'<clipPath id="sg{id_}"><path d="{_d(commands)}"/></clipPath>' for id_, commands in clips.items()]
+        lines.insert(1, "<defs>" + "".join(definitions) + "</defs>")
     for shape in buckets["bg"]:
         lines.append(_fill_path(shape))
     lines.append("</g>")
@@ -171,8 +175,19 @@ def rasterize(
                 if len(poly) >= 3
             ]
             if cnts:
-                cv2.fillPoly(canvas, cnts, color.tolist())
-                cv2.fillPoly(cover, cnts, 1)
+                if "clip_commands" in shape:
+                    mask = np.zeros_like(cover)
+                    clip = np.zeros_like(cover)
+                    clipping = [np.round(poly).astype(np.int32).reshape(-1, 1, 2)
+                                for poly in _polygons(shape["clip_commands"], 1.35) if len(poly) >= 3]
+                    cv2.fillPoly(mask, cnts, 1)
+                    cv2.fillPoly(clip, clipping, 1)
+                    active = (mask & clip) > 0
+                    canvas[active] = color
+                    cover[active] = 1
+                else:
+                    cv2.fillPoly(canvas, cnts, color.tolist())
+                    cv2.fillPoly(cover, cnts, 1)
     if draw_strokes:
         # 描线模式的线：按 SVG 的像素中心约定、4 倍超采样画（线宽是小数，线又粗又黑，取整会让预览和导出差半个像素）
         outline = [stroke for stroke in strokes if stroke.get("mode") == "outline"]
@@ -712,7 +727,8 @@ def _plain_anchors(anchors: list[dict]) -> list[dict]:
 
 
 def _fill_path(shape: dict) -> str:
-    return f'<path id="sh{shape["id"]}" d="{_d(shape["commands"])}" fill="{shape["fill"]}"/>'
+    clip = f' clip-path="url(#sg{shape["clip_id"]})"' if "clip_id" in shape else ""
+    return f'<path id="sh{shape["id"]}" d="{_d(shape["commands"])}" fill="{shape["fill"]}"{clip}/>'
 
 
 def _stroke_path(stroke: dict, mode: str) -> str:
