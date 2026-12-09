@@ -119,6 +119,11 @@ _STAGE3_CONTROLS = [
         "requires": {"partition_mode": ["tone", "auto"]},
     },
     {
+        "key": "gradients", "label": "连续光照渐变组数", "kind": "range", "step": 1, "advanced": True,
+        "hint": "用可编辑的双色 SVG 渐变表达天空、桌面等处的平缓光照。0 使用纯色，2 最多拟合两组。",
+        "requires": {"preset": ["illustration"], "line_mode": ["outline"]},
+    },
+    {
         "key": "pal_tex", "label": "纹理处并色", "kind": "range", "step": 0.5, "min": 0.0, "max": 6.0,
         "hint": "厚涂的笔触、毛毡、碎石这类有纹理的地方，纹理里的小块和分界处处「有边」，但那是纹理，不是物体的轮廓："
                 "两边都是纹理时，分界要几乎整条都有清楚的边才保留，纹理里与周围差不多的小块并掉。数值越大，纹理里的小块并得越多；0 关闭。"

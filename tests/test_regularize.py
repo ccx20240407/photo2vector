@@ -4,6 +4,7 @@ import math
 
 import cv2
 import numpy as np
+import pytest
 
 from stage3 import arcs as A
 from stage3 import paperstack as ps
@@ -73,6 +74,42 @@ def test_noisy_circle_becomes_circle_with_few_arcs():
     assert abs(radius.mean() - 60.0) < 1.0 and np.hypot(*(centre - 100.0)) < 1.0
 
 
+def test_curve_mode_fits_a_quarter_arc_and_preserves_an_l_corner():
+    angle = np.linspace(0, 0.5 * np.pi, 52)
+    samples = np.stack((22 * np.cos(angle), 22 * np.sin(angle)), axis=1)
+    fitter = R.SpanFitter({**R.REG_DEFAULTS, "geo_curved": True})
+    pieces = fitter.fit(samples, np.full(len(samples), 1.2))
+    assert len(pieces) == 1 and pieces[0]["kind"] == "C"
+    assert R._cubic_dist(samples, pieces[0]).max() < 0.8
+
+    side = np.arange(22, dtype=np.float64)
+    points = np.column_stack((np.r_[side, np.full(21, 21.0)], np.r_[np.zeros(22), side[1:]]))
+    corners = A._corners(points, False, 8, 70.0)
+    verified = R._persistent_corners(points, corners, False, 8, 70.0)
+    assert np.flatnonzero(verified).tolist() == [21]
+    theta = np.linspace(0, 2.0 * np.pi, 48, endpoint=False)
+    ring = np.column_stack((12 * np.cos(theta), 12 * np.sin(theta)))
+    broad_turns = A._corners(ring, True, 13, 70.0)
+    assert broad_turns.any()
+    assert not R._persistent_corners(ring, broad_turns, True, 13, 70.0).any()
+
+
+def test_curve_mode_keeps_a_smooth_closed_seam_and_coverage():
+    y, x = np.mgrid[:100, :100]
+    labels = (((x - 50) / 26)**2 + ((y - 50) / 18)**2 < 1).astype(np.int32)
+    shapes, _, _, arcs = _build(labels, (100, 100), 2.0, geo_curved=True, geo_whole=False)
+    [loop] = [arc for arc in arcs["arcs"] if arc["closed"]]
+    cmds = loop["commands"]
+    assert cmds[1]["op"] == "C" and cmds[-2]["op"] == "C"
+    start = np.asarray(cmds[0]["p"])
+    into = start - np.asarray(cmds[-2]["h2"])
+    out = np.asarray(cmds[1]["h1"]) - start
+    assert float((into @ out) / (np.linalg.norm(into) * np.linalg.norm(out))) > 0.995
+
+    image = _render(shapes, (100, 100))
+    assert not np.any(np.all(image == GROUND, axis=-1))
+
+
 def test_noisy_square_becomes_four_exact_sides():
     side = np.linspace(0, 100, 50, endpoint=False)
     square = np.concatenate([
@@ -127,11 +164,12 @@ def test_bump_below_scale_removed_and_larger_kept():
     assert max_dev(14, 40) > 10.0  # 比尺度大的留下
 
 
-def test_thin_bar_survives_default_scale():
+@pytest.mark.parametrize("curved", [False, True])
+def test_thin_bar_survives_default_scale(curved):
     labels = np.zeros((160, 320), np.int32)
     labels[78:82, 20:300] = 1  # 4 像素宽的细条
     labels[82:, :] = 2
-    shapes, _g, _st, arcs = A.build_shapes(_partition(labels), 2.8, (320, 160), {"geo_scale": 4.0 * 1024 / 1024})
+    shapes, _g, _st, arcs = A.build_shapes(_partition(labels), 2.8, (320, 160), {"geo_scale": 4.0, "geo_curved": curved})
     bar = [arc for arc in arcs["arcs"] if 1 in (arc["left"], arc["right"])]
     # 细条上下两条边界都还在细条附近，没有交叉，面积大体保住
     pm = A.planar_map(labels)

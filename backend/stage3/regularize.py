@@ -35,6 +35,8 @@ REG_DEFAULTS = {
     "geo_area_loss": 0.2,
     # 交叉检查用取整到 0.01 后的坐标（与导出的 SVG 一致）；关掉时用未取整的坐标（旧行为）
     "geo_round_check": False,
+    # 插画拟合：按两种尺度辨别尖角，并让圆滑闭环在接缝处共用切向。
+    "geo_curved": False,
     # 容差下限（显示像素），裂缝链本身有半个像素的台阶
     "geo_tol_min": 1.0,
     # 小区域保护：容差不超过两侧区域面积开方的这个比例
@@ -325,6 +327,7 @@ class SpanFitter:
         self.rms = float(opts["geo_rms"])
         self.probe = 1
         self.max_span = 400
+        self.curved = bool(opts.get("geo_curved", False))
 
     # 直线方向吸附：水平/竖直及全局主方向
     def _snap(self, d: np.ndarray) -> list[np.ndarray]:
@@ -350,6 +353,9 @@ class SpanFitter:
         q = P[0].astype(np.float64)
         t = None if t0 is None else np.asarray(t0, np.float64)
         self.t_end = None if t_end is None else np.asarray(t_end, np.float64)
+        curve = self._continuous_curve(t) if self.curved else None
+        if curve is not None:
+            return [curve]
         while i < n - 1:
             prev = pieces[-1] if pieces else None
             best = self._step(i, q, t, prev, pieces, n - 1)
@@ -365,6 +371,29 @@ class SpanFitter:
         if self.merge_len > 0:
             pieces = self._merge(pieces, t0)
         return pieces
+
+    def _continuous_curve(self, start) -> dict | None:
+        """Try a compact curved span before splitting it into line and arc fragments."""
+        points = self.P
+        last = len(points) - 1
+        if not 9 <= last <= 130:
+            return None
+        step = max(2, min(last // 5, int(round(self.tan_k))))
+        t0 = _unit(points[step] - points[0]) if start is None else start
+        t1 = _unit(points[-1] - points[-1 - step]) if self.t_end is None else self.t_end
+        if t0 is None or t1 is None or not -0.35 < float(t0 @ t1) < 0.985:
+            return None
+        direct = _seg_dist(points, points[0], points[-1])
+        if float(direct.max()) <= max(0.75, 0.25 * self.tol.mean()):
+            return None
+        curve = _fit_cubic(points, points[0], t0, points[-1], t1)
+        if curve is None or not self._short(curve, 0, last):
+            return None
+        curve_d = _cubic_dist(points, curve)
+        if not self._within(curve_d, 0.80 * self.tol) or float(curve_d @ curve_d) > 0.45 * float(direct @ direct):
+            return None
+        curve["i0"], curve["i1"] = 0, last
+        return curve
 
     def _merge(self, pieces: list[dict], t0) -> list[dict]:
         """相邻两段能用一条两端切向不变的三次曲线放下时合并（至少一段是曲线，或两段都短）。"""
@@ -836,8 +865,10 @@ def regularize(pm: dict, labels: np.ndarray, scale: tuple[float, float], display
         s_arc = float(s_pt.mean()) if len(s_pt) else s_px
         arc_corner_k = corner_k if boost <= 0 else max(int(opts["arc_corner_k"]), int(round(float(opts["geo_corner_k"]) * s_arc / msc)))
         # 拐角窗口随尺度放大：比尺度小的台阶两个直角互相抵消，不算拐角
-        flags = _corners(raw, closed, arc_corner_k, float(opts["arc_corner_deg"]))
         raw64 = raw.astype(np.float64)
+        flags = _corners(raw, closed, arc_corner_k, float(opts["arc_corner_deg"]))
+        if opts.get("geo_curved", False) and flags.any():
+            flags = _persistent_corners(raw64, flags, closed, arc_corner_k, float(opts["arc_corner_deg"]))
         if float(opts.get("geo_corner_run", 0.0)) > 0 and flags.any():
             # 拐角与锯齿：真拐角是两段长而直的边之间的一次转折；锯齿是一串来回的小转折。两侧不够直的拐角不算
             run = max(arc_corner_k, int(round(float(opts["geo_corner_run"]) * s_arc / msc)))
@@ -965,6 +996,23 @@ def _true_corners(pts: np.ndarray, flags: np.ndarray, closed: bool, run: int, de
     return out
 
 
+def _persistent_corners(pts: np.ndarray, flags: np.ndarray, closed: bool, reach: int, angle: float) -> np.ndarray:
+    """Reject a broad-scale corner when the same bend is absent at a shorter reach."""
+    count = len(pts)
+    short = max(3, int(round(0.45 * reach)))
+    cos = math.cos(math.radians(0.70 * angle))
+    out = flags.copy()
+    for index in np.flatnonzero(flags):
+        offsets = np.arange(index - 2, index + 3)
+        if not closed:
+            offsets = offsets[(offsets >= short) & (offsets < count - short)]
+        left = pts[offsets % count] - pts[(offsets - short) % count]
+        right = pts[(offsets + short) % count] - pts[offsets % count]
+        length = np.linalg.norm(left, axis=1) * np.linalg.norm(right, axis=1)
+        out[index] = bool(np.any(np.sum(left * right, axis=1) < cos * length))
+    return out
+
+
 def _snap_ends(fit: dict, start, end) -> None:
     """弧的端点与交汇点的最终位置不一致时（旧拟合兜底等），把端点连同相邻控制柄平移过去。"""
     segs = fit["segs"]
@@ -1073,8 +1121,13 @@ def _fit_one(fitter: SpanFitter, item: _Prep, ends, t_start=None, t_end=None) ->
         local = sorted({0, len(ring) - 1, *[(int(p) - shift) % count for p in pins]})
         segs, kinds = _spans(fitter, ring, tol_r, local, None)
     else:
-        t0 = chain_tangents(ring[:-1], True, 3)[0]
-        segs, kinds = _spans(fitter, ring, tol_r, [0, len(ring) - 1], t0)
+        reach = max(3, min(len(ring) // 8, int(round(fitter.tan_k)))) if fitter.curved else 3
+        t0 = chain_tangents(ring[:-1], True, reach)[0]
+        if fitter.curved:
+            # 闭环只有一个 span，公共切向必须分别钉到首末端。
+            segs, kinds = _spans(fitter, ring, tol_r, [0, len(ring) - 1], None, t0, t0)
+        else:
+            segs, kinds = _spans(fitter, ring, tol_r, [0, len(ring) - 1], t0)
     segs[-1]["p"] = _xy(ring[0])
     return {"start": _xy(ring[0]), "segs": segs, "corners": corners, "kinds": kinds}
 

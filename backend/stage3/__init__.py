@@ -63,6 +63,7 @@ DEFAULTS = {
     "geo_scale": 5.0,
     # 全局对齐：近水平、近竖直、近平行的长直线对齐
     "geo_align": True,
+    "geo_curved": False,
     # 按证据整理边界（D-3′，只在 geometry_mode="arcs" 时起作用）：没有真实边缘支持的边界大胆概括，参数见 stage3/tidy.py；
     # tidy_scale=0（默认）关闭，输出与之前逐位相同
     **TIDY_DEFAULTS,
@@ -87,12 +88,12 @@ DEFAULTS = {
 # flat：无线平涂。提取层与 illustration 完全相同（同一份场景可以在两者之间直接重画），绘制层不描线。
 # T-4 起两个预设用色调分离分区（15 张样张色差都优于固有色分区）；固有色分区和按图自动选择（auto）仍可手动选。
 _ILLUSTRATION = {"partition_mode": "tone", "palette_mode": "design", "line_mode": "outline", "line_color": "auto",
-                 # 色调分离的细区域最多 200 块（合并按代价，主体、压线的难并）：最碎的几张（潮玩的迷彩、沙发、豹头骨）先在提取时收一些
-                 "ts_max_regions": 200,
+                 # 色调分离的细区域最多 175 块（合并按代价，主体、压线的难并）：最碎的几张（潮玩的迷彩、沙发、豹头骨）先在提取时收一些
+                 "ts_max_regions": 175, "geo_curved": True,
                  "ts_barrier": 0.012,
                  # 光滑轮廓（F-2）：标签图上保面积的阈值动力学抹平锯齿（tidy_scale 是「多光滑」的滑杆），
                  # 规整尺度 6、细结构保护放宽；无支持的边界再放宽规整（D-3′），隐藏段拉直
-                 "tidy_scale": 4.0, "geo_scale": 6.0, "tidy_fit_thin": 1.2, "tidy_boost": 0.6, "tidy_hidden": 1,
+                 "tidy_scale": 4.0, "geo_scale": 6.0, "tidy_fit_thin": 1.2, "tidy_boost": 0.8, "tidy_hidden": 1,
                  # 两轮提取（F-1）：固有色分区之后再提一层细节（含细节里的细节），参数见 stage3/detail.py
                  "dt_levels": 2,
                  # 分析用的影调校正（P-2）：明度中位数低于 0.40 的图按明度分布拉开有轮廓的暗部再分区、找细节，颜色取原图
@@ -107,7 +108,7 @@ _ILLUSTRATION = {"partition_mode": "tone", "palette_mode": "design", "line_mode"
                  "pal_tex": 1.0}
 PRESETS = {
     "faithful": {},
-    "illustration": {**_ILLUSTRATION, "gradients": 2},
+    "illustration": dict(_ILLUSTRATION),
     "flat": {**_ILLUSTRATION, "line_mode": "strokes", "line_color_mode": "none"},
 }
 
@@ -281,7 +282,7 @@ EXTRACT_KEYS = frozenset(
 DRAW_KEYS = frozenset(
     {
         "shape_fit_tol", "solid_line_gate", "line_color_mode", "show_bg_shapes", "show_fg_shapes", "show_strokes",
-        "geometry_mode", "geo_scale", "geo_align", "detail_level", "gradients",
+        "geometry_mode", "geo_scale", "geo_align", "geo_curved", "detail_level", "gradients",
     }
     | set(PAL_DEFAULTS)
     | set(OUTLINE_DEFAULTS)
@@ -367,7 +368,7 @@ def draw_params(scene: dict, params: dict | None = None) -> dict:
     bad = sorted(key for key in given if key in EXTRACT_KEYS or key == "preset")
     if bad:
         raise ValueError("draw 只接受绘制层参数，这些是提取层参数（要改请重新 extract）：" + ", ".join(bad))
-    return parse_params({**scene["params"], **given})
+    return parse_params({"geo_curved": False, "gradients": 0, **scene["params"], **given})
 
 
 def draw(scene: dict, params: dict | None = None) -> dict:
@@ -653,6 +654,7 @@ def _geometry(partition, params, display_size, source_key: str, paths_key: str, 
         params["geometry_mode"],
         round(float(params["geo_scale"]), 3),
         bool(params["geo_align"]),
+        bool(params["geo_curved"]),
         *tidy_key(params),
     )
     if source_key and paths_key:
@@ -665,7 +667,8 @@ def _geometry(partition, params, display_size, source_key: str, paths_key: str, 
         options = {"geo_scale": float(params["geo_scale"]), "geo_align": bool(params["geo_align"]),
                    "arc_tuck_simplify": bool(params["tidy_hidden"]), "geo_thin": float(params["tidy_fit_thin"]),
                    # 整理过的标签图交汇处常有近乎相切的弧：交叉检查按导出时取整后的坐标做（未整理时保持旧行为，输出逐位不变）
-                   "geo_round_check": float(params["tidy_scale"]) > 0}
+                   "geo_round_check": float(params["tidy_scale"]) > 0,
+                   "geo_curved": bool(params["geo_curved"])}
         if float(params["tidy_boost"]) > 0 and lab is not None:
             # 按证据放宽概括尺度：每段弧每个角点的边缘支持度（见 stage3/tidy.py）
             options["tidy_boost"] = float(params["tidy_boost"])
@@ -723,7 +726,7 @@ def _heatmap(saliency: np.ndarray, size: tuple[int, int]) -> np.ndarray:
 
 def _coerce(key: str, value, fallback):
     try:
-        if key in {"show_bg_shapes", "show_fg_shapes", "show_strokes", "geo_align"}:
+        if key in {"show_bg_shapes", "show_fg_shapes", "show_strokes", "geo_align", "geo_curved"}:
             if isinstance(value, str):
                 return value.strip().lower() in {"1", "true", "yes", "on"}
             return bool(value)
