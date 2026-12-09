@@ -220,6 +220,7 @@ export function Stage3Panel({
   }
   const current = meta.presets.find((item) => item.id === preset)
   const effective = (key: string) => {
+    if (key === "preset") return preset
     const control = meta.params.find((item) => item.key === key)
     return control ? stage3Value(control, preset, overrides) : undefined
   }

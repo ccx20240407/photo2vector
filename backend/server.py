@@ -102,6 +102,16 @@ _STAGE3_CONTROLS = [
         "requires": {"partition_mode": ["tone", "auto"]},
     },
     {
+        "key": "ts_diffuse_strength", "label": "分区时的光照校正", "kind": "range", "step": 0.01, "advanced": True,
+        "hint": "按估计的平缓光照调整分区。0 关闭，1 使用完整估计。可观察同一材质在明暗变化处如何分块。",
+        "requires": {"preset": ["illustration", "flat"], "partition_mode": ["tone", "auto"]},
+    },
+    {
+        "key": "ts_barrier", "label": "材质边界阈值", "kind": "range", "step": 0.001, "advanced": True,
+        "hint": "寻找两个尺度上都存在的颜色边界。较小的正值可保留较弱的材质交界，0 关闭。",
+        "requires": {"preset": ["illustration", "flat"], "partition_mode": ["tone", "auto"]},
+    },
+    {
         "key": "pal_fuse", "label": "平滑处并色", "kind": "range", "step": 0.005, "min": 0.0, "max": 0.15,
         "hint": "天空、墙面、桌面这类缓渐变上没有真实边缘的色带并成一块，小而与周围差不多的杂斑也并掉；"
                 "数值是并后的颜色最多偏离原来几块的颜色多少（OKLab 色差）。调大更平、色块更少，颜色更概括；0 关闭。"
