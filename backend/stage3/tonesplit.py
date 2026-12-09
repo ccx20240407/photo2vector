@@ -146,7 +146,7 @@ TS_RANGES = {
     "ts_total": (0, 2000),
 }
 TS_INTS = {"ts_blur_iters", "ts_zones", "ts_max_regions", "ts_shade_reserve", "ts_snap", "ts_total"}
-ILLUSTRATION_TONE_VERSION = 5
+ILLUSTRATION_TONE_VERSION = 6
 
 _TINY = 0.00002  # 量化后不到画布这么多的连通块直接归给最近的大块（只是去噪，不是取舍）
 
@@ -219,7 +219,10 @@ def build(
             split = smallest[cells] != largest[cells]
             if np.any(split):
                 components = _components(classes, _TINY * height * width)
-                refined = np.where(split, components + cell_count, cells)
+                # Tiny components can choose the same nearby component from
+                # different old cells. Scope new labels to their original cell.
+                scoped = components.astype(np.int64) * cell_count + cells
+                refined = np.where(split, scoped + cell_count, cells)
                 cells = _relabel(refined.ravel()).reshape(cells.shape)
             weak_edges = supported if weak_edges is None else tuple(a | b for a, b in zip(weak_edges, supported))
     cell_n = int(cells.max()) + 1

@@ -6,7 +6,7 @@ import numpy as np
 
 from stage3 import illustrate, parse_params
 from stage3.edge_routing import lab_to_hex
-from stage3.palette import _in_gamut, _retain_local_pigment, design
+from stage3.palette import _in_gamut, design
 
 W = 120
 
@@ -95,25 +95,6 @@ def test_small_vivid_region_kept_as_accent():
     entry = info["entries"][info["region_entry"][3]]
     assert entry["role"] == "accent"
     assert np.linalg.norm(np.asarray(out["fill"][3]) - np.asarray(colors[3])) < 0.03
-
-
-def test_local_pigment_reuses_a_swatch_without_moving_the_main_colour():
-    source = np.array([[0.74, 0.018, 0.048], [0.766, -0.009, 0.071],
-                       [0.40, 0.023, 0.037], [0.40, 0.024, 0.033]])
-    share = np.array([0.89, 0.003, 0.004, 0.103])
-    sal = np.full(4, 0.7)
-    entries = [{"lab": source[i].copy(), "weight": 0.0, "role": "lit", "family": 0, "step": 0} for i in (0, 2, 3)]
-    assigned = np.array([0, 0, 1, 2])
-    edges = [{"a": 0, "b": 1, "edge_px": 44, "supported_px": 0, "type": "material"}]
-    _retain_local_pigment(entries, assigned, source, share, share, sal, np.ones(4, bool), edges, lambda i, lab: True)
-    assert assigned.tolist() == [0, 0, 1, 2]
-    edges[0]["supported_px"] = 44
-    _retain_local_pigment(entries, assigned, source, share, share, sal, np.ones(4, bool), edges, lambda i, lab: True)
-    assert len(entries) == 3
-    assert assigned.tolist() == [0, 1, 2, 2]
-    assert np.allclose(entries[0]["lab"], source[0])
-    assert np.allclose(entries[1]["lab"][1:], source[1, 1:])
-    assert np.isclose(entries[1]["lab"][0], source[0, 0])
 
 
 def test_shade_colour_comes_from_parent():

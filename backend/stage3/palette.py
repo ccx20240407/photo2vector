@@ -189,7 +189,7 @@ def key(params: dict) -> tuple:
     cross = float(params.get("pal_fuse", 0.0)) > 0 and params.get("line_mode") != "outline"
     return tuple(
         params[name] if isinstance(params[name], str) else round(float(params[name]), 5) for name in PAL_DEFAULTS
-    ) + (bool(cross), params.get("preset") in {"illustration", "flat"})
+    ) + (bool(cross),)
 
 
 def design(partition: dict, params: dict) -> tuple[dict, dict | None]:
@@ -421,9 +421,6 @@ def design(partition: dict, params: dict) -> tuple[dict, dict | None]:
             # 重新分配会把同色化并好的相邻两块再分开：再同色化一次（细节、父区域照样要满足关系）
             _unify(entries, entry_of, color, weight, pairs, alive, faithful, float(opts["pal_keep_de"]), is_shade, parent, keeps,
                    lambda i, lab: related(i, lab) and ordered(i, lab))
-    if params.get("preset") in {"illustration", "flat"} and extraction is not None and int(opts["pal_accents"]) > 0:
-        _retain_local_pigment(entries, entry_of, color, share, weight, sal, lit & ~is_detail,
-                              extraction["boundaries"], held)
     fill = color.astype(np.float32)
     for i in np.where(alive)[0]:
         fill[i] = entries[entry_of[i]]["lab"]
@@ -1262,84 +1259,6 @@ def _accents(color, chroma, share, sal, weight, entries, entry_of, cand, opts) -
     for _score, i in sorted(scored, reverse=True)[:limit]:
         out[i] = True
     return out
-
-
-def _retain_local_pigment(entries, entry_of, color, share, weight, sal, surface, boundaries, held) -> None:
-    """Use an existing swatch for a lost pigment if its former members can move safely."""
-    contact = np.zeros(len(color), np.float64)
-    supported_hue = np.zeros(len(color), np.float64)
-    supported = np.zeros(len(color), np.float64)
-    chroma = np.linalg.norm(color[:, 1:], axis=1)
-    for edge in boundaries:
-        a, b = int(edge["a"]), int(edge["b"])
-        length = float(edge.get("edge_px", 0.0))
-        real = float(edge.get("supported_px", 0.0)) if edge["type"] != "shadow" else 0.0
-        step = _hue_component(color[a], color[b], chroma[a], chroma[b])
-        contact[[a, b]] += length
-        supported[[a, b]] += real
-        supported_hue[[a, b]] += real * min(step, 0.08)
-    live = np.unique(entry_of[entry_of >= 0])
-    members = {int(e): np.flatnonzero(entry_of == e) for e in live}
-    eligible = surface & (0.001 <= share) & (share <= _ACCENT_AREA) & (chroma >= 0.035) & (sal >= 0.42)
-    candidates = []
-    for i in np.flatnonzero(eligible):
-        if supported[i] < max(10.0, 0.70 * contact[i]) or supported_hue[i] < 0.022 * supported[i]:
-            continue
-        current = entries[entry_of[i]]["lab"]
-        if _hue_component(color[i], current, chroma[i], np.linalg.norm(current[1:])) < 0.014:
-            continue
-        lab = _gamut(np.array([current[0], *color[i, 1:]], np.float64))
-        gain = weight[i] * (_de(current, color[i])**2 - _de(lab, color[i])**2)
-        similar = np.linalg.norm(color[:, 1:] - color[i, 1:], axis=1) <= 0.018
-        if gain > 0 and share[similar & surface].sum() < 0.055 and held(i, lab):
-            candidates.append((gain, int(i), lab))
-    for gain, i, lab in sorted(candidates, key=lambda item: -item[0]):
-        current = int(entry_of[i])
-        if len(members[current]) == 1:
-            entries[current]["lab"] = lab
-            return
-        best = None
-        for donor in live:
-            former = members[donor]
-            if donor == current or entries[donor]["role"] != "lit" or share[former].sum() > _ACCENT_AREA:
-                continue
-            old = entries[donor]["lab"]
-            assigned = []
-            loss = 0.0
-            for j in former:
-                options = [(_de(color[j], entries[target]["lab"]), int(target)) for target in live
-                           if target != donor and entries[target]["role"] == "lit" and held(j, entries[target]["lab"])]
-                if not options:
-                    break
-                dist, target = min(options)
-                assigned.append(target)
-                loss += weight[j] * (dist**2 - _de(color[j], old)**2)
-            if len(assigned) != len(former) or loss >= gain or (best is not None and loss >= best[0]):
-                continue
-            entry_of[former] = assigned
-            entry_of[i] = donor
-            entries[donor]["lab"] = lab
-            valid = held(i, lab) and all(held(j, entries[target]["lab"]) for j, target in zip(former, assigned))
-            entries[donor]["lab"] = old
-            entry_of[i] = current
-            entry_of[former] = donor
-            if valid:
-                best = (loss, donor, assigned)
-        if best is not None:
-            _, donor, assigned = best
-            for j, target in zip(members[donor], assigned):
-                _move(entries, entry_of, weight, int(j), target)
-            entries[donor]["lab"] = lab
-            entries[donor]["family"] = entries[current]["family"]
-            entries[donor]["group"] = entries[current].get("group")
-            entries[donor]["step"] = entries[current]["step"]
-            _move(entries, entry_of, weight, i, donor)
-            return
-
-
-def _hue_component(a, b, chroma_a: float, chroma_b: float) -> float:
-    delta = a[1:] - b[1:]
-    return math.sqrt(max(0.0, float(delta @ delta) - (chroma_a - chroma_b)**2))
 
 
 def _hue_shift(color, fill, area, alive) -> dict:
