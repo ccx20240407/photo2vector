@@ -302,3 +302,17 @@ def test_watershed_recovers_rotated_material_boundary_without_splitting_noisy_ra
     rgb = render(svg, crisp=True)
     center = (rgb == rgb[190, 285]).all(axis=2)
     assert np.count_nonzero(ellipse & center) / np.count_nonzero(ellipse | center) > 0.98
+
+
+def test_watershed_leaves_neutral_multiplicative_light_step_to_tone_merge():
+    from stage3.region_barrier import overlay
+
+    height, width = 112, 160
+    base = np.array([0.60, 0.05, -0.03], dtype=np.float32)
+    lab = np.empty((height, width, 3), dtype=np.float32)
+    lab[:, : width // 2] = base
+    lab[:, width // 2 :] = base * 1.075
+    cells = np.zeros((height, width), dtype=np.int32)
+    classes, support = overlay(cells, lab, 0.012)
+    assert support is None
+    assert np.array_equal(classes, cells)

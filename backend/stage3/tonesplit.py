@@ -146,7 +146,7 @@ TS_RANGES = {
     "ts_total": (0, 2000),
 }
 TS_INTS = {"ts_blur_iters", "ts_zones", "ts_max_regions", "ts_shade_reserve", "ts_snap", "ts_total"}
-ILLUSTRATION_TONE_VERSION = 4
+ILLUSTRATION_TONE_VERSION = 5
 
 _TINY = 0.00002  # 量化后不到画布这么多的连通块直接归给最近的大块（只是去噪，不是取舍）
 
@@ -209,7 +209,18 @@ def build(
     if illustration_style and barrier > 0:
         classes, supported = region_barrier.overlay(cells, col, barrier)
         if supported is not None:
-            cells = _components(classes, _TINY * height * width)
+            # Reconnect only cells crossed by a watershed boundary. Reopening
+            # unchanged cells can split islands that snap had already assigned.
+            cell_count = int(cells.max()) + 1
+            smallest = np.full(cell_count, classes.max(), dtype=np.int64)
+            largest = np.zeros(cell_count, dtype=np.int64)
+            np.minimum.at(smallest, cells, classes)
+            np.maximum.at(largest, cells, classes)
+            split = smallest[cells] != largest[cells]
+            if np.any(split):
+                components = _components(classes, _TINY * height * width)
+                refined = np.where(split, components + cell_count, cells)
+                cells = _relabel(refined.ravel()).reshape(cells.shape)
             weak_edges = supported if weak_edges is None else tuple(a | b for a, b in zip(weak_edges, supported))
     cell_n = int(cells.max()) + 1
     graph = _Graph(cells, plab, col, saliency, tex_field, ink, opts, weak_edges)

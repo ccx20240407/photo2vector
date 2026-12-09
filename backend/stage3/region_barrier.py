@@ -21,7 +21,7 @@ def _gradients(lab: np.ndarray, sigma: float) -> tuple[np.ndarray, np.ndarray]:
     )
 
 
-def evidence(lab: np.ndarray) -> np.ndarray:
+def evidence(lab: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """Find locally coherent, cross-scale OKLab steps."""
     scale = max(lab.shape[:2]) / 512.0
     weighted = lab * np.float32([0.75, 1.6, 1.6])
@@ -35,7 +35,15 @@ def evidence(lab: np.ndarray) -> np.ndarray:
     coarse = np.sqrt((coarse_x**2 + coarse_y**2).sum(axis=2))
     alignment = (fine_x * coarse_x + fine_y * coarse_y).sum(axis=2) / (fine * coarse + 1e-8)
     persistence = np.clip((fine / (coarse + 1e-6) - 0.44) / 0.40, 0.0, 1.0)
-    return fine * persistence * np.clip(alignment, 0.0, 1.0) * coherence**0.7
+    step = fine * persistence * np.clip(alignment, 0.0, 1.0) * coherence**0.7
+    # For neutral multiplicative shading, both L and chroma scale together.
+    # Subtract this component of the chroma derivative before protecting a step.
+    base = _blur(weighted, max(0.75, 1.3 * scale))
+    chroma_direction = base[..., 1:] / np.maximum(base[..., :1], 0.12)
+    material_x = fine_x[..., 1:] - chroma_direction * fine_x[..., :1]
+    material_y = fine_y[..., 1:] - chroma_direction * fine_y[..., :1]
+    chroma = np.sqrt((material_x**2 + material_y**2).sum(axis=2))
+    return step, chroma
 
 
 def basins(energy: np.ndarray, threshold: float) -> np.ndarray:
@@ -55,14 +63,14 @@ def basins(energy: np.ndarray, threshold: float) -> np.ndarray:
 
 def overlay(cells: np.ndarray, lab: np.ndarray, threshold: float) -> tuple[np.ndarray, tuple | None]:
     """Intersect tone cells with significant watershed basins and return supported edges."""
-    energy = evidence(lab)
+    energy, chroma = evidence(lab)
     labels = basins(energy, threshold)
     count = int(labels.max()) + 1
     if count <= 2:
         return cells, None
 
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
-    near = cv2.dilate(energy, kernel)
+    near = cv2.dilate(np.minimum(energy, chroma), kernel)
     samples = []
     for first, second, e1, e2 in (
         (labels[:, :-1], labels[:, 1:], near[:, :-1], near[:, 1:]),
