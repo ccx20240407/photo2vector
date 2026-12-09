@@ -80,6 +80,8 @@ DEFAULTS = {
     **OUTLINE_DEFAULTS,
     # 细节层（F-1）画到第几层：0 只画基础色块，1 加细节，2 再加细节的细节；去掉的细节露出父区域的颜色，不必重新提取
     "detail_level": 2,
+    # 可选照片细节档：用轻度保边的原图分出较多的真实色面。
+    "photo_detail": 0,
     # 预设：成套的参数，见 PRESETS；显式给出的参数优先于预设。
     "preset": "faithful",
 }
@@ -112,6 +114,15 @@ PRESETS = {
     "flat": {**_ILLUSTRATION, "line_mode": "strokes", "line_color_mode": "none"},
 }
 
+# 两个插画预设共用提取；无线继续由 line_color_mode 隐藏笔画。
+_PHOTO_DETAIL = {
+    "partition_mode": "rd", "rd_regions": 420, "rd_seeds": 3400,
+    "rd_palette": 40, "rd_refine": 4, "rd_split": 0.105, "rd_dark": 0.65,
+    "rd_edge": 2.0, "rd_edge_light": 1.65, "rd_light": 1.3, "rd_sal_floor": 0.35,
+    "dust_scale": 0.22, "palette_mode": "off", "line_mode": "strokes", "solid_line_gate": 0.45, "gradients": 0,
+    "geo_scale": 3.6, "geo_curved": False, "tidy_scale": 2.0, "tidy_boost": 0.4, "shape_fit_tol": 2.1,
+}
+
 _MODES = {"material", "tone", "auto", "rd", "legacy"}
 
 _RANGES = {
@@ -125,6 +136,7 @@ _RANGES = {
     "shade_threshold": (0.06, 0.30),
     "geo_scale": (0.0, 16.0),
     "gradients": (0, 8),
+    "photo_detail": (0, 1),
     "rd_regions": (2, 2000),
     "rd_light": (0.0, 4.0),
     "rd_edge": (0.0, 20.0),
@@ -191,7 +203,7 @@ _RANGES = {
     **TIDY_RANGES,
 }
 
-_INTS = {"palette_k", "rd_regions", "rd_palette", "rd_seeds", "rd_refine", "rd_min_regions",
+_INTS = {"photo_detail", "palette_k", "rd_regions", "rd_palette", "rd_seeds", "rd_refine", "rd_min_regions",
          "shade_levels", "mt_seed_regions", "mt_min_regions", "mt_max_regions", "mt_max_shapes", "mt_refine", *PAL_INTS, *TIDY_INTS, *DT_INTS, *TS_INTS, "detail_level", "gradients"}
 
 _LOCK = threading.Lock()
@@ -210,9 +222,15 @@ def parse_params(raw: dict | None) -> dict:
         preset = DEFAULTS["preset"]
     params = dict(DEFAULTS)
     params.update(PRESETS[preset])
+    photo_detail = preset in {"illustration", "flat"} and _coerce(
+        "photo_detail", raw.get("photo_detail", params["photo_detail"]), params["photo_detail"]
+    )
+    if photo_detail:
+        params.update(_PHOTO_DETAIL)
+    params["photo_detail"] = int(photo_detail)
     params["preset"] = preset
     for key, value in raw.items():
-        if key == "preset" or key not in params:
+        if key in {"preset", "photo_detail"} or key not in params:
             continue
         params[key] = _coerce(key, value, params[key])
     if params["line_color_mode"] not in {"colored", "black", "none"}:
@@ -273,7 +291,7 @@ def illustrate(
 # 判据：只改这个参数，提取的结果会不会变。分区（含旧分区的 palette_k、bg_simplify 等）是提取；
 # 配色、几何、描线、显示开关是绘制。preset 是两层参数的成套组合，两边都不算。
 EXTRACT_KEYS = frozenset(
-    {"partition_mode", "palette_k", "bg_simplify", "fg_detail", "dust_scale", "albedo_group", "shade_threshold"}
+    {"partition_mode", "photo_detail", "palette_k", "bg_simplify", "fg_detail", "dust_scale", "albedo_group", "shade_threshold"}
     | set(RD_DEFAULTS)
     | set(MT_DEFAULTS)
     | set(TS_DEFAULTS)
@@ -313,20 +331,26 @@ def extract(
     else:
         disp_w, disp_h = int(display_size[0]), int(display_size[1])
     work_w, work_h = _work_size(src_w, src_h)
-    if (work_w, work_h) != (src_w, src_h):
+    cache_source = source_key
+    if user["photo_detail"] and user["partition_mode"] == "rd" and source_rgb is not None:
+        lab = cv2.bilateralFilter(_source_lab(source_rgb, (work_w, work_h)), 5, 0.033, 1.7)
+        if source_key:
+            # The same caller token may be used for the prepared and photo inputs.
+            cache_source = (source_key, "photo-detail")
+    elif (work_w, work_h) != (src_w, src_h):
         lab = cv2.resize(lab_src, (work_w, work_h), interpolation=cv2.INTER_AREA)
     else:
         lab = lab_src
     hits = {"saliency": False, "routing": False, "regions": False}
     t0 = time.perf_counter()
-    saliency, hits["saliency"] = _saliency(lab, w_tex, energy_norm, source_key, (work_w, work_h))
+    saliency, hits["saliency"] = _saliency(lab, w_tex, energy_norm, cache_source, (work_w, work_h))
     saliency_ms = (time.perf_counter() - t0) * 1000.0
     t0 = time.perf_counter()
-    measured, hits["routing"] = _routing(paths, lab, saliency, (disp_w, disp_h), source_key, paths_key)
+    measured, hits["routing"] = _routing(paths, lab, saliency, (disp_w, disp_h), cache_source, paths_key)
     routing_ms = (time.perf_counter() - t0) * 1000.0
     t0 = time.perf_counter()
     partition, hits["regions"] = _regions(
-        lab, saliency, measured, user, source_key, paths_key, (work_w, work_h), energy_norm, source_rgb
+        lab, saliency, measured, user, cache_source, paths_key, (work_w, work_h), energy_norm, source_rgb
     )
     region_ms = (time.perf_counter() - t0) * 1000.0
     heat = _heatmap(saliency, (disp_w, disp_h))
@@ -368,7 +392,7 @@ def draw_params(scene: dict, params: dict | None = None) -> dict:
     bad = sorted(key for key in given if key in EXTRACT_KEYS or key == "preset")
     if bad:
         raise ValueError("draw 只接受绘制层参数，这些是提取层参数（要改请重新 extract）：" + ", ".join(bad))
-    return parse_params({"geo_curved": False, "gradients": 0, **scene["params"], **given})
+    return parse_params({"photo_detail": 0, "geo_curved": False, "gradients": 0, **scene["params"], **given})
 
 
 def draw(scene: dict, params: dict | None = None) -> dict:
@@ -521,7 +545,7 @@ def _work_size(width: int, height: int, longest: int = 896) -> tuple[int, int]:
     return max(1, int(round(width * scale))), max(1, int(round(height * scale)))
 
 
-def _saliency(lab, w_tex, energy, source_key: str, work_size: tuple[int, int]):
+def _saliency(lab, w_tex, energy, source_key: str | tuple[str, str], work_size: tuple[int, int]):
     key = (source_key, work_size)
     if source_key:
         with _LOCK:
@@ -539,7 +563,7 @@ def _saliency(lab, w_tex, energy, source_key: str, work_size: tuple[int, int]):
     return field, False
 
 
-def _routing(paths, lab, saliency, display_size, source_key: str, paths_key: str):
+def _routing(paths, lab, saliency, display_size, source_key: str | tuple[str, str], paths_key: str):
     key = (source_key, paths_key, lab.shape)
     if source_key and paths_key:
         with _LOCK:
@@ -564,6 +588,7 @@ def _partition_key(params: dict) -> tuple:
                  *(round(float(params[key]), 5) for key in (*MT_DEFAULTS, *TN_DEFAULTS, *TS_DEFAULTS)))
     return (
         params["partition_mode"],
+        bool(params["photo_detail"]),
         *(round(float(params[key]), 4) for key in RD_DEFAULTS),
         *extra,
         round(float(params["bg_simplify"]), 4),
