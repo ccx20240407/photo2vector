@@ -1765,6 +1765,9 @@ class _Fuser:
             if 0 <= int(item["id"]) < count:
                 strength[int(item["id"])] = float(item.get("tex", 0.0))
         self.tex = strength * self.area
+        self.tonal_structure = {
+            int(item["id"]) for item in extraction["regions"] if item.get("tonal_structure")
+        }
         self.fill = np.asarray(partition["fill"], np.float64)
         self.root = np.arange(count)
         self.members = {i: [i] for i in np.where(alive)[0].tolist()}
@@ -1834,7 +1837,7 @@ class _Fuser:
             # 纹理区（pal_tex > 0 时）：两侧都是纹理时，笔触、绒毛的起伏在边界上处处留下「支持」，
             # 只有几乎整条都有支持的才是轮廓（T-4）
             tex = min(self.texture(r), self.texture(s)) if self.tex_gain > 0 else 0.0
-            if self._edgeless(rec, tex):
+            if r not in self.tonal_structure and s not in self.tonal_structure and self._edgeless(rec, tex):
                 heapq.heappush(heap, (_de(self.colour(r), self.colour(s)), r, s, int(self.version[r]), int(self.version[s])))
 
     def bands(self) -> None:
@@ -1862,17 +1865,21 @@ class _Fuser:
         纹理区（pal_tex，T-4）：t = 碎块与邻居纹理强度的较小者（纹理材质里的一块，周围也是纹理），面积门槛乘 1 + pal_tex·t、
         代价除以它；周边的边缘支持按 1 − t 打折——纹理里的边缘支持是笔触、绒毛的起伏，不是轮廓。"""
         share = self.mass[r] / self.canvas
-        if share >= _FUSE_SMALL * (1.0 + self.tex_gain) or not self.adj[r]:
+        if r in self.tonal_structure or share >= _FUSE_SMALL * (1.0 + self.tex_gain) or not self.adj[r]:
             return None
         perim = sum(rec[0] for rec in self.adj[r].values())
         held = sum(rec[1] for rec in self.adj[r].values())
         lab = self.colour(r)
         best, best_key, best_de = None, math.inf, 0.0
         for s, rec in self.adj[r].items():
+            if s in self.tonal_structure:
+                continue
             de = _de(lab, self.colour(s))
             key = de / math.sqrt(rec[0] / max(perim, 1.0) + 0.05)
             if key < best_key:
                 best, best_key, best_de = s, key, de
+        if best is None:
+            return None
         tex = min(self.texture(r), self.texture(best)) if self.tex_gain > 0 else 0.0
         scale = 1.0 + self.tex_gain * tex
         if share >= _FUSE_SMALL * scale:

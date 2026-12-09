@@ -27,9 +27,11 @@
 from __future__ import annotations
 
 import math
+from typing import NamedTuple
 
 import cv2
 import numpy as np
+from scipy.spatial import cKDTree
 
 # dt_levels 细节层数（0 关闭，1 细节，2 再加细节的细节）；dt_contrast 细节与父区域的最小 OKLab 色差；
 # dt_area 细节的最小面积（占画布），主体度和对比度高处按 1/(1 + dt_relax·(主体度 + 对比度超出部分)) 放宽，不低于 dt_area_floor；
@@ -90,6 +92,20 @@ DT_INTS = {"dt_levels", "dt_budget", "dt_budget2", "dt_per_parent", "dt_open", "
 _HUE_TOL = 20.0  # 只差明暗：色相差（度）
 _SAT_TOL = 1.6  # 只差明暗：C/L 之比的容差倍数
 _NEUTRAL = 0.04  # 近中性的色度
+_TONAL_CAP = 5
+
+
+class _TonalCandidate(NamedTuple):
+    score: float
+    parent: int
+    layer: int
+    box: tuple[slice, slice]
+    mask: np.ndarray
+    color: np.ndarray
+    contrast: float
+    area: int
+    sign: int
+    center: tuple[float, float]
 
 
 def enabled(opts: dict) -> bool:
@@ -208,6 +224,144 @@ def _tonal(color, parent) -> bool:
     hue = min(hue, 360.0 - hue)
     ratio = (c_d / max(float(color[0]), 1e-3)) / max(c_p / max(float(parent[0]), 1e-3), 1e-6)
     return hue <= _HUE_TOL and 1.0 / _SAT_TOL <= ratio <= _SAT_TOL
+
+
+def recover_tonal(labels, colors, source, saliency, kinds, materials, levels, layers, opts):
+    """补回父区域中被量化吞掉的少数局部明暗块。使用未校正的亮度，不依赖笔画。"""
+    scale = max(labels.shape) / 512.0
+    light = np.ascontiguousarray(source[..., 0])
+    fine = cv2.GaussianBlur(light, (0, 0), max(0.65, scale))
+    middle = cv2.GaussianBlur(light, (0, 0), max(1.0, 1.55 * scale))
+    low = cv2.GaussianBlur(light, (0, 0), max(2.0, 4.5 * scale))
+    broad = cv2.GaussianBlur(light, (0, 0), max(3.0, 8.0 * scale))
+    noise = cv2.GaussianBlur(np.abs(light - fine), (0, 0), max(1.0, 3.0 * scale))
+    narrow, wide = fine - low, middle - broad
+    min_contrast = max(0.055, float(opts["dt_contrast"]) - 0.035)
+    min_area = max(14, round(20 * scale**2))
+    max_area = round(360 * scale**2)
+    radius = max(1, round(scale))
+    small = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * radius + 1, 2 * radius + 1))
+    ring = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (4 * radius + 1, 4 * radius + 1))
+    area_of = np.bincount(labels.ravel(), minlength=len(colors))
+    boundaries = np.zeros(labels.shape, np.float32)
+    boundaries[:, :-1] += labels[:, :-1] != labels[:, 1:]
+    boundaries[:-1] += labels[:-1] != labels[1:]
+    neighborhood_size = max(5, round(35 * scale)) | 1
+    boundary_density = cv2.blur(boundaries, (neighborhood_size, neighborhood_size))
+    candidates: list[_TonalCandidate] = []
+    for sign in (-1, 1):
+        mask = ((sign * narrow > 0.031 + noise) & (sign * wide > 0.021 + noise)).astype(np.uint8)
+        mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, small)
+        count, components, stats, _ = cv2.connectedComponentsWithStats(mask, connectivity=8)
+        for i in range(1, count):
+            x, y, w, h, area = (int(v) for v in stats[i])
+            pad = 2 * radius
+            if (not min_area <= area <= max_area or max(w, h) > 6 * min(w, h)
+                    or min(x, y, labels.shape[1] - x - w, labels.shape[0] - y - h) < pad):
+                continue
+            box = np.s_[y - pad : y + h + pad, x - pad : x + w + pad]
+            blob = components[box] == i
+            home = labels[box]
+            parent = int(np.bincount(home[blob]).argmax())
+            layer = int(layers[parent]["detail_level"]) + 1
+            base_parent = parent if layer == 1 else int(layers[parent]["parent"])
+            if layer > int(opts["dt_levels"]) or area > 0.65 * area_of[parent] or area_of[base_parent] < 0.002 * labels.size:
+                continue
+            inside_parent = cv2.erode((home == parent).astype(np.uint8), small) > 0
+            keep = blob & inside_parent
+            size = np.count_nonzero(keep)
+            if size < max(min_area, 0.75 * area):
+                continue
+            support = _tonal_support(keep, fine[box], home == parent, sign, ring)
+            if support < 0.56:
+                continue
+            values = source[box][keep]
+            color = np.median(values, axis=0)
+            delta = sign * float(color[0] - colors[parent, 0])
+            if delta < min_contrast:
+                continue
+            prominence = float(np.median(sign * narrow[box][keep]))
+            sal = float(saliency[box][keep].mean())
+            score = min(delta, 0.22) * min(prominence, 0.14) * math.sqrt(min(area, 100 * scale**2)) * support * (0.5 + sal)
+            score *= math.sqrt(min(1.0, area_of[base_parent] / (0.02 * labels.size)))
+            # 已经被许多边界描述的局部不抢占空白大色面里的名额。
+            score /= 1.0 + 8.0 * float(boundary_density[box][keep].mean())
+            candidates.append(_TonalCandidate(score, parent, layer, box, keep, color, delta, size, sign, (x + 0.5 * w, y + 0.5 * h)))
+    if not candidates:
+        return labels, colors
+    remaining = {
+        1: int(opts["dt_budget"]) - sum(item["detail_level"] == 1 for item in layers),
+        2: int(opts["dt_budget2"]) - sum(item["detail_level"] == 2 for item in layers),
+    }
+    existing = np.bincount([item["parent"] + 1 for item in layers if item["layer"] == "detail"], minlength=len(colors) + 1)
+    remaining_area = area_of.copy()
+    labels = labels.copy()
+    out_colors = list(colors)
+
+    centers = [candidate.center for candidate in candidates]
+    neighborhoods = cKDTree(centers).query_ball_point(centers, 48 * scale)
+    ranked = []
+    for i, candidate in enumerate(candidates):
+        neighbors = [candidates[j] for j in neighborhoods[i] if j != i]
+        repeats = sum(other.parent == candidate.parent and other.sign == candidate.sign
+                      and 0.5 * candidate.area <= other.area <= 2 * candidate.area
+                      and abs(other.contrast - candidate.contrast) < 0.035 for other in neighbors)
+        if repeats >= 6:
+            continue
+        # 一明一暗相邻的两块经常共同定义轮廓，例如沟槽有暗壁和受光边。
+        paired = [(other.score * math.exp(-(math.dist(other.center, candidate.center) / (25 * scale))**2), other)
+                  for other in neighbors if candidate.sign != other.sign]
+        pair_score, pair = max(paired, key=lambda item: item[0], default=(0.0, None))
+        rank = (candidate.score + min(1.4 * pair_score, 2.0 * candidate.score)) * (1.0 + min(len(neighbors), 5) * 0.2)
+        ranked.append((rank, candidate, pair if pair_score >= 0.24 * candidate.score else None))
+
+    eligible = {id(candidate) for _, candidate, _ in ranked}
+    ordered = []
+    for _, candidate, pair in sorted(ranked, key=lambda item: -item[0]):
+        for item in (candidate, pair):
+            if id(item) in eligible:
+                eligible.remove(id(item))
+                ordered.append(item)
+    for candidate in ordered:
+        parent, layer, box = candidate.parent, candidate.layer, candidate.box
+        if remaining[layer] <= 0 or existing[parent + 1] >= int(opts["dt_per_parent"]):
+            continue
+        keep = candidate.mask & (labels[box] == parent)
+        size = np.count_nonzero(keep)
+        if size < max(min_area, 0.9 * candidate.area) or remaining_area[parent] - size < 0.35 * area_of[parent]:
+            continue
+        new = len(out_colors)
+        labels[box][keep] = new
+        out_colors.append(candidate.color)
+        # 只是明暗关系，使用阴影边绘制，不为这些色面另外描线。
+        kinds.append("detail")
+        materials.append(materials[parent])
+        levels.append(0)
+        layers.append({"layer": "detail", "parent": parent, "detail_level": layer, "contrast": round(candidate.contrast, 4),
+                       "tonal": True, "band": False, "tonal_structure": True})
+        existing[parent + 1] += 1
+        remaining_area[parent] -= size
+        remaining[layer] -= 1
+        if len(out_colors) == len(colors) + _TONAL_CAP:
+            break
+    return labels, np.asarray(out_colors, np.float32)
+
+
+def _tonal_support(mask, light, parent, sign, ring):
+    """检查闭合色面的有向亮度台阶。有相同符号的边缘才计入支持。"""
+    nearby = cv2.dilate(mask.astype(np.uint8), ring) > 0
+    interior = cv2.erode(mask.astype(np.uint8), ring) > 0
+    inner = mask & ~interior
+    outside = parent & ~mask
+    outer = nearby & outside
+    if np.count_nonzero(outer) < np.count_nonzero(inner) * 0.7:
+        return 0.0
+    valid = cv2.dilate(outer.astype(np.uint8), ring) > 0
+    # 对每个内边缘点，从其附近的父区采样，不给另一侧反向影调的边缘加分。
+    weights = ring.astype(np.float32)
+    sums = cv2.filter2D(np.where(outer, light, 0.0), -1, weights)
+    counts = cv2.filter2D(outer.astype(np.float32), -1, weights)
+    return float(np.mean((valid & (sign * (light - sums / np.maximum(counts, 1.0)) > 0.037))[inner]))
 
 
 def _candidates(labels, p, base, ref, det, edge, sal, total, tau, opts) -> list[dict]:

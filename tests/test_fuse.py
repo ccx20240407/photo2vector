@@ -117,6 +117,13 @@ def test_small_faint_speck_goes_small_striking_detail_stays():
     assert out["region_count"] == 2
 
 
+def test_recovered_tonal_detail_survives_area_based_fusion():
+    part = _island(3, (0.66, 0.0, -0.1))
+    assert fuse(part, 0.09)["region_count"] == 1
+    part["extraction"]["regions"][1]["tonal_structure"] = True
+    assert fuse(part, 0.09)["region_count"] == 2
+
+
 def test_mark_support_tells_a_step_from_a_gradient_cut():
     h, w = 120, 240
     img = np.zeros((h, w, 3), np.float32)

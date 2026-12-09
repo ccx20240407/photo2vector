@@ -35,7 +35,7 @@ from stage3.tone import TN_DEFAULTS, TN_RANGES
 from stage3.tidy import TIDY_DEFAULTS, TIDY_INTS, TIDY_RANGES
 from stage3.tidy import key as tidy_key
 from stage3.tidy import support_for
-from stage3.tonesplit import TS_DEFAULTS, TS_INTS, TS_RANGES
+from stage3.tonesplit import ILLUSTRATION_TONE_VERSION, TS_DEFAULTS, TS_INTS, TS_RANGES
 from stage3.tonesplit import build as build_tone
 from stage3.tidy import tidy as tidy_partition
 
@@ -553,7 +553,7 @@ def _routing(paths, lab, saliency, display_size, source_key: str, paths_key: str
 def _partition_key(params: dict) -> tuple:
     extra = tuple(round(float(params[key]), 5) for key in (*MT_DEFAULTS, *TN_DEFAULTS)) if params["partition_mode"] == "material" else ()
     if params["partition_mode"] in ("tone", "auto"):
-        extra = (params["preset"] in {"illustration", "flat"},
+        extra = (ILLUSTRATION_TONE_VERSION if params["preset"] in {"illustration", "flat"} else 0,
                  *(round(float(params[key]), 5) for key in (*MT_DEFAULTS, *TN_DEFAULTS, *TS_DEFAULTS)))
     return (
         params["partition_mode"],

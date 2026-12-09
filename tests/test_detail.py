@@ -81,6 +81,62 @@ def test_smooth_gradient_gives_no_details():
     assert len(_carve(lab)[1]) == 1
 
 
+def _recover_tonal(lab, **extra):
+    labels, colors, kinds, materials, levels, layers = _carve(lab)
+    sal = np.full(labels.shape, 0.3, np.float32)
+    recovered, fill = detail.recover_tonal(labels, colors, lab, sal, kinds, materials, levels, layers, _opts(**extra))
+    return recovered, fill, layers
+
+
+def test_tonal_recovery_recovers_small_light_and_dark_surfaces():
+    lab = _flat(noise=0)
+    _disk(lab, 94, 95, 3, (0.44, *BASE[1:]))
+    _disk(lab, 104, 97, 3, (0.76, *BASE[1:]))
+    assert len(_carve(lab)[1]) == 1
+    labels, fill, layers = _recover_tonal(lab)
+    assert len(fill) == 3
+    dark, light = labels[95, 94], labels[97, 104]
+    assert dark != light and min(dark, light) > 0
+    assert fill[dark, 0] < BASE[0] < fill[light, 0]
+    assert all(item["parent"] == 0 and item["tonal_structure"] for item in layers[1:])
+    assert len(_recover_tonal(lab, dt_budget=1)[1]) == 2
+    assert len(_recover_tonal(lab, dt_contrast=0.4)[1]) == 1
+
+
+def test_tonal_recovery_is_available_for_both_flat_styles():
+    lab = _flat(noise=0)
+    _disk(lab, 94, 95, 3, (0.44, *BASE[1:]))
+    _disk(lab, 104, 97, 3, (0.76, *BASE[1:]))
+    for preset in ("illustration", "flat", "faithful"):
+        scene = extract(lab, [], {"preset": preset, "partition_mode": "tone"})
+        partition = scene["partition"]
+        island = partition["labels"][95, 94]
+        region = partition["extraction"]["regions"][island]
+        assert region.get("tonal_structure", False) == (preset != "faithful")
+
+
+def test_tonal_recovery_ignores_gradients_texture_and_open_edges():
+    lab = _flat(noise=0)
+    yy, xx = np.mgrid[0:SIDE, 0:SIDE]
+    lab[..., 0] += 0.04 * np.sin(xx / 40) + 0.035 * (1 - 2 * ((xx + yy) % 2))
+    lab[:, SIDE // 2 :, 0] += 0.12
+    labels = np.zeros(lab.shape[:2], np.int32)
+    _, fill = detail.recover_tonal(labels, np.array([BASE], np.float32), lab, np.ones(labels.shape, np.float32),
+                                   ["material"], [0], [0], [{"layer": "base", "detail_level": 0}], _opts())
+    assert len(fill) == 1
+
+
+def test_tonal_recovery_does_not_select_a_few_copies_of_a_repeated_pattern():
+    lab = _flat(noise=0)
+    yy, xx = np.mgrid[0:SIDE, 0:SIDE]
+    dots = (xx % 9 - 4)**2 + (yy % 9 - 4)**2 <= 3**2
+    lab[dots, 0] = 0.44
+    labels = np.zeros(lab.shape[:2], np.int32)
+    _, fill = detail.recover_tonal(labels, np.array([BASE], np.float32), lab, np.ones(labels.shape, np.float32),
+                                   ["material"], [0], [0], [{"layer": "base", "detail_level": 0}], _opts())
+    assert len(fill) == 1
+
+
 def test_budget_and_minimum_size():
     lab = _flat()
     for i in range(4):

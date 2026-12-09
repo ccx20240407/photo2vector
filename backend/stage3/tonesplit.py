@@ -141,6 +141,7 @@ TS_RANGES = {
     "ts_total": (0, 2000),
 }
 TS_INTS = {"ts_blur_iters", "ts_zones", "ts_max_regions", "ts_shade_reserve", "ts_snap", "ts_total"}
+ILLUSTRATION_TONE_VERSION = 2
 
 _TINY = 0.00002  # 量化后不到画布这么多的连通块直接归给最近的大块（只是去噪，不是取舍）
 
@@ -264,6 +265,11 @@ def build(
         carve_opts = {**opts, "dt_budget": first, "dt_budget2": min(int(opts["dt_budget2"]), room - first)}
     final, colors, kinds, parents, levels_of, layers = detail.carve(final, colors, lab, raw, saliency, kinds, parents, levels_of, carve_opts, dams,
                                                                     paint=paint)
+    if params.get("preset") in {"illustration", "flat"} and detail.enabled(carve_opts):
+        source = np.asarray(praw, np.float32) if praw is not None else plab
+        if source.shape[:2] != final.shape:
+            source = cv2.resize(source, (width, height), interpolation=cv2.INTER_AREA)
+        final, colors = detail.recover_tonal(final, colors, source, saliency, kinds, parents, levels_of, layers, carve_opts)
     region_n = len(colors)
     if float(opts["ts_raw_color"]) > 0 and praw is not None:
         # 区域颜色取未去纹理的原图（轻度平滑，与保真度尺子的参照图同一取法）的中位数：
@@ -684,7 +690,7 @@ class _Graph:
 
     def material_edge(self, r: int, s: int) -> bool:
         length, _, _, _, weak = self.adj[r][s]
-        return weak >= max(12.0, 0.55 * length)
+        return weak >= max(12.0, 0.70 * length)
 
     def _color_key(self, r: int, s: int) -> float:
         de = self.merge_de(r, s)
