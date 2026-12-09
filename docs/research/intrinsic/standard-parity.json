@@ -1,0 +1,14 @@
+{
+  "revision": "31d6d95610fb2df99bb83bd7f1f2bcfcfd96e07a",
+  "reference_revision": "f1df08cb64cf9943689f443e29f1cab01c30501d",
+  "reference": "outputs/intrinsic/r08",
+  "renderer": "resvg_py 0.5.0 (resvg 0.48.1)",
+  "samples": 32,
+  "styles": {
+    "illustration": 32,
+    "flat": 32
+  },
+  "svg_count": 64,
+  "difference_count": 0,
+  "differences": []
+}

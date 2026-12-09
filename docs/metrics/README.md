@@ -6,7 +6,7 @@
 
 ## 怎麼跑
 
-本研究分支的樣張清單有 28 張，每張有 `id`、`short`（短名）、`split`（`tune` 20 張、`holdout` 8 張）、`builtin`（最早的四張）。指標記錄以 `id` 作鍵，表格顯示短名和所屬集合。留出集用於驗收。下文帶日期的歷史實測沿用當時的素材與分組。本次的樣張逐一列在[素材清單](../../samples/manifest.json)，兩輪比較見[研究報告](../research/structure/README.md)。
+本研究分支的樣張清單有 32 張，每張有 `id`、`short`（短名）、`split`（`tune` 22 張、`holdout` 10 張）、`builtin`（最早的四張）。指標記錄以 `id` 作鍵，表格顯示短名和所屬集合。留出集用於驗收。下文帶日期的歷史實測沿用當時的素材與分組。各圖和歷次評測見[素材清單](../../samples/manifest.json)、[早期兩輪比較](../research/structure/README.md)及[彩色照片九輪研究](../research/intrinsic/README.md)。
 
 ```bash
 .venv/bin/python backend/run_metrics.py                         # 等同 --set builtin：四張內置，寫 outputs/metrics/latest.{json,md} 和熱圖

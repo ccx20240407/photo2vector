@@ -39,3 +39,22 @@ python backend/run_contour_probes.py docs/research/intrinsic/diagnostic-curves.j
 ```
 
 提取缓存只复用输入、预处理参数、软件版本与相关源码摘要一致的计算。对比时按 SVG 和源文件的 SHA-256 校验产物。计时受机器与缓存命中影响，未用于挑选画风。
+
+
+第九轮在第八轮的普通画风旁增加照片细节档，全量评测显式传入 `--config docs/research/intrinsic/photo-detail.json`。配置只含两种风格共用的 `photo_detail=1`。批处理将配置摘要纳入每张 SVG 的检查点，报告中的 `overrides` 会记录启用了该档。
+
+## 在自己的照片上比较
+
+在工作台选「勾线平涂」或「无线平涂」，勾选「照片细节档」后重新提取和绘制。勾线照片档使用原有像素线稿中的高证据笔画。无线照片档可从同一提取结果重画。勾线普通档的高级选项「连续光照渐变组数」设为 2 后直接重画即可。
+
+下面的命令对同一张照片导出普通勾线、有连续光照的勾线，以及更多色面的无线版本。
+
+```bash
+python backend/run_draw.py extract samples/commons_gambian_portrait.png --out portrait.npz --stage3 preset=illustration
+python backend/run_draw.py draw portrait.npz --out portrait.svg
+python backend/run_draw.py draw portrait.npz --out portrait-light.svg --stage3 gradients=2
+python backend/run_draw.py extract samples/commons_gambian_portrait.png --out portrait-detail.npz --stage3 preset=flat photo_detail=1
+python backend/run_draw.py draw portrait-detail.npz --out portrait-detail.svg
+```
+
+R07 拟合的是工作图上各个大面内部的缓慢明暗。两个色标在 SVG 的 `<linearGradient>` 中，多个形状可共用同一组色标；源物体的路径、遮挡顺序与锚点保留。评分中的历史 `style.palette` 仍然计算实际渲染的色值，`style.designed_palette` 另记渐变前的离散配色。R01 的相对固有色导出是独立的分解实验。

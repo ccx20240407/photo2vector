@@ -12,6 +12,8 @@
 
 `research/illustration-structure-v1` 以 28 張固定素材檢查平塗插畫對物體邊緣和內部細節的保留程度。兩輪結果、原圖與 SVG 的逐張對照見[研究報告](docs/research/structure/README.md)。
 
+`research/illustration-diffuse-v2` 從該分支的 `3214d78` 接續。此批加入四張彩色照片，完成單張相對固有色、材質邊界、連續光照與照片細節的九輪實驗。[九輪研究與圖集](docs/research/intrinsic/README.md)
+
 ## 流程
 
 1. 階段一 `pipeline.run_phase1`：照片 → 像素線稿。
@@ -57,6 +59,8 @@ npm run build    # 產出 web/dist
 - `faithful`（默認）：色塊盡量忠於照片。
 - `illustration`（勾線平塗）使用色調分離分區，再按色系與明度設計配色。相鄰近色面會合併，有邊緣證據的色塊交界可以描線。
 - `flat`：無線平塗。分區和配色與 `illustration` 完全相同，只是不描線；同一份提取結果可以在兩者之間直接重畫。沒有線遮住邊界，適合主體乾淨、顏色分明的圖（潮玩、藍磚、墨線卡通），紋理多的圖會露出碎塊。
+
+在工作台選「勾線平塗」或「無線平塗」後可勾選「照片細節檔」（`photo_detail=1`）。它對輕度保邊的原圖做率失真分區，增加可編輯色面以保留人物五官和明暗，代價是更多節點與顏色。普通勾線平塗的進階選項「連續光照漸變組數」（`gradients=2`）可把天空、桌面等表面改用兩端顏色可編輯的 SVG 漸變。相對固有色與光照層可以另行匯出。[操作與圖像對照](docs/research/intrinsic/README.md)
 
 三者都使用共享邊界弧和幾何規整。已知限制：以暗色為主、靠明暗立形的畫面（如騎士樣張）和人物多、紋理多的複雜場景（如沙發女孩樣張）在 `illustration` 和 `flat` 下主體會塌或讀不出來，原因和計劃見 `docs/ROADMAP.md`。
 
@@ -106,7 +110,7 @@ scene 可以用 `stage3.save_scene(scene, path)` 存成單個壓縮的 `.npz` �
 
 ```bash
 .venv/bin/python backend/run_metrics.py                      # 原有 4 張
-.venv/bin/python backend/run_metrics.py --set all --overview   # 本分支全部 28 張，並輸出總覽圖
+.venv/bin/python backend/run_metrics.py --set all --overview   # 本分支全部 32 張，並輸出總覽圖
 .venv/bin/python backend/run_metrics.py --set all --compare docs/metrics/current.json   # 與最近一次合入後的結果對比
 .venv/bin/python backend/run_metrics.py --set all --stage3 preset=illustration --overview   # 用插畫預設跑全部樣張
 ```
@@ -132,7 +136,7 @@ outputs/        基準與上傳的輸出
 PLAN.md         原作者研究日誌
 ```
 
-根目錄有 4 張原始基準樣張。`samples/` 收錄後續加入的 24 張。共 28 張，其中 20 張調參、8 張留出驗收。既有測試輸入含生成圖像。本研究新增的 13 張含 11 張攝影與 2 張三維渲染。樣張的用途見[素材清單](samples/manifest.json)。
+根目錄有 4 張原始基準樣張，`samples/` 收錄後續加入的 28 張。共 32 張，其中 22 張調參、10 張留出驗收。既有測試輸入含生成圖像。上一批加入 11 張攝影與 2 張三維渲染，本批再加入 4 張彩色攝影。樣張的用途見[素材清單](samples/manifest.json)。
 
 ## 授權
 

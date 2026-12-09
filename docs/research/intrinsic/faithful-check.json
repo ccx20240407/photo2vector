@@ -1,0 +1,87 @@
+{
+  "entry_point": "run_metrics.run_pipeline(path, sample_id, stage3={'preset': 'faithful'})",
+  "baseline": {
+    "commit": "3214d78be21eed8b11790f0d41bb4f87fd93ff97",
+    "backend_tree": "a1766e8d4152f13bb8e7364633e404a3b7f4412c",
+    "previous_audit_commit_with_identical_backend_tree": "244f32cab080cd5f80eec9eb6d9fec41706c1bd3",
+    "reused_samples": [
+      "knight",
+      "tile",
+      "beach",
+      "toy",
+      "sci_astronaut",
+      "gltf_sheen_chair"
+    ],
+    "rerun_sample": "commons_gambian_portrait"
+  },
+  "final": {
+    "commit": "31d6d95610fb2df99bb83bd7f1f2bcfcfd96e07a",
+    "backend_tree": "874c210ce51330aeb16cf5192b4168977791939e"
+  },
+  "environment": {
+    "python": "3.13.5",
+    "libraries": {
+      "numpy": "2.5.5",
+      "opencv-contrib-python-headless": "5.1.0.95",
+      "scipy": "1.18.1",
+      "scikit-image": "0.26.0",
+      "pillow": "13.0.0"
+    },
+    "thread_env": {
+      "OPENBLAS_NUM_THREADS": "1",
+      "OMP_NUM_THREADS": "1",
+      "MKL_NUM_THREADS": "1",
+      "NUMEXPR_NUM_THREADS": "1"
+    },
+    "opencv_threads": 1,
+    "opencv_opencl": false,
+    "opencv_rng_seed": 0,
+    "python_hash_seed": 0
+  },
+  "matched": 7,
+  "total": 7,
+  "samples": {
+    "knight": {
+      "input_sha256": "2db1dd702525c3c5863f7eb366bec93bdb10703ab4009170a8631ebbd49429ae",
+      "baseline_svg_sha256": "36d7c1501a8fe34d2abb205e95291a1608bc346264c57d18d79970270d1d8e0c",
+      "final_svg_sha256": "36d7c1501a8fe34d2abb205e95291a1608bc346264c57d18d79970270d1d8e0c",
+      "byte_identical": true
+    },
+    "tile": {
+      "input_sha256": "497f4a4a37a9efd68826d7eafc8a4a9bcf038ce37efbe83cbe0b43a19c520bea",
+      "baseline_svg_sha256": "ac7b1dfed6c0cdc1b0f01529025ccf2da34dee6d2a21f0a9625fa408469e382a",
+      "final_svg_sha256": "ac7b1dfed6c0cdc1b0f01529025ccf2da34dee6d2a21f0a9625fa408469e382a",
+      "byte_identical": true
+    },
+    "beach": {
+      "input_sha256": "f83a30151d58383f0e92c5f390febc989b78ba0bc1c67c6163d62b77c375869a",
+      "baseline_svg_sha256": "a2c4fd511e4fb49d8e37530e72c5a2170b4d69169a5261f60d36acab1f60e6c7",
+      "final_svg_sha256": "a2c4fd511e4fb49d8e37530e72c5a2170b4d69169a5261f60d36acab1f60e6c7",
+      "byte_identical": true
+    },
+    "toy": {
+      "input_sha256": "6dc21abcf43a93a854634bc0ccf3e70a0f8c97f5115335791aa80fc0c65d057f",
+      "baseline_svg_sha256": "2bd335ec5007a23807a9aceaa53439a99b95f06f4c27368094b44e008b6a5e40",
+      "final_svg_sha256": "2bd335ec5007a23807a9aceaa53439a99b95f06f4c27368094b44e008b6a5e40",
+      "byte_identical": true
+    },
+    "sci_astronaut": {
+      "input_sha256": "7f5d38a7dc6bb6d0090a44e64473cf30b04116d3c3d217565dced3836b7f64f6",
+      "baseline_svg_sha256": "a1d7d7d8f974f589b87683440f33b5406c1e6c3f2fc7e312566f886649830ca1",
+      "final_svg_sha256": "a1d7d7d8f974f589b87683440f33b5406c1e6c3f2fc7e312566f886649830ca1",
+      "byte_identical": true
+    },
+    "gltf_sheen_chair": {
+      "input_sha256": "f80e215bff2f2d520ce8d5088fe89864eca0c8c6d0bafea027f07958425e253f",
+      "baseline_svg_sha256": "356c87378ae83938b0a9a41dd4db3389f7dff70b1f74f0c5155251b1fc7e5ab5",
+      "final_svg_sha256": "356c87378ae83938b0a9a41dd4db3389f7dff70b1f74f0c5155251b1fc7e5ab5",
+      "byte_identical": true
+    },
+    "commons_gambian_portrait": {
+      "input_sha256": "f7148af9dd51854eba3aa69f52c7817a4af3e3f1e7d1e5b246be8e0a0b6934cb",
+      "baseline_svg_sha256": "5b814a7b8af277c288138fd847be5d9ffbcdbd9bbb97d8baacb7b0e8d4a77865",
+      "final_svg_sha256": "5b814a7b8af277c288138fd847be5d9ffbcdbd9bbb97d8baacb7b0e8d4a77865",
+      "byte_identical": true
+    }
+  }
+}
