@@ -44,7 +44,7 @@ import numpy as np
 from scipy import ndimage
 from skimage.measure import label as cc_label
 
-from stage3 import detail, diffuse, linecells, texture
+from stage3 import detail, diffuse, linecells, region_barrier, texture
 from stage3.edge_routing import raster_dams
 from stage3.material import (
     MT_DEFAULTS,
@@ -68,6 +68,7 @@ from stage3.tone import edge_weights
 
 # ts_eq 按边缘加权均衡的强度（0 只拉伸）；ts_blur 表面模糊的半径（占长边）；ts_blur_tol 表面模糊的数值门槛
 # （归一化明度，色度同尺度）；ts_blur_iters 表面模糊的轮数；
+# ts_diffuse_strength 部分抵消缓慢照明的强度（0 关闭，1 为完整抵消估计照明）；ts_barrier 原图多尺度台阶分水岭阈值（0 关闭）。
 # ts_zones 明度最多几区；ts_zone_gap 明度切点的最小间隔；ts_zone_rel 切点得分不低于最高得分的这个比例；
 # ts_ab_step 分析图上 a、b 通道的分档宽度（格子在色相、彩度上的细度）；
 # ts_merge 相邻两块平均色（原图）的色差不到它就并成一块（工作台滑杆「颜色差多少才分开」）；ts_ab_weight 色差里 a、b 的权重；
@@ -83,6 +84,8 @@ from stage3.tone import edge_weights
 # ts_snap 格子边界贴回真实边缘的轮数（0 关闭），ts_snap_beta 贴边时每个不同标签的四邻的代价（色差² 单位，越大边界越平滑）；
 # ts_total 区域加细节的总块数（0 关闭）：细节层只用区域数之外剩下的名额。
 TS_DEFAULTS = {
+    "ts_diffuse_strength": 0.0,
+    "ts_barrier": 0.0,
     "ts_eq": 0.5,
     "ts_blur": 0.015,
     "ts_blur_tol": 0.05,
@@ -112,6 +115,8 @@ TS_DEFAULTS = {
     "ts_total": 300,
 }
 TS_RANGES = {
+    "ts_diffuse_strength": (0.0, 1.0),
+    "ts_barrier": (0.0, 0.1),
     "ts_eq": (0.0, 1.0),
     "ts_blur": (0.0, 0.05),
     "ts_blur_tol": (0.005, 0.5),
@@ -141,7 +146,7 @@ TS_RANGES = {
     "ts_total": (0, 2000),
 }
 TS_INTS = {"ts_blur_iters", "ts_zones", "ts_max_regions", "ts_shade_reserve", "ts_snap", "ts_total"}
-ILLUSTRATION_TONE_VERSION = 3
+ILLUSTRATION_TONE_VERSION = 4
 
 _TINY = 0.00002  # 量化后不到画布这么多的连通块直接归给最近的大块（只是去噪，不是取舍）
 
@@ -174,11 +179,13 @@ def build(
     plab = lab if paint_lab is None else np.ascontiguousarray(paint_lab, dtype=np.float32)
     praw = raw if paint_lab is None else paint_raw
     # 一：分析图
+    illustration_style = params.get("preset") in {"illustration", "flat"}
     analysis_lab = lab
-    if params.get("preset") in {"illustration", "flat"}:
-        # 只在量化时部分抵消缓慢照明。后续边界、阴影证据和填色照常看原图。
+    diffuse_strength = float(opts["ts_diffuse_strength"])
+    if illustration_style and diffuse_strength > 0:
+        # 只在量化时抵消缓慢照明。OKLab 随线性光照的立方根变化。
         intrinsic = diffuse.decompose(plab)
-        analysis_lab = lab / np.power(intrinsic.shading, 0.13)[..., None]
+        analysis_lab = lab / np.power(intrinsic.shading, diffuse_strength / 3.0)[..., None]
     ana, norm = analysis(analysis_lab, opts)
     # 二：格子 = 明度区 × a 档 × b 档的连通块
     zone, l_cuts, _ranked = light_zones(ana[..., 0], opts)
@@ -186,7 +193,6 @@ def build(
     cells = _components(classes, _TINY * height * width)
     if int(opts["ts_snap"]) > 0:
         cells = snap(cells, lab, int(opts["ts_snap"]), float(opts["ts_snap_beta"]))
-    cell_n = int(cells.max()) + 1
     # 三：合并。比颜色用原图（未去纹理、未做影调校正，σ 1 像素平滑）；没有原图时用去纹理图
     col = plab
     if praw is not None:
@@ -196,9 +202,16 @@ def build(
     ink = raster_dams((height, width), dams) if dams else np.zeros((height, width), bool)
     tex_field = _texture_field(lab, raw)
     weak_edges = None
-    if params.get("preset") in {"illustration", "flat"} and float(opts["ts_ab_weight"]) > 1.0:
+    if illustration_style and float(opts["ts_ab_weight"]) > 1.0:
         # 用原始 OKLab 量台阶，避免影调校正放大暗部的纹理。取色仍沿用上面的原图。
         weak_edges = _weak_material_edges(col)
+    barrier = float(opts["ts_barrier"])
+    if illustration_style and barrier > 0:
+        classes, supported = region_barrier.overlay(cells, col, barrier)
+        if supported is not None:
+            cells = _components(classes, _TINY * height * width)
+            weak_edges = supported if weak_edges is None else tuple(a | b for a, b in zip(weak_edges, supported))
+    cell_n = int(cells.max()) + 1
     graph = _Graph(cells, plab, col, saliency, tex_field, ink, opts, weak_edges)
     counts = {"cells": cell_n}
     graph.merge_bands()

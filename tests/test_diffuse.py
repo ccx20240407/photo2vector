@@ -43,26 +43,49 @@ def test_black_and_fine_checker_texture_do_not_create_light_gradients():
     assert np.max(np.abs(shading - 1.0)) < 0.07
 
 
-def test_only_flat_styles_apply_diffuse_analysis_and_use_image_colours(monkeypatch):
-    from stage3 import diffuse
+def test_diffuse_analysis_is_opt_in_for_illustration_and_flat(monkeypatch):
+    from stage3 import diffuse, tonesplit
 
     original = diffuse.decompose
-    seen = []
+    analyses = []
+    decompose_calls = []
+    original_analysis = tonesplit.analysis
 
     def record(lab):
-        seen.append(lab)
+        decompose_calls.append(lab)
         return original(lab)
 
+    def record_analysis(lab, opts):
+        analyses.append(lab)
+        return original_analysis(lab, opts)
+
     monkeypatch.setattr(diffuse, "decompose", record)
+    monkeypatch.setattr(tonesplit, "analysis", record_analysis)
     source = np.empty((80, 128, 3), np.float32)
     source[:, :64] = (0.45, 0.04, 0.02)
     source[:, 64:] = (0.68, -0.04, 0.025)
+    source *= np.linspace(0.9, 1.1, 128, dtype=np.float32)[None, :, None]
     saliency = np.zeros(source.shape[:2], np.float32)
     for preset in ("faithful", "illustration", "flat"):
         params = parse_params({"preset": preset, "dt_levels": 0, "lc_ball": 0})
-        partition = build(source, saliency, [], params)
-        labels = partition["labels"]
-        assert labels[40, 32] != labels[40, 96]
-        for region in np.unique(labels):
-            assert np.allclose(partition["fill"][region], np.median(source[labels == region], axis=0))
-    assert len(seen) == 2
+        assert params["ts_diffuse_strength"] == 0.0
+        before = len(decompose_calls)
+        off = build(source, saliency, [], params)
+        assert len(decompose_calls) == before
+        assert np.array_equal(analyses[-1], source)
+
+        on = build(source, saliency, [], {**params, "ts_diffuse_strength": 0.39})
+        if preset == "faithful":
+            assert len(decompose_calls) == before
+            assert np.array_equal(on["labels"], off["labels"])
+            assert np.array_equal(analyses[-1], source)
+        else:
+            assert len(decompose_calls) == before + 1
+            expected = source / np.power(original(source).shading, 0.13)[..., None]
+            assert np.allclose(analyses[-1], expected)
+            assert not np.array_equal(analyses[-1], source)
+        for partition in (off, on):
+            labels = partition["labels"]
+            assert labels[40, 32] != labels[40, 96]
+            for region in np.unique(labels):
+                assert np.allclose(partition["fill"][region], np.median(source[labels == region], axis=0))

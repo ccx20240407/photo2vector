@@ -87,6 +87,7 @@ DEFAULTS = {
 _ILLUSTRATION = {"partition_mode": "tone", "palette_mode": "design", "line_mode": "outline", "line_color": "auto",
                  # 色调分离的细区域最多 200 块（合并按代价，主体、压线的难并）：最碎的几张（潮玩的迷彩、沙发、豹头骨）先在提取时收一些
                  "ts_max_regions": 200,
+                 "ts_barrier": 0.012,
                  # 光滑轮廓（F-2）：标签图上保面积的阈值动力学抹平锯齿（tidy_scale 是「多光滑」的滑杆），
                  # 规整尺度 6、细结构保护放宽；无支持的边界再放宽规整（D-3′），隐藏段拉直
                  "tidy_scale": 4.0, "geo_scale": 6.0, "tidy_fit_thin": 1.2, "tidy_boost": 0.6, "tidy_hidden": 1,

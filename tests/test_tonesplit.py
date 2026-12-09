@@ -267,3 +267,38 @@ def test_reference_chain_posterises_to_few_colours():
     out = reference_chain(img)
     assert out.shape == img.shape and out.dtype == np.uint8
     assert len(np.unique(out.reshape(-1, 3), axis=0)) <= 8
+
+
+def test_watershed_recovers_rotated_material_boundary_without_splitting_noisy_ramp():
+    from color_space import oklab_to_srgb
+    from metrics.render import render
+    from stage3 import draw, extract
+
+    height, width = 384, 512
+    yy, xx = np.mgrid[:height, :width]
+    x, y = xx - 285, yy - 190
+    ellipse = ((0.87 * x + 0.50 * y) / 87) ** 2 + ((-0.50 * x + 0.87 * y) / 59) ** 2 < 1
+    ramp = np.zeros((height, width, 3), dtype=np.float32)
+    ramp[..., 0] = 0.50 + 0.12 * xx / width
+    ramp[..., 1] = 0.02
+    ramp += np.random.default_rng(100).normal(0, 0.007, size=ramp.shape).astype(np.float32)
+    source = ramp.copy()
+    source[ellipse, 1] += 0.032
+    source[ellipse, 2] -= 0.018
+
+    def extract_image(lab, overrides=None):
+        import cv2
+
+        rgb = np.round(np.clip(oklab_to_srgb(lab), 0, 1) * 255).astype(np.uint8)
+        return extract(cv2.GaussianBlur(lab, (0, 0), 2), [],
+                       {"preset": "flat", **(overrides or {})}, source_rgb=rgb)
+
+    old = extract_image(source, {"ts_barrier": 0.0})
+    restored = extract_image(source)
+    control = extract_image(ramp)
+    assert old["partition"]["region_count"] == control["partition"]["region_count"] == 1
+    assert restored["partition"]["region_count"] == 2
+    svg = draw(restored)["svg_text"]
+    rgb = render(svg, crisp=True)
+    center = (rgb == rgb[190, 285]).all(axis=2)
+    assert np.count_nonzero(ellipse & center) / np.count_nonzero(ellipse | center) > 0.98
