@@ -573,6 +573,114 @@
       "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
       "license_evidence_url": "https://github.com/KhronosGroup/glTF-Sample-Assets/blob/main/Models/SheenChair/LICENSE.md",
       "import_changes": "EXIF orientation applied, converted to RGB, longest side capped at 1536 px; PNG encoded"
+    },
+    {
+      "id": "commons_efremov_cat",
+      "short": "陽光下的貓",
+      "file": "samples/commons_efremov_cat.png",
+      "split": "tune",
+      "kind": "photo",
+      "builtin": false,
+      "note": "戶外彩色貓像、毛紋與強烈投影",
+      "size": [
+        921,
+        1024
+      ],
+      "orig_size": [
+        3416,
+        3800
+      ],
+      "orig_sha256": "7d41c6d04968faf98912fe6375ca24a8be7ad847e515d5ef54d8585907baeb79",
+      "import_sha256": "f4e373dd9a03077c565917652dc68bb1d0e11a2bd77903219f7feb53cfa34df8",
+      "source_url": "https://commons.wikimedia.org/wiki/File:Cat_in_Efremov,_Russia1.jpg",
+      "download_url": "https://upload.wikimedia.org/wikipedia/commons/2/2a/Cat_in_Efremov%2C_Russia1.jpg",
+      "author": "Юрий Д.К.",
+      "license": "CC BY 4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0",
+      "license_evidence_url": "https://commons.wikimedia.org/wiki/File:Cat_in_Efremov,_Russia1.jpg",
+      "attribution": "Cat in Efremov, Russia1.jpg — Юрий Д.К., CC BY 4.0; Wikimedia Commons; resized and PNG converted",
+      "import_changes": "EXIF orientation applied, converted to RGB, longest side capped at 1024 px; PNG encoded"
+    },
+    {
+      "id": "commons_gambian_portrait",
+      "short": "岡比亞人像",
+      "file": "samples/commons_gambian_portrait.png",
+      "split": "tune",
+      "kind": "photo",
+      "builtin": false,
+      "note": "彩色面部近景、膚色陰影與橙色布料",
+      "size": [
+        924,
+        1024
+      ],
+      "orig_size": [
+        1949,
+        2160
+      ],
+      "orig_sha256": "0be4d1180a4a1c884bada85792176fc0a06f865cd3f85a1e55f1b2c82cb36083",
+      "import_sha256": "f7148af9dd51854eba3aa69f52c7817a4af3e3f1e7d1e5b246be8e0a0b6934cb",
+      "source_url": "https://commons.wikimedia.org/wiki/File:Elderly_Gambian_woman_face_portrait.jpg",
+      "download_url": "https://upload.wikimedia.org/wikipedia/commons/a/a3/Elderly_Gambian_woman_face_portrait.jpg",
+      "author": "Ferdinand Reus",
+      "license": "CC BY-SA 2.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/2.0",
+      "license_evidence_url": "https://commons.wikimedia.org/wiki/File:Elderly_Gambian_woman_face_portrait.jpg",
+      "attribution": "Elderly Gambian woman face portrait.jpg — Ferdinand Reus, CC BY-SA 2.0; Wikimedia Commons; resized and PNG converted",
+      "import_changes": "EXIF orientation applied, converted to RGB, longest side capped at 1024 px; PNG encoded"
+    },
+    {
+      "id": "commons_sunlit_mushroom",
+      "short": "陽光蘑菇",
+      "file": "samples/commons_sunlit_mushroom.png",
+      "split": "holdout",
+      "kind": "photo",
+      "builtin": false,
+      "note": "背光蘑菇、自然紋理與暗背景",
+      "size": [
+        1024,
+        683
+      ],
+      "orig_size": [
+        8192,
+        5464
+      ],
+      "orig_sha256": "1ee61f1c76e0400648a70ad061ab3fe1af1392f4ffb67c11695876c5e1dbd009",
+      "import_sha256": "e83a8e6c17eb6eec6d40eb8bff78abeac99728b5543773e0902c1490d233ab2e",
+      "source_url": "https://commons.wikimedia.org/wiki/File:Lonely_mushroom_at_sunlight.jpg",
+      "download_url": "https://upload.wikimedia.org/wikipedia/commons/0/07/Lonely_mushroom_at_sunlight.jpg",
+      "author": "Thomas Heins",
+      "license": "CC BY 4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0",
+      "license_evidence_url": "https://commons.wikimedia.org/wiki/File:Lonely_mushroom_at_sunlight.jpg",
+      "attribution": "Lonely mushroom at sunlight.jpg — Thomas Heins, CC BY 4.0; Wikimedia Commons; resized and PNG converted",
+      "import_changes": "EXIF orientation applied, converted to RGB, longest side capped at 1024 px; PNG encoded"
+    },
+    {
+      "id": "commons_strawberries",
+      "short": "草莓靜物",
+      "file": "samples/commons_strawberries.png",
+      "split": "holdout",
+      "kind": "photo",
+      "builtin": false,
+      "note": "同色草莓接觸、水晶玻璃、布料及窗光陰影",
+      "size": [
+        1024,
+        683
+      ],
+      "orig_size": [
+        4535,
+        3024
+      ],
+      "orig_sha256": "ffb3d556c001303baa2b5efdb6a5d42bb6eed606d69599561cd94ceeb7db3694",
+      "import_sha256": "f0ff2835df8843fa46606656970284cb7cfd03cf833d0aee3a5c249db2b1c9b2",
+      "source_url": "https://commons.wikimedia.org/wiki/File:Still_life_with_strawberries_in_a_crystal_bowl.jpg",
+      "download_url": "https://upload.wikimedia.org/wikipedia/commons/1/1f/Still_life_with_strawberries_in_a_crystal_bowl.jpg",
+      "author": "W.carter",
+      "license": "CC BY-SA 4.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+      "license_evidence_url": "https://commons.wikimedia.org/wiki/File:Still_life_with_strawberries_in_a_crystal_bowl.jpg",
+      "attribution": "Still life with strawberries in a crystal bowl.jpg — W.carter, CC BY-SA 4.0; Wikimedia Commons; resized and PNG converted",
+      "import_changes": "EXIF orientation applied, converted to RGB, longest side capped at 1024 px; PNG encoded"
     }
   ]
 }
