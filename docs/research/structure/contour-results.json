@@ -1,0 +1,799 @@
+{
+  "annotations": "docs/research/structure/contours.json",
+  "renderer": "resvg_py 0.5.0 (resvg 0.48.1)",
+  "radius": {
+    "reference": "canvas_long_side",
+    "fraction": 0.003,
+    "min_px": 2
+  },
+  "sample_spacing_max_px": 1.0,
+  "fill_edge_delta_e_oklab": 0.02,
+  "runs": {
+    "base-illustration": {
+      "directory": "outputs/research/base/illustration",
+      "results": [
+        {
+          "sample_id": "mj08_jar_still_life",
+          "name": "白罐上缘至右壁",
+          "note": "浅色实物与暖背景的交界。",
+          "status": "ok",
+          "canvas": [
+            767,
+            1024
+          ],
+          "radius_px": 3.072,
+          "length_px": 229.25603101980332,
+          "samples": 230,
+          "shapes_only": {
+            "coverage": 0.5956521739130435,
+            "hits": 137
+          },
+          "full": {
+            "coverage": 0.5956521739130435,
+            "hits": 137
+          }
+        },
+        {
+          "sample_id": "mj09_bubblegum",
+          "name": "泡泡与脸颊的接触弧",
+          "note": "这段内侧轮廓决定泡泡和脸能否被分开辨认。",
+          "status": "ok",
+          "canvas": [
+            1024,
+            573
+          ],
+          "radius_px": 3.072,
+          "length_px": 117.51505462120842,
+          "samples": 118,
+          "shapes_only": {
+            "coverage": 0.1440677966101695,
+            "hits": 17
+          },
+          "full": {
+            "coverage": 0.19491525423728814,
+            "hits": 23
+          }
+        },
+        {
+          "sample_id": "mj09_bubblegum",
+          "name": "泡泡朝衣服的外弧",
+          "note": "同一物体的高反差外轮廓，用于对照内侧边界。",
+          "status": "ok",
+          "canvas": [
+            1024,
+            573
+          ],
+          "radius_px": 3.072,
+          "length_px": 121.46553879818948,
+          "samples": 122,
+          "shapes_only": {
+            "coverage": 0.860655737704918,
+            "hits": 105
+          },
+          "full": {
+            "coverage": 1.0,
+            "hits": 122
+          }
+        },
+        {
+          "sample_id": "mj03_piano_portrait",
+          "name": "钢琴人物的发顶",
+          "note": "次要人物和暖光背景前，沿前景人物的密实发缘。细散发丝不单独计。",
+          "status": "ok",
+          "canvas": [
+            574,
+            1024
+          ],
+          "radius_px": 3.072,
+          "length_px": 187.02126723176914,
+          "samples": 188,
+          "shapes_only": {
+            "coverage": 0.40425531914893614,
+            "hits": 76
+          },
+          "full": {
+            "coverage": 0.8404255319148937,
+            "hits": 158
+          }
+        },
+        {
+          "sample_id": "sci_coffee",
+          "name": "瓷杯口外侧上弧",
+          "note": "浅色瓷器贴木纹桌面的连续弧线。",
+          "status": "ok",
+          "canvas": [
+            600,
+            400
+          ],
+          "radius_px": 2,
+          "length_px": 236.92060720103174,
+          "samples": 237,
+          "shapes_only": {
+            "coverage": 0.4219409282700422,
+            "hits": 100
+          },
+          "full": {
+            "coverage": 0.7805907172995781,
+            "hits": 185
+          }
+        },
+        {
+          "sample_id": "gltf_sheen_chair",
+          "name": "座椅前左脚外侧",
+          "note": "深木色前椅脚与灰色背景之间的长边。",
+          "status": "ok",
+          "canvas": [
+            1024,
+            802
+          ],
+          "radius_px": 3.072,
+          "length_px": 297.29685802551376,
+          "samples": 298,
+          "shapes_only": {
+            "coverage": 1.0,
+            "hits": 298
+          },
+          "full": {
+            "coverage": 1.0,
+            "hits": 298
+          }
+        }
+      ]
+    },
+    "r1-illustration": {
+      "directory": "outputs/research/r1/illustration",
+      "results": [
+        {
+          "sample_id": "mj08_jar_still_life",
+          "name": "白罐上缘至右壁",
+          "note": "浅色实物与暖背景的交界。",
+          "status": "ok",
+          "canvas": [
+            767,
+            1024
+          ],
+          "radius_px": 3.072,
+          "length_px": 229.25603101980332,
+          "samples": 230,
+          "shapes_only": {
+            "coverage": 0.8391304347826087,
+            "hits": 193
+          },
+          "full": {
+            "coverage": 0.9695652173913043,
+            "hits": 223
+          }
+        },
+        {
+          "sample_id": "mj09_bubblegum",
+          "name": "泡泡与脸颊的接触弧",
+          "note": "这段内侧轮廓决定泡泡和脸能否被分开辨认。",
+          "status": "ok",
+          "canvas": [
+            1024,
+            573
+          ],
+          "radius_px": 3.072,
+          "length_px": 117.51505462120842,
+          "samples": 118,
+          "shapes_only": {
+            "coverage": 0.1440677966101695,
+            "hits": 17
+          },
+          "full": {
+            "coverage": 0.19491525423728814,
+            "hits": 23
+          }
+        },
+        {
+          "sample_id": "mj09_bubblegum",
+          "name": "泡泡朝衣服的外弧",
+          "note": "同一物体的高反差外轮廓，用于对照内侧边界。",
+          "status": "ok",
+          "canvas": [
+            1024,
+            573
+          ],
+          "radius_px": 3.072,
+          "length_px": 121.46553879818948,
+          "samples": 122,
+          "shapes_only": {
+            "coverage": 0.860655737704918,
+            "hits": 105
+          },
+          "full": {
+            "coverage": 1.0,
+            "hits": 122
+          }
+        },
+        {
+          "sample_id": "mj03_piano_portrait",
+          "name": "钢琴人物的发顶",
+          "note": "次要人物和暖光背景前，沿前景人物的密实发缘。细散发丝不单独计。",
+          "status": "ok",
+          "canvas": [
+            574,
+            1024
+          ],
+          "radius_px": 3.072,
+          "length_px": 187.02126723176914,
+          "samples": 188,
+          "shapes_only": {
+            "coverage": 0.40425531914893614,
+            "hits": 76
+          },
+          "full": {
+            "coverage": 0.8404255319148937,
+            "hits": 158
+          }
+        },
+        {
+          "sample_id": "sci_coffee",
+          "name": "瓷杯口外侧上弧",
+          "note": "浅色瓷器贴木纹桌面的连续弧线。",
+          "status": "ok",
+          "canvas": [
+            600,
+            400
+          ],
+          "radius_px": 2,
+          "length_px": 236.92060720103174,
+          "samples": 237,
+          "shapes_only": {
+            "coverage": 0.4219409282700422,
+            "hits": 100
+          },
+          "full": {
+            "coverage": 0.7805907172995781,
+            "hits": 185
+          }
+        },
+        {
+          "sample_id": "gltf_sheen_chair",
+          "name": "座椅前左脚外侧",
+          "note": "深木色前椅脚与灰色背景之间的长边。",
+          "status": "ok",
+          "canvas": [
+            1024,
+            802
+          ],
+          "radius_px": 3.072,
+          "length_px": 297.29685802551376,
+          "samples": 298,
+          "shapes_only": {
+            "coverage": 1.0,
+            "hits": 298
+          },
+          "full": {
+            "coverage": 1.0,
+            "hits": 298
+          }
+        }
+      ]
+    },
+    "r2-illustration": {
+      "directory": "outputs/research/r2/illustration",
+      "results": [
+        {
+          "sample_id": "mj08_jar_still_life",
+          "name": "白罐上缘至右壁",
+          "note": "浅色实物与暖背景的交界。",
+          "status": "ok",
+          "canvas": [
+            767,
+            1024
+          ],
+          "radius_px": 3.072,
+          "length_px": 229.25603101980332,
+          "samples": 230,
+          "shapes_only": {
+            "coverage": 0.8391304347826087,
+            "hits": 193
+          },
+          "full": {
+            "coverage": 0.9695652173913043,
+            "hits": 223
+          }
+        },
+        {
+          "sample_id": "mj09_bubblegum",
+          "name": "泡泡与脸颊的接触弧",
+          "note": "这段内侧轮廓决定泡泡和脸能否被分开辨认。",
+          "status": "ok",
+          "canvas": [
+            1024,
+            573
+          ],
+          "radius_px": 3.072,
+          "length_px": 117.51505462120842,
+          "samples": 118,
+          "shapes_only": {
+            "coverage": 0.1440677966101695,
+            "hits": 17
+          },
+          "full": {
+            "coverage": 0.19491525423728814,
+            "hits": 23
+          }
+        },
+        {
+          "sample_id": "mj09_bubblegum",
+          "name": "泡泡朝衣服的外弧",
+          "note": "同一物体的高反差外轮廓，用于对照内侧边界。",
+          "status": "ok",
+          "canvas": [
+            1024,
+            573
+          ],
+          "radius_px": 3.072,
+          "length_px": 121.46553879818948,
+          "samples": 122,
+          "shapes_only": {
+            "coverage": 0.860655737704918,
+            "hits": 105
+          },
+          "full": {
+            "coverage": 1.0,
+            "hits": 122
+          }
+        },
+        {
+          "sample_id": "mj03_piano_portrait",
+          "name": "钢琴人物的发顶",
+          "note": "次要人物和暖光背景前，沿前景人物的密实发缘。细散发丝不单独计。",
+          "status": "ok",
+          "canvas": [
+            574,
+            1024
+          ],
+          "radius_px": 3.072,
+          "length_px": 187.02126723176914,
+          "samples": 188,
+          "shapes_only": {
+            "coverage": 0.675531914893617,
+            "hits": 127
+          },
+          "full": {
+            "coverage": 0.7872340425531915,
+            "hits": 148
+          }
+        },
+        {
+          "sample_id": "sci_coffee",
+          "name": "瓷杯口外侧上弧",
+          "note": "浅色瓷器贴木纹桌面的连续弧线。",
+          "status": "ok",
+          "canvas": [
+            600,
+            400
+          ],
+          "radius_px": 2,
+          "length_px": 236.92060720103174,
+          "samples": 237,
+          "shapes_only": {
+            "coverage": 0.4219409282700422,
+            "hits": 100
+          },
+          "full": {
+            "coverage": 0.7805907172995781,
+            "hits": 185
+          }
+        },
+        {
+          "sample_id": "gltf_sheen_chair",
+          "name": "座椅前左脚外侧",
+          "note": "深木色前椅脚与灰色背景之间的长边。",
+          "status": "ok",
+          "canvas": [
+            1024,
+            802
+          ],
+          "radius_px": 3.072,
+          "length_px": 297.29685802551376,
+          "samples": 298,
+          "shapes_only": {
+            "coverage": 1.0,
+            "hits": 298
+          },
+          "full": {
+            "coverage": 1.0,
+            "hits": 298
+          }
+        }
+      ]
+    },
+    "base-flat": {
+      "directory": "outputs/research/base/flat",
+      "results": [
+        {
+          "sample_id": "mj08_jar_still_life",
+          "name": "白罐上缘至右壁",
+          "note": "浅色实物与暖背景的交界。",
+          "status": "ok",
+          "canvas": [
+            767,
+            1024
+          ],
+          "radius_px": 3.072,
+          "length_px": 229.25603101980332,
+          "samples": 230,
+          "shapes_only": {
+            "coverage": 0.5956521739130435,
+            "hits": 137
+          },
+          "full": {
+            "coverage": 0.5956521739130435,
+            "hits": 137
+          }
+        },
+        {
+          "sample_id": "mj09_bubblegum",
+          "name": "泡泡与脸颊的接触弧",
+          "note": "这段内侧轮廓决定泡泡和脸能否被分开辨认。",
+          "status": "ok",
+          "canvas": [
+            1024,
+            573
+          ],
+          "radius_px": 3.072,
+          "length_px": 117.51505462120842,
+          "samples": 118,
+          "shapes_only": {
+            "coverage": 0.1440677966101695,
+            "hits": 17
+          },
+          "full": {
+            "coverage": 0.1440677966101695,
+            "hits": 17
+          }
+        },
+        {
+          "sample_id": "mj09_bubblegum",
+          "name": "泡泡朝衣服的外弧",
+          "note": "同一物体的高反差外轮廓，用于对照内侧边界。",
+          "status": "ok",
+          "canvas": [
+            1024,
+            573
+          ],
+          "radius_px": 3.072,
+          "length_px": 121.46553879818948,
+          "samples": 122,
+          "shapes_only": {
+            "coverage": 0.860655737704918,
+            "hits": 105
+          },
+          "full": {
+            "coverage": 0.860655737704918,
+            "hits": 105
+          }
+        },
+        {
+          "sample_id": "mj03_piano_portrait",
+          "name": "钢琴人物的发顶",
+          "note": "次要人物和暖光背景前，沿前景人物的密实发缘。细散发丝不单独计。",
+          "status": "ok",
+          "canvas": [
+            574,
+            1024
+          ],
+          "radius_px": 3.072,
+          "length_px": 187.02126723176914,
+          "samples": 188,
+          "shapes_only": {
+            "coverage": 0.4521276595744681,
+            "hits": 85
+          },
+          "full": {
+            "coverage": 0.4521276595744681,
+            "hits": 85
+          }
+        },
+        {
+          "sample_id": "sci_coffee",
+          "name": "瓷杯口外侧上弧",
+          "note": "浅色瓷器贴木纹桌面的连续弧线。",
+          "status": "ok",
+          "canvas": [
+            600,
+            400
+          ],
+          "radius_px": 2,
+          "length_px": 236.92060720103174,
+          "samples": 237,
+          "shapes_only": {
+            "coverage": 0.7172995780590717,
+            "hits": 170
+          },
+          "full": {
+            "coverage": 0.7172995780590717,
+            "hits": 170
+          }
+        },
+        {
+          "sample_id": "gltf_sheen_chair",
+          "name": "座椅前左脚外侧",
+          "note": "深木色前椅脚与灰色背景之间的长边。",
+          "status": "ok",
+          "canvas": [
+            1024,
+            802
+          ],
+          "radius_px": 3.072,
+          "length_px": 297.29685802551376,
+          "samples": 298,
+          "shapes_only": {
+            "coverage": 1.0,
+            "hits": 298
+          },
+          "full": {
+            "coverage": 1.0,
+            "hits": 298
+          }
+        }
+      ]
+    },
+    "r1-flat": {
+      "directory": "outputs/research/r1/flat",
+      "results": [
+        {
+          "sample_id": "mj08_jar_still_life",
+          "name": "白罐上缘至右壁",
+          "note": "浅色实物与暖背景的交界。",
+          "status": "ok",
+          "canvas": [
+            767,
+            1024
+          ],
+          "radius_px": 3.072,
+          "length_px": 229.25603101980332,
+          "samples": 230,
+          "shapes_only": {
+            "coverage": 0.8391304347826087,
+            "hits": 193
+          },
+          "full": {
+            "coverage": 0.8391304347826087,
+            "hits": 193
+          }
+        },
+        {
+          "sample_id": "mj09_bubblegum",
+          "name": "泡泡与脸颊的接触弧",
+          "note": "这段内侧轮廓决定泡泡和脸能否被分开辨认。",
+          "status": "ok",
+          "canvas": [
+            1024,
+            573
+          ],
+          "radius_px": 3.072,
+          "length_px": 117.51505462120842,
+          "samples": 118,
+          "shapes_only": {
+            "coverage": 0.1440677966101695,
+            "hits": 17
+          },
+          "full": {
+            "coverage": 0.1440677966101695,
+            "hits": 17
+          }
+        },
+        {
+          "sample_id": "mj09_bubblegum",
+          "name": "泡泡朝衣服的外弧",
+          "note": "同一物体的高反差外轮廓，用于对照内侧边界。",
+          "status": "ok",
+          "canvas": [
+            1024,
+            573
+          ],
+          "radius_px": 3.072,
+          "length_px": 121.46553879818948,
+          "samples": 122,
+          "shapes_only": {
+            "coverage": 0.860655737704918,
+            "hits": 105
+          },
+          "full": {
+            "coverage": 0.860655737704918,
+            "hits": 105
+          }
+        },
+        {
+          "sample_id": "mj03_piano_portrait",
+          "name": "钢琴人物的发顶",
+          "note": "次要人物和暖光背景前，沿前景人物的密实发缘。细散发丝不单独计。",
+          "status": "ok",
+          "canvas": [
+            574,
+            1024
+          ],
+          "radius_px": 3.072,
+          "length_px": 187.02126723176914,
+          "samples": 188,
+          "shapes_only": {
+            "coverage": 0.5478723404255319,
+            "hits": 103
+          },
+          "full": {
+            "coverage": 0.5478723404255319,
+            "hits": 103
+          }
+        },
+        {
+          "sample_id": "sci_coffee",
+          "name": "瓷杯口外侧上弧",
+          "note": "浅色瓷器贴木纹桌面的连续弧线。",
+          "status": "ok",
+          "canvas": [
+            600,
+            400
+          ],
+          "radius_px": 2,
+          "length_px": 236.92060720103174,
+          "samples": 237,
+          "shapes_only": {
+            "coverage": 0.7172995780590717,
+            "hits": 170
+          },
+          "full": {
+            "coverage": 0.7172995780590717,
+            "hits": 170
+          }
+        },
+        {
+          "sample_id": "gltf_sheen_chair",
+          "name": "座椅前左脚外侧",
+          "note": "深木色前椅脚与灰色背景之间的长边。",
+          "status": "ok",
+          "canvas": [
+            1024,
+            802
+          ],
+          "radius_px": 3.072,
+          "length_px": 297.29685802551376,
+          "samples": 298,
+          "shapes_only": {
+            "coverage": 1.0,
+            "hits": 298
+          },
+          "full": {
+            "coverage": 1.0,
+            "hits": 298
+          }
+        }
+      ]
+    },
+    "r2-flat": {
+      "directory": "outputs/research/r2/flat",
+      "results": [
+        {
+          "sample_id": "mj08_jar_still_life",
+          "name": "白罐上缘至右壁",
+          "note": "浅色实物与暖背景的交界。",
+          "status": "ok",
+          "canvas": [
+            767,
+            1024
+          ],
+          "radius_px": 3.072,
+          "length_px": 229.25603101980332,
+          "samples": 230,
+          "shapes_only": {
+            "coverage": 0.8391304347826087,
+            "hits": 193
+          },
+          "full": {
+            "coverage": 0.8391304347826087,
+            "hits": 193
+          }
+        },
+        {
+          "sample_id": "mj09_bubblegum",
+          "name": "泡泡与脸颊的接触弧",
+          "note": "这段内侧轮廓决定泡泡和脸能否被分开辨认。",
+          "status": "ok",
+          "canvas": [
+            1024,
+            573
+          ],
+          "radius_px": 3.072,
+          "length_px": 117.51505462120842,
+          "samples": 118,
+          "shapes_only": {
+            "coverage": 0.1440677966101695,
+            "hits": 17
+          },
+          "full": {
+            "coverage": 0.1440677966101695,
+            "hits": 17
+          }
+        },
+        {
+          "sample_id": "mj09_bubblegum",
+          "name": "泡泡朝衣服的外弧",
+          "note": "同一物体的高反差外轮廓，用于对照内侧边界。",
+          "status": "ok",
+          "canvas": [
+            1024,
+            573
+          ],
+          "radius_px": 3.072,
+          "length_px": 121.46553879818948,
+          "samples": 122,
+          "shapes_only": {
+            "coverage": 0.860655737704918,
+            "hits": 105
+          },
+          "full": {
+            "coverage": 0.860655737704918,
+            "hits": 105
+          }
+        },
+        {
+          "sample_id": "mj03_piano_portrait",
+          "name": "钢琴人物的发顶",
+          "note": "次要人物和暖光背景前，沿前景人物的密实发缘。细散发丝不单独计。",
+          "status": "ok",
+          "canvas": [
+            574,
+            1024
+          ],
+          "radius_px": 3.072,
+          "length_px": 187.02126723176914,
+          "samples": 188,
+          "shapes_only": {
+            "coverage": 0.675531914893617,
+            "hits": 127
+          },
+          "full": {
+            "coverage": 0.675531914893617,
+            "hits": 127
+          }
+        },
+        {
+          "sample_id": "sci_coffee",
+          "name": "瓷杯口外侧上弧",
+          "note": "浅色瓷器贴木纹桌面的连续弧线。",
+          "status": "ok",
+          "canvas": [
+            600,
+            400
+          ],
+          "radius_px": 2,
+          "length_px": 236.92060720103174,
+          "samples": 237,
+          "shapes_only": {
+            "coverage": 0.7172995780590717,
+            "hits": 170
+          },
+          "full": {
+            "coverage": 0.7172995780590717,
+            "hits": 170
+          }
+        },
+        {
+          "sample_id": "gltf_sheen_chair",
+          "name": "座椅前左脚外侧",
+          "note": "深木色前椅脚与灰色背景之间的长边。",
+          "status": "ok",
+          "canvas": [
+            1024,
+            802
+          ],
+          "radius_px": 3.072,
+          "length_px": 297.29685802551376,
+          "samples": 298,
+          "shapes_only": {
+            "coverage": 1.0,
+            "hits": 298
+          },
+          "full": {
+            "coverage": 1.0,
+            "hits": 298
+          }
+        }
+      ]
+    }
+  }
+}

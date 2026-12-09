@@ -1,6 +1,6 @@
-# 新增摄影素材来源（2026-12）
+# 新增摄影与三维渲染素材来源（2026-12）
 
-本批 11 张均为真实摄影，8 张取自 scikit-image 0.26.0，3 张取自 NASA 图片库。固定分组为 8 张 tune、3 张 holdout；holdout 只作最终验收。逐图的下载地址、来源页、作者、许可依据及两种 SHA-256 见 `manifest.json`。保留了历史条目及其原有分组，不对历史素材的来源作推断。
+本批新增 13 张。11 张摄影中，8 张取自 scikit-image 0.26.0，3 张取自 NASA 图片库。另有 2 张取自 Khronos 的三维渲染。新增组内有 9 张调参、4 张留出验收。逐图的下载地址、来源页、作者、许可依据及原始和导入文件的 SHA-256 均见[素材清单](manifest.json)。历史条目沿用原有分组。
 
 scikit-image 的[逐文件说明](https://github.com/scikit-image/scikit-image/blob/v0.26.0/src/skimage/data/_fetchers.py)记载各图摄影者和许可：camera、chelsea、coffee、eagle、grass、gravel 为 CC0；astronaut 和 rocket 为公开领域。grass 和 gravel 等是 scikit-image 已处理版本；原始下载文件的哈希指从清单中 `download_url` 获取的文件，而非上游未经处理的摄影原件。素材库所述的公开领域使用其原文含义。
 

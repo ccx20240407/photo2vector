@@ -10,6 +10,8 @@
 
 詳細的實測數字、已知問題與接手後的執行計劃見 [`docs/ROADMAP.md`](docs/ROADMAP.md)。[`PLAN.md`](PLAN.md) 是原作者的研究日誌，保留原樣。
 
+`research/illustration-structure-v1` 以 28 張固定素材檢查平塗插畫對物體邊緣和內部細節的保留程度。兩輪結果、原圖與 SVG 的逐張對照見[研究報告](docs/research/structure/README.md)。
+
 ## 流程
 
 1. 階段一 `pipeline.run_phase1`：照片 → 像素線稿。
@@ -53,7 +55,7 @@ npm run build    # 產出 web/dist
 階段三有三套成套的參數，用 `preset` 選擇（工作台的階段三面板頂部可以直接選；也可經接口參數或指標腳本的 `--stage3 preset=...` 使用）：
 
 - `faithful`（默認）：色塊盡量忠於照片。
-- `illustration`：勾線平塗。固有色分區（漸變不切色帶、每個物體最多一塊陰影）加配色設計（色系 × 明度檔，填色數隨畫面變化、不超過 20），色塊邊界畫等寬輪廓線，沒有邊緣支持的邊界多概括一些。
+- `illustration`（勾線平塗）使用色調分離分區，再按色系與明度設計配色。相鄰近色面會合併，有邊緣證據的色塊交界可以描線。
 - `flat`：無線平塗。分區和配色與 `illustration` 完全相同，只是不描線；同一份提取結果可以在兩者之間直接重畫。沒有線遮住邊界，適合主體乾淨、顏色分明的圖（潮玩、藍磚、墨線卡通），紋理多的圖會露出碎塊。
 
 三者都使用共享邊界弧和幾何規整。已知限制：以暗色為主、靠明暗立形的畫面（如騎士樣張）和人物多、紋理多的複雜場景（如沙發女孩樣張）在 `illustration` 和 `flat` 下主體會塌或讀不出來，原因和計劃見 `docs/ROADMAP.md`。
@@ -62,7 +64,7 @@ npm run build    # 產出 web/dist
 
 階段三分成兩個入口：
 
-- 提取（`stage3.extract`）：從照片取出與風格無關的畫面信息，即顯著度、階段二筆畫的測量、固有色分區（區域類型、所屬材質、邊界類型）。分區的參數（`partition_mode`、`rd_*`、`mt_*`、`shade_levels` 等）屬於這一層。`partition_mode` 除了預設用的固有色分區（`material`）和寫實分區（`rd`），還有可選的色調分離分區（`tone`，參數 `ts_*`）：先把平滑後的圖按色階切成細塊，再合併相鄰的近色，適合過渡柔和的照片。`auto` 按圖在這兩種之間選（規則還不穩，選錯時可手動指定）。
+- 提取（`stage3.extract`）會測量顯著度與階段二筆畫，取出色塊和邊界。`faithful` 使用率失真分區（`rd`）。兩個平塗預設使用色調分離分區（`tone`），先把平滑後的圖按色階切成細塊，再合併相鄰近色。`material` 可手動啟用固有色分區，`auto` 會在 `material` 與 `tone` 之間選擇。`partition_mode`、`rd_*`、`mt_*`、`ts_*` 等參數都屬於提取層。
 - 繪製（`stage3.draw`）：按風格把畫面信息畫成 SVG，包括配色（`palette_mode`、`pal_*`）、幾何規整（`geometry_mode`、`geo_*`、`shape_fit_tol`）、描線（`line_mode`、`line_*`、`solid_line_gate`、`line_color_mode`）和顯示開關（`show_*`）。
 
 `stage3.illustrate` 仍然可用，等於 `draw(extract(...))`，輸出與拆分前逐位相同。同一個提取結果（scene）可以用不同的繪製參數反復重畫，不必重算提取；重畫約為完整運行的三分之一時間。`stage3.EXTRACT_KEYS` 與 `stage3.DRAW_KEYS` 列出兩層各自的參數；`draw` 收到提取層參數（包括 `preset`）會報錯。
@@ -104,7 +106,7 @@ scene 可以用 `stage3.save_scene(scene, path)` 存成單個壓縮的 `.npz` �
 
 ```bash
 .venv/bin/python backend/run_metrics.py                      # 原有 4 張
-.venv/bin/python backend/run_metrics.py --set all --overview   # 全部 15 張，並輸出總覽圖（約 2 分半）
+.venv/bin/python backend/run_metrics.py --set all --overview   # 本分支全部 28 張，並輸出總覽圖
 .venv/bin/python backend/run_metrics.py --set all --compare docs/metrics/current.json   # 與最近一次合入後的結果對比
 .venv/bin/python backend/run_metrics.py --set all --stage3 preset=illustration --overview   # 用插畫預設跑全部樣張
 ```
@@ -130,8 +132,8 @@ outputs/        基準與上傳的輸出
 PLAN.md         原作者研究日誌
 ```
 
-根目錄的 `*.jpg` / `*.webp` 是原有的 4 張基準樣張；`samples/` 是新增的 11 張，`samples/manifest.json` 列出全部 15 張以及各自用於調參還是留出驗收。樣張裡有生成圖像，它們只是測試輸入，算法本身不含任何神經網絡。
+根目錄有 4 張原始基準樣張。`samples/` 收錄後續加入的 24 張。共 28 張，其中 20 張調參、8 張留出驗收。既有測試輸入含生成圖像。本研究新增的 13 張含 11 張攝影與 2 張三維渲染。樣張的用途見[素材清單](samples/manifest.json)。
 
 ## 授權
 
-MIT，見 [`LICENSE`](LICENSE)。
+程式碼採用 [MIT 授權](LICENSE)。新增攝影與三維渲染的作者、來源及各自的使用條款見[素材署名](samples/PROVENANCE.md)。

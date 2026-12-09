@@ -1,0 +1,75 @@
+{
+  "commits": {
+    "base": "0d1bb71090d0258cb400c53177bbe5d32c2e664a",
+    "r1": "88a5b7e3d2902ce7426ccc0c61332322d2781757",
+    "r2": "244f32cab080cd5f80eec9eb6d9fec41706c1bd3"
+  },
+  "env": {
+    "python": "3.13.5 (main, Aug 10 2026, 12:06:59) [GCC 14.2.0]",
+    "thread_env": {
+      "OPENBLAS_NUM_THREADS": "1",
+      "OMP_NUM_THREADS": "1",
+      "MKL_NUM_THREADS": "1",
+      "NUMEXPR_NUM_THREADS": "1"
+    },
+    "opencv_threads": 1,
+    "opencv_opencl": false
+  },
+  "entry_point": "run_metrics.run_pipeline(path, sample_id, stage3={'preset': 'faithful'})",
+  "results": {
+    "knight": {
+      "input_sha256": "2db1dd702525c3c5863f7eb366bec93bdb10703ab4009170a8631ebbd49429ae",
+      "same_svg": true,
+      "svg_sha256": {
+        "base": "36d7c1501a8fe34d2abb205e95291a1608bc346264c57d18d79970270d1d8e0c",
+        "r1": "36d7c1501a8fe34d2abb205e95291a1608bc346264c57d18d79970270d1d8e0c",
+        "r2": "36d7c1501a8fe34d2abb205e95291a1608bc346264c57d18d79970270d1d8e0c"
+      }
+    },
+    "tile": {
+      "input_sha256": "497f4a4a37a9efd68826d7eafc8a4a9bcf038ce37efbe83cbe0b43a19c520bea",
+      "same_svg": true,
+      "svg_sha256": {
+        "base": "ac7b1dfed6c0cdc1b0f01529025ccf2da34dee6d2a21f0a9625fa408469e382a",
+        "r1": "ac7b1dfed6c0cdc1b0f01529025ccf2da34dee6d2a21f0a9625fa408469e382a",
+        "r2": "ac7b1dfed6c0cdc1b0f01529025ccf2da34dee6d2a21f0a9625fa408469e382a"
+      }
+    },
+    "beach": {
+      "input_sha256": "f83a30151d58383f0e92c5f390febc989b78ba0bc1c67c6163d62b77c375869a",
+      "same_svg": true,
+      "svg_sha256": {
+        "base": "a2c4fd511e4fb49d8e37530e72c5a2170b4d69169a5261f60d36acab1f60e6c7",
+        "r1": "a2c4fd511e4fb49d8e37530e72c5a2170b4d69169a5261f60d36acab1f60e6c7",
+        "r2": "a2c4fd511e4fb49d8e37530e72c5a2170b4d69169a5261f60d36acab1f60e6c7"
+      }
+    },
+    "toy": {
+      "input_sha256": "6dc21abcf43a93a854634bc0ccf3e70a0f8c97f5115335791aa80fc0c65d057f",
+      "same_svg": true,
+      "svg_sha256": {
+        "base": "2bd335ec5007a23807a9aceaa53439a99b95f06f4c27368094b44e008b6a5e40",
+        "r1": "2bd335ec5007a23807a9aceaa53439a99b95f06f4c27368094b44e008b6a5e40",
+        "r2": "2bd335ec5007a23807a9aceaa53439a99b95f06f4c27368094b44e008b6a5e40"
+      }
+    },
+    "sci_astronaut": {
+      "input_sha256": "7f5d38a7dc6bb6d0090a44e64473cf30b04116d3c3d217565dced3836b7f64f6",
+      "same_svg": true,
+      "svg_sha256": {
+        "base": "a1d7d7d8f974f589b87683440f33b5406c1e6c3f2fc7e312566f886649830ca1",
+        "r1": "a1d7d7d8f974f589b87683440f33b5406c1e6c3f2fc7e312566f886649830ca1",
+        "r2": "a1d7d7d8f974f589b87683440f33b5406c1e6c3f2fc7e312566f886649830ca1"
+      }
+    },
+    "gltf_sheen_chair": {
+      "input_sha256": "f80e215bff2f2d520ce8d5088fe89864eca0c8c6d0bafea027f07958425e253f",
+      "same_svg": true,
+      "svg_sha256": {
+        "base": "356c87378ae83938b0a9a41dd4db3389f7dff70b1f74f0c5155251b1fc7e5ab5",
+        "r1": "356c87378ae83938b0a9a41dd4db3389f7dff70b1f74f0c5155251b1fc7e5ab5",
+        "r2": "356c87378ae83938b0a9a41dd4db3389f7dff70b1f74f0c5155251b1fc7e5ab5"
+      }
+    }
+  }
+}
