@@ -44,7 +44,7 @@ import numpy as np
 from scipy import ndimage
 from skimage.measure import label as cc_label
 
-from stage3 import detail, linecells, texture
+from stage3 import detail, diffuse, linecells, texture
 from stage3.edge_routing import raster_dams
 from stage3.material import (
     MT_DEFAULTS,
@@ -141,7 +141,7 @@ TS_RANGES = {
     "ts_total": (0, 2000),
 }
 TS_INTS = {"ts_blur_iters", "ts_zones", "ts_max_regions", "ts_shade_reserve", "ts_snap", "ts_total"}
-ILLUSTRATION_TONE_VERSION = 2
+ILLUSTRATION_TONE_VERSION = 3
 
 _TINY = 0.00002  # 量化后不到画布这么多的连通块直接归给最近的大块（只是去噪，不是取舍）
 
@@ -174,7 +174,12 @@ def build(
     plab = lab if paint_lab is None else np.ascontiguousarray(paint_lab, dtype=np.float32)
     praw = raw if paint_lab is None else paint_raw
     # 一：分析图
-    ana, norm = analysis(lab, opts)
+    analysis_lab = lab
+    if params.get("preset") in {"illustration", "flat"}:
+        # 只在量化时部分抵消缓慢照明。后续边界、阴影证据和填色照常看原图。
+        intrinsic = diffuse.decompose(plab)
+        analysis_lab = lab / np.power(intrinsic.shading, 0.13)[..., None]
+    ana, norm = analysis(analysis_lab, opts)
     # 二：格子 = 明度区 × a 档 × b 档的连通块
     zone, l_cuts, _ranked = light_zones(ana[..., 0], opts)
     classes = _classes(zone, ana, float(opts["ts_ab_step"]))
