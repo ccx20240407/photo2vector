@@ -5,7 +5,7 @@
 记录按清单 id 作键。
 
   python backend/run_metrics.py
-  python backend/run_metrics.py --set all --overview             # 15 张 + 总览联系表
+  python backend/run_metrics.py --set all --overview             # 清单全部样张 + 总览联系表
   python backend/run_metrics.py --set tune --stage3 palette_k=12   # 参数覆盖
   python backend/run_metrics.py --images a.jpg b.png
   python backend/run_metrics.py --svg other.svg --image photo.jpg      # 给任意外部 SVG 打分
