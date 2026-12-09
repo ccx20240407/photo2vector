@@ -81,6 +81,11 @@ _STAGE3_PRESET_META = {
 }
 _STAGE3_CONTROLS = [
     {
+        "key": "photo_detail", "label": "照片细节档", "kind": "toggle",
+        "hint": "保留照片中的更多色面，导出的可编辑色块会更多。勾线平涂使用阶段二笔画，无线平涂仍不描线。",
+        "requires": {"preset": ["illustration", "flat"]},
+    },
+    {
         "key": "partition_mode", "label": "分区方式", "kind": "choice",
         "choices": [("material", "固有色分区"), ("tone", "色调分离分区"), ("auto", "自动（按图选择）"), ("rd", "率失真合并"),
                     ("legacy", "旧分区")],
@@ -141,7 +146,7 @@ _STAGE3_CONTROLS = [
         "requires": {"partition_mode": ["material", "tone", "auto"]},
     },
     {
-        "key": "rd_regions", "label": "区域数", "kind": "range", "step": 1, "max": 200,
+        "key": "rd_regions", "label": "区域数", "kind": "range", "step": 1, "max": 600,
         "hint": "写实分区保留的区域数量。越多越接近原图，越少越概括。",
         "requires": {"partition_mode": ["rd"]},
     },
@@ -160,7 +165,7 @@ _STAGE3_CONTROLS = [
         "hint": "抹平锯齿状轮廓的力度。越大越光滑，形状离原图也越远；0 不处理。",
     },
     {
-        "key": "geo_scale", "label": "轮廓概括度", "kind": "range", "step": 0.5,
+        "key": "geo_scale", "label": "轮廓概括度", "kind": "range", "step": 0.1,
         "hint": "色块边界的概括尺度（长边 1024 时的像素）。越大，轮廓越规整、越几何；0 保持原样。",
     },
     {
@@ -210,7 +215,7 @@ _STAGE3_CONTROLS = [
         "hint": "贝塞尔拟合容差。越大，锚点越少、边缘越利落。",
     },
     {
-        "key": "dust_scale", "label": "蒙尘拔除力度", "kind": "range", "advanced": True, "step": 0.05,
+        "key": "dust_scale", "label": "蒙尘拔除力度", "kind": "range", "advanced": True, "step": 0.01,
         "hint": "旧分区：面积开闭的力度。", "requires": {"partition_mode": ["legacy"]},
     },
     {
@@ -239,10 +244,14 @@ _STAGE3_CONTROLS = [
 def stage3_meta() -> dict:
     presets = []
     defaults_by_preset = {}
+    photo_detail_by_preset = {}
     for preset_id in PRESETS:
         name, note = _STAGE3_PRESET_META.get(preset_id, (preset_id, ""))
         resolved = parse_stage3_params({"preset": preset_id})
         defaults_by_preset[preset_id] = resolved
+        photo_detail = parse_stage3_params({"preset": preset_id, "photo_detail": 1})
+        if photo_detail["photo_detail"]:
+            photo_detail_by_preset[preset_id] = photo_detail
         presets.append({"id": preset_id, "name": name, "description": note, "params": dict(PRESETS[preset_id])})
     controls = []
     for spec in _STAGE3_CONTROLS:
@@ -263,6 +272,13 @@ def stage3_meta() -> dict:
             "requires": spec.get("requires") or {},
             "defaults": {pid: resolved[key] for pid, resolved in defaults_by_preset.items()},
         }
+        if key != "photo_detail":
+            detail_defaults = {
+                pid: resolved[key] for pid, resolved in photo_detail_by_preset.items()
+                if resolved[key] != defaults_by_preset[pid][key]
+            }
+            if detail_defaults:
+                item["photo_detail_defaults"] = detail_defaults
         if spec["kind"] == "range":
             lo, hi = STAGE3_RANGES[key]
             item.update(
@@ -271,7 +287,7 @@ def stage3_meta() -> dict:
                 step=spec["step"],
                 scale=spec.get("scale", "linear"),
             )
-        else:
+        elif spec["kind"] == "choice":
             item["choices"] = [{"value": value, "label": text} for value, text in spec["choices"]]
         controls.append(item)
     return {"default_preset": stage3.DEFAULTS["preset"], "presets": presets, "params": controls}

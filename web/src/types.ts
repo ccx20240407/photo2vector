@@ -209,11 +209,12 @@ export interface Stage3Control {
   key: string
   label: string
   hint: string
-  kind: "range" | "choice"
+  kind: "range" | "choice" | "toggle"
   layer: "extract" | "draw"
   advanced: boolean
   requires: Record<string, Stage3Value[]>
   defaults: Record<string, Stage3Value>
+  photo_detail_defaults?: Record<string, Stage3Value>
   min?: number
   max?: number
   step?: number

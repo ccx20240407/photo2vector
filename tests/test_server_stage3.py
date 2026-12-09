@@ -32,16 +32,55 @@ def test_meta_lists_presets_and_parameters():
             assert value == stage3.parse_params({"preset": preset_id})[key]
             if item["kind"] == "range":
                 assert item["min"] <= value <= item["max"], (key, preset_id)
+            elif item["kind"] == "choice":
+                assert value in {choice["value"] for choice in item["choices"]}
             else:
-                assert value in {choice["value"] for choice in item["choices"]}, (key, preset_id)
+                assert item["kind"] == "toggle" and value in (0, 1), (key, preset_id)
         if item["kind"] == "range":
             assert item["min"] < item["max"] and item["step"] > 0
+        elif item["kind"] == "choice":
+            assert len(item["choices"]) >= 2
         else:
-            assert item["kind"] == "choice" and len(item["choices"]) >= 2
+            assert item["kind"] == "toggle"
         for dep, values in item["requires"].items():
             assert dep in stage3.DEFAULTS and values
     layers = {item["layer"] for item in meta["params"] if not item["advanced"]}
     assert layers == {"extract", "draw"}
+
+
+def test_meta_photo_detail_defaults_match_resolved_controls():
+    controls = {item["key"]: item for item in server.stage3_meta_api()["params"]}
+    toggle = controls["photo_detail"]
+    assert toggle["kind"] == "toggle"
+    assert toggle["layer"] == "extract" and not toggle["advanced"]
+    assert toggle["requires"] == {"preset": ["illustration", "flat"]}
+    assert "photo_detail_defaults" not in toggle
+    assert controls["rd_regions"]["max"] >= 420
+    assert controls["rd_regions"]["requires"] == {"partition_mode": ["rd"]}
+    assert controls["line_width"]["requires"] == {"line_mode": ["outline"]}
+    assert controls["line_color_mode"]["requires"] == {"line_mode": ["strokes"]}
+
+    for preset in stage3.PRESETS:
+        resolved = stage3.parse_params({"preset": preset, "photo_detail": 1})
+        for key, control in controls.items():
+            detail_defaults = control.get("photo_detail_defaults", {})
+            assert "faithful" not in detail_defaults
+            if key == "photo_detail":
+                continue
+            value = detail_defaults.get(preset, control["defaults"][preset])
+            assert value == resolved[key], (preset, key)
+            if control["kind"] == "range":
+                assert control["min"] <= value <= control["max"], (preset, key)
+                if preset in detail_defaults:
+                    steps = (value - control["min"]) / control["step"]
+                    assert steps == pytest.approx(round(steps)), (preset, key)
+            elif control["kind"] == "choice":
+                assert value in {choice["value"] for choice in control["choices"]}
+
+    assert controls["partition_mode"]["photo_detail_defaults"]["illustration"] == "rd"
+    assert controls["rd_regions"]["photo_detail_defaults"]["flat"] == 420
+    assert controls["line_mode"]["photo_detail_defaults"]["illustration"] == "strokes"
+    assert controls["line_color_mode"]["defaults"]["flat"] == "none"
 
 
 def test_meta_range_values_survive_parse_params():

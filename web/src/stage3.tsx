@@ -19,9 +19,14 @@ export const DEFAULT_STAGE3: Stage3Display = {
   show_strokes: true,
 }
 
-/** 预设默认值上叠加用户改动后的生效值。 */
+function stage3Default(control: Stage3Control, preset: string, overrides: Stage3Overrides): Stage3Value {
+  const detailDefault = overrides.photo_detail === 1 ? control.photo_detail_defaults?.[preset] : undefined
+  return detailDefault ?? control.defaults[preset]
+}
+
+/** 预设和照片细节档的默认值上叠加用户改动后的生效值。 */
 export function stage3Value(control: Stage3Control, preset: string, overrides: Stage3Overrides): Stage3Value {
-  return overrides[control.key] ?? control.defaults[preset]
+  return overrides[control.key] ?? stage3Default(control, preset, overrides)
 }
 
 /** 发给后端的阶段三参数：预设 id 加上用户真正改过的值。 */
@@ -227,7 +232,7 @@ export function Stage3Panel({
   const active = (control: Stage3Control) =>
     Object.entries(control.requires).every(([key, allowed]) => allowed.includes(effective(key) as Stage3Value))
   const set = (control: Stage3Control, value: Stage3Value) =>
-    onOverride(control.key, sameValue(value, control.defaults[preset]) ? undefined : value)
+    onOverride(control.key, sameValue(value, stage3Default(control, preset, overrides)) ? undefined : value)
   const render = (control: Stage3Control) => (
     <Control
       key={control.key}
@@ -329,12 +334,22 @@ function Control({
     <b>
       {control.label}
       {changed && (
-        <button type="button" className="s3-reset" title="恢复这一项的预设值" onClick={onReset}>
+        <button type="button" className="s3-reset" title="恢复这一项的当前默认值" onClick={onReset}>
           ↺
         </button>
       )}
     </b>
   )
+  if (control.kind === "toggle") {
+    return (
+      <label className={changed ? "field changed" : "field"} title={control.hint}>
+        <span className="field-top">
+          {label}
+          <input type="checkbox" checked={value === 1} onChange={(event) => onChange(event.target.checked ? 1 : 0)} />
+        </span>
+      </label>
+    )
+  }
   if (control.kind === "choice") {
     return (
       <label className={changed ? "field changed" : "field"} title={control.hint}>
