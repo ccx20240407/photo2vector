@@ -14,6 +14,22 @@ def _illustrate(stage3_params: dict) -> dict:
     return server.illustrate_api(server.IllustrateBody(image_id=TOY, stage3=stage3_params))
 
 
+def test_focus_boxes_are_extracted_once_and_reported():
+    # 块数上限与别的测试不同：不占用它们要检查「第一次提取」的那份场景缓存
+    chosen = {"preset": "flat", "ts_max_regions": 120}
+    body = {"image_id": TOY, "stage3": chosen, "focus": [[0.42, 0.12, 0.8, 0.4]]}
+    first = server.illustrate_api(server.IllustrateBody(**body))
+    assert first["focus"][0]["status"] == "used" and first["layers"]["focus"]["windows"] == 1
+    assert 'id="fg-focus-1-shapes"' in first["svg_text"]
+    again = server.illustrate_api(server.IllustrateBody(**{**body, "stage3": {**chosen, "geo_scale": 5.0}}))
+    assert again["layers"]["extract"]["ran"] is False
+    assert again["timings_ms"]["focus"] < 0.2 * first["timings_ms"]["focus"]  # 换绘制参数：窗口不重新提取
+    plain = server.illustrate_api(server.IllustrateBody(**{**body, "focus": []}))
+    assert plain["focus"] == [] and "fg-focus" not in plain["svg_text"]
+    listed = {item["id"]: item for item in server.SAMPLES}
+    assert listed[TOY]["focus"] == body["focus"]
+
+
 def test_meta_lists_presets_and_parameters():
     meta = server.stage3_meta_api()
     assert {item["id"] for item in meta["presets"]} == set(stage3.PRESETS)

@@ -13,7 +13,9 @@ from color_space import srgb_to_oklab
 from stage3 import arcs as arc_geometry
 from stage3 import autoselect, surface_gradient
 from stage3 import detail as detail_layer
+from stage3 import focus as focus_layer
 from stage3.edge_routing import dam_polylines, measure, select, stroke_hex
+from stage3.focus import FOCUS_DEFAULTS, FOCUS_INTS, FOCUS_RANGES
 from stage3.material import MT_DEFAULTS
 from stage3.material import build as build_material
 from stage3.outline import LINE_COLORS, LINE_MODES, OUTLINE_DEFAULTS, OUTLINE_RANGES
@@ -80,6 +82,9 @@ DEFAULTS = {
     **OUTLINE_DEFAULTS,
     # 细节层（F-1）画到第几层：0 只画基础色块，1 加细节，2 再加细节的细节；去掉的细节露出父区域的颜色，不必重新提取
     "detail_level": 2,
+    # 重点区域（F-3）画不画：场景里带了局部放大的窗口（见 stage3/focus.py、backend/closeup.py）时，1 = 画（默认），0 = 只画全图；
+    # 场景里没有窗口时不起作用，输出与之前逐位相同
+    **FOCUS_DEFAULTS,
     # 可选照片细节档：用轻度保边的原图分出较多的真实色面。
     "photo_detail": 0,
     # 预设：成套的参数，见 PRESETS；显式给出的参数优先于预设。
@@ -198,13 +203,14 @@ _RANGES = {
     **TN_RANGES,
     **LC_RANGES,
     "detail_level": (0, 2),
+    **FOCUS_RANGES,
     **PAL_RANGES,
     **OUTLINE_RANGES,
     **TIDY_RANGES,
 }
 
 _INTS = {"photo_detail", "palette_k", "rd_regions", "rd_palette", "rd_seeds", "rd_refine", "rd_min_regions",
-         "shade_levels", "mt_seed_regions", "mt_min_regions", "mt_max_regions", "mt_max_shapes", "mt_refine", *PAL_INTS, *TIDY_INTS, *DT_INTS, *TS_INTS, "detail_level", "gradients"}
+         "shade_levels", "mt_seed_regions", "mt_min_regions", "mt_max_regions", "mt_max_shapes", "mt_refine", *PAL_INTS, *TIDY_INTS, *DT_INTS, *TS_INTS, *FOCUS_INTS, "detail_level", "gradients"}
 
 _LOCK = threading.Lock()
 _SALIENCY: OrderedDict[tuple, np.ndarray] = OrderedDict()
@@ -213,6 +219,8 @@ _REGION: OrderedDict[tuple, dict] = OrderedDict()
 _GEOM: OrderedDict[tuple, tuple] = OrderedDict()
 _TIDY: OrderedDict[tuple, tuple] = OrderedDict()
 _LIMIT = 4
+# 几何缓存多留几份：带重点区域的一张图，全图和每个窗口各占一份
+_GEOM_LIMIT = 12
 
 
 def parse_params(raw: dict | None) -> dict:
@@ -302,6 +310,7 @@ DRAW_KEYS = frozenset(
         "shape_fit_tol", "solid_line_gate", "line_color_mode", "show_bg_shapes", "show_fg_shapes", "show_strokes",
         "geometry_mode", "geo_scale", "geo_align", "geo_curved", "detail_level", "gradients",
     }
+    | set(FOCUS_DEFAULTS)
     | set(PAL_DEFAULTS)
     | set(OUTLINE_DEFAULTS)
     | set(TIDY_DEFAULTS)
@@ -395,50 +404,117 @@ def draw_params(scene: dict, params: dict | None = None) -> dict:
     return parse_params({"photo_detail": 0, "geo_curved": False, "gradients": 0, **scene["params"], **given})
 
 
-def draw(scene: dict, params: dict | None = None) -> dict:
-    """绘制层：scene + 绘制参数 → 与 illustrate 相同的返回值。不重算显著度、笔画测量和分区。"""
-    started = time.perf_counter()
-    check_scene(scene)
-    user = draw_params(scene, params)
-    disp_w, disp_h = scene["size"]["width"], scene["size"]["height"]
+def _styled(scene: dict, user: dict) -> tuple[dict, dict | None]:
+    """细节层按层级取舍（叠纸：去掉的细节并回父区域，露出父区域的颜色），再配色。返回 (分区, 配色设计)。"""
+    return design_palette(detail_layer.at_level(scene["partition"], int(user["detail_level"])), user)
+
+
+def _layers(scene: dict, user: dict, partition: dict, token: str | None = None) -> dict:
+    """配好色的分区 → 色块和线（scene 的显示坐标）：整理标签图、共享弧几何、描线。
+    token：分区的内容标识（重点区域切过的分区，场景的缓存键认不出来，用它代替）。"""
+    size = (scene["size"]["width"], scene["size"]["height"])
     work_size = (scene["work_size"]["width"], scene["work_size"]["height"])
     lab, saliency, measured = scene["lab"], scene["saliency"], scene["measured"]
-    source_key, paths_key = scene["source_key"], scene["paths_key"]
-    hits = {**scene["cache"], "geometry": False}
-    t0 = time.perf_counter()
-    # 细节层按层级取舍（叠纸：去掉的细节并回父区域，露出父区域的颜色）
-    partition = detail_layer.at_level(scene["partition"], int(user["detail_level"]))
-    partition, palette_design = design_palette(partition, user)
-    palette_ms = (time.perf_counter() - t0) * 1000.0
+    source_key, paths_key = (scene["source_key"], scene["paths_key"]) if token is None else (token, scene["paths_key"] or "-")
+    ms = {}
     t0 = time.perf_counter()
     tidy_stats = None
     if user["geometry_mode"] == "arcs":
         # 按证据整理标签图：之后的共享弧、描线都用整理后的标签
-        partition, tidy_stats = _tidy(partition, lab, user, (disp_w, disp_h), source_key, paths_key, work_size, scene["raw"], measured)
-    tidy_ms = (time.perf_counter() - t0) * 1000.0
+        partition, tidy_stats = _tidy(partition, lab, user, size, source_key, paths_key, work_size, scene["raw"], measured)
+    ms["tidy"] = (time.perf_counter() - t0) * 1000.0
     t0 = time.perf_counter()
-    shapes, ground, shape_stats, arc_data, hits["geometry"] = _geometry(
-        partition, user, (disp_w, disp_h), source_key, paths_key, work_size, scene["raw"], lab
-    )
-    geometry_ms = (time.perf_counter() - t0) * 1000.0
-    kept = select(measured, float(user["solid_line_gate"]), (disp_w, disp_h))
+    shapes, ground, shape_stats, arc_data, hit = _geometry(partition, user, size, source_key, paths_key, work_size, scene["raw"], lab)
+    ms["geometry"] = (time.perf_counter() - t0) * 1000.0
+    kept = select(measured, float(user["solid_line_gate"]), size)
     mode = user["line_color_mode"]
     for index, stroke in enumerate(kept):
         stroke["index"] = index
         stroke["mode"] = mode
         stroke["hex"] = stroke_hex(stroke["darker_lab"], mode)
     outline_stats = None
-    outline_ms = 0.0
+    ms["outline"] = 0.0
     if user["line_mode"] == "outline" and arc_data is not None:
         # 描线：轮廓线取共享弧本身（材质边画、阴影边不画），阶段二笔画只留内部特征线
         t0 = time.perf_counter()
-        kept, outline_stats = build_outline(arc_data, partition, measured, kept, lab, saliency, user, (disp_w, disp_h))
+        kept, outline_stats = build_outline(arc_data, partition, measured, kept, lab, saliency, user, size)
         # 与 SVG 的图层顺序一致：内部线在下、轮廓线在上
         kept = [item for item in kept if item["paint_tier"] != "primary"] + [item for item in kept if item["paint_tier"] == "primary"]
-        outline_ms = (time.perf_counter() - t0) * 1000.0
-    visible = kept if mode != "none" and user["show_strokes"] else []
+        ms["outline"] = (time.perf_counter() - t0) * 1000.0
     if user["preset"] == "illustration" and user["line_mode"] == "outline" and int(user["gradients"]) > 0:
-        shapes = surface_gradient.add(shapes, partition, lab, (disp_w, disp_h), int(user["gradients"]))
+        shapes = surface_gradient.add(shapes, partition, lab, size, int(user["gradients"]))
+    return {
+        "partition": partition, "shapes": shapes, "ground": ground, "shape_stats": shape_stats, "arcs": arc_data, "strokes": kept,
+        "outline_stats": outline_stats, "tidy_stats": tidy_stats, "geometry_hit": hit, "ms": ms, "focus": None,
+    }
+
+
+def _focus_layers(scene: dict, user: dict, partition: dict, windows: list[dict]) -> dict:
+    """全图加重点区域：全图让出窗口，每个窗口的局部场景按同样的绘制参数、自己的尺度画好，搬到全图坐标，叠在上面。"""
+    size = (scene["size"]["width"], scene["size"]["height"])
+    parts = []
+    for item in windows:
+        params = {key: user[key] for key in DRAW_KEYS}
+        width = focus_layer.line_width(float(user["line_width"]), item, size)
+        params.update({"line_width": min(OUTLINE_RANGES["line_width"][1], width), "geometry_mode": "arcs", "gradients": 0,
+                       "line_small": max(float(user["line_small"]), focus_layer.LINE_SMALL)})
+        params = draw_params(item["scene"], params)
+        parts.append((params, _styled(item["scene"], params)[0]))
+    # 接缝按配好色的结果求；局部处处不更好的窗口不用
+    cuts = focus_layer.seams(partition, windows, [part for _params, part in parts], scene["focus_photo"])
+    used = [({**windows[k], "index": k, "mask": cut[0], "gain": cut[1]}, *parts[k]) for k, cut in enumerate(cuts) if cut is not None]
+    if not used:
+        return {**_layers(scene, user, partition), "focus": []}
+    masks = [item["mask"] for item, _params, _part in used]
+    main = focus_layer.carve_main(partition, [item for item, _params, _part in used], [focus_layer.flat_colors(part) for _item, _params, part in used])
+    out = _layers(scene, user, main, focus_layer.digest(main))
+    canvas = focus_layer.Canvas(out["partition"])
+    ramps = {shape["fill"]: {key: shape[key] for key in ("gradient_id", "gradient")} for shape in out["shapes"] if "gradient" in shape}
+    shapes, strokes, notes = list(out["shapes"]), [], []
+    for index, (item, params, part) in enumerate(used):
+        cut, faced = canvas.align(item, focus_layer.cut_local(part, item))
+        layer = _layers(item["scene"], params, cut, focus_layer.digest(cut))
+        placed = focus_layer.place_shapes(layer["shapes"], item, size, f"focus-{index + 1}", len(shapes))
+        # 跨过接缝的面在全图里是渐变的，局部这一半用同一个渐变
+        shapes += [{**shape, **ramps.get(faced.get(source["region"]), {})} for source, shape in zip(layer["shapes"], placed)]
+        strokes += focus_layer.place_strokes(layer["strokes"], item, size, masks[index + 1 :])
+        canvas.put(item, cut)
+        for key, value in layer["ms"].items():
+            out["ms"][key] += value
+        notes.append({"box": [round(v, 4) for v in item["box"]], "zoom": round(float(item["zoom"]), 2), "shapes": len(placed),
+                      "share": round(float(item["mask"].mean()), 4), "gain": round(item["gain"], 4), "index": item["index"]})
+    strokes = focus_layer.keep_outside(out["strokes"], masks, size) + strokes
+    strokes.sort(key=lambda stroke: stroke["paint_tier"] == "primary")  # 内部线在下、轮廓线在上
+    for index, stroke in enumerate(strokes):
+        stroke["index"] = index
+    added = len(shapes) - len(out["shapes"])
+    counts = out["shape_stats"]["shape_count"]
+    out["shape_stats"] = {
+        "shape_count": {"bg": counts["bg"], "fg": counts["fg"] + added, "focus": added},
+        "shape_anchors": sum(len(shape["anchors"]) for shape in shapes),
+    }
+    out.update({"shapes": shapes, "strokes": strokes, "focus": notes, "partition": {**out["partition"], "palette": canvas.shares()}})
+    return out
+
+
+def draw(scene: dict, params: dict | None = None) -> dict:
+    """绘制层：scene + 绘制参数 → 与 illustrate 相同的返回值。不重算显著度、笔画测量和分区。
+    场景带了重点区域（scene["focus"]，见 backend/closeup.py）且 focus_level=1 时，局部放大的几处叠在全图上一起画。"""
+    started = time.perf_counter()
+    check_scene(scene)
+    user = draw_params(scene, params)
+    disp_w, disp_h = scene["size"]["width"], scene["size"]["height"]
+    measured = scene["measured"]
+    t0 = time.perf_counter()
+    partition, palette_design = _styled(scene, user)
+    palette_ms = (time.perf_counter() - t0) * 1000.0
+    windows = focus_layer.active(scene, user)
+    layers = _focus_layers(scene, user, partition, windows) if windows else _layers(scene, user, partition)
+    partition, shapes, ground, kept = layers["partition"], layers["shapes"], layers["ground"], layers["strokes"]
+    shape_stats, arc_data = layers["shape_stats"], layers["arcs"]
+    hits = {**scene["cache"], "geometry": layers["geometry_hit"]}
+    mode = user["line_color_mode"]
+    visible = kept if mode != "none" and user["show_strokes"] else []
     svg = assemble(shapes, kept, user, (disp_w, disp_h), ground)
     paint_shapes = shapes if user["show_bg_shapes"] or user["show_fg_shapes"] else []
     if not user["show_bg_shapes"] or not user["show_fg_shapes"]:
@@ -489,6 +565,10 @@ def draw(scene: dict, params: dict | None = None) -> dict:
         if extraction.get("auto") is not None:
             # partition_mode="auto"：选了哪种分区、得分和依据（界面可以直接显示）
             stats["partition_auto"] = extraction["auto"]
+    if layers["focus"] is not None:
+        # 重点区域：每个用上的窗口的框、放大倍数、色块数、占画面的比例、平均比全图近原图多少、是场景里的第几个窗口；
+        # 场景里有而这里没有的窗口，局部并不比全图更接近原图，没有画
+        stats["focus"] = layers["focus"]
     return {
         "svg_text": svg,
         "palette": partition["palette"],
@@ -518,9 +598,9 @@ def draw(scene: dict, params: dict | None = None) -> dict:
         # 配色设计（palette_mode="design" 时）：色系、明度档、颜色和每个区域用哪一种；off 时为 None
         "palette_design": palette_design,
         # 描线统计（line_mode="outline" 时）：线总长、材质边与阴影边画线的长度比例、路径数和长度、内部线的取舍；否则为 None
-        "outline_stats": outline_stats,
+        "outline_stats": layers["outline_stats"],
         # 边界整理统计（tidy_scale > 0 时）：改动的像素、有支持的边界比例、并掉的岬角、撤销和消失的区域数；否则为 None
-        "tidy_stats": tidy_stats,
+        "tidy_stats": layers["tidy_stats"],
         "params": user,
         "cache": hits,
         "timings_ms": {
@@ -528,9 +608,9 @@ def draw(scene: dict, params: dict | None = None) -> dict:
             "routing": scene["timings_ms"]["routing"],
             "palette": scene["timings_ms"]["palette"],
             "palette_design": round(palette_ms, 2),
-            "tidy": round(tidy_ms, 2),
-            "geometry": round(geometry_ms, 2),
-            "outline": round(outline_ms, 2),
+            "tidy": round(layers["ms"]["tidy"], 2),
+            "geometry": round(layers["ms"]["geometry"], 2),
+            "outline": round(layers["ms"]["outline"], 2),
             "stage3": round(elapsed, 2),
         },
         "size": {"width": disp_w, "height": disp_h},
@@ -693,7 +773,8 @@ def _geometry(partition, params, display_size, source_key: str, paths_key: str, 
                    "arc_tuck_simplify": bool(params["tidy_hidden"]), "geo_thin": float(params["tidy_fit_thin"]),
                    # 整理过的标签图交汇处常有近乎相切的弧：交叉检查按导出时取整后的坐标做（未整理时保持旧行为，输出逐位不变）
                    "geo_round_check": float(params["tidy_scale"]) > 0,
-                   "geo_curved": bool(params["geo_curved"])}
+                   "geo_curved": bool(params["geo_curved"]),
+                   "arc_tuck_only": partition.get("below") is not None}
         if float(params["tidy_boost"]) > 0 and lab is not None:
             # 按证据放宽概括尺度：每段弧每个角点的边缘支持度（见 stage3/tidy.py）
             options["tidy_boost"] = float(params["tidy_boost"])
@@ -706,7 +787,7 @@ def _geometry(partition, params, display_size, source_key: str, paths_key: str, 
         with _LOCK:
             _GEOM[key] = (shapes, ground, stats, arc_data)
             _GEOM.move_to_end(key)
-            while len(_GEOM) > _LIMIT:
+            while len(_GEOM) > _GEOM_LIMIT:
                 _GEOM.popitem(last=False)
     return shapes, ground, stats, arc_data, False
 
@@ -726,7 +807,7 @@ def _tidy(partition, lab, params, display_size, source_key: str, paths_key: str,
         with _LOCK:
             _TIDY[key] = found
             _TIDY.move_to_end(key)
-            while len(_TIDY) > _LIMIT:
+            while len(_TIDY) > _GEOM_LIMIT:
                 _TIDY.popitem(last=False)
     return found
 

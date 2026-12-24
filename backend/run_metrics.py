@@ -123,8 +123,8 @@ def canvas_for(image_rgb: np.ndarray, max_side: int = MAX_SIDE) -> tuple[int, in
     return max(1, int(round(width * scale))), max(1, int(round(height * scale)))
 
 
-def run_pipeline(path: Path, sample_id: str, stage2: dict | None = None, stage3: dict | None = None) -> dict:
-    """与 run_stage3_benchmark.py 相同的自动管线调用顺序。"""
+def run_pipeline(path: Path, sample_id: str, stage2: dict | None = None, stage3: dict | None = None, focus: list | None = None) -> dict:
+    """与 run_stage3_benchmark.py 相同的自动管线调用顺序。focus：重点区域的框（相对坐标），见 backend/closeup.py。"""
     from pipeline import get_diagnosis, load_rgb, run_phase1
     from stage2 import vectorize
     from stage3 import illustrate
@@ -137,17 +137,22 @@ def run_pipeline(path: Path, sample_id: str, stage2: dict | None = None, stage3:
         raise RuntimeError(f"{path} 阶段一没有墨线或 OKLab")
     size = (result.stats["width"], result.stats["height"])
     vector = vectorize(result.ink, result.oklab, stage2 or None, source_key="bench:" + sample_id, display_size=size)
-    out = illustrate(
-        result.oklab,
-        vector["vector_data"]["paths"],
-        stage3 or None,
-        display_size=size,
-        source_key="bench:" + sample_id,
-        paths_key="default",
-        w_tex=diag.get("w_tex_256"),
-        energy_norm=result.energy_norm,
-        source_rgb=rgb,
-    )
+    inputs = (result.oklab, vector["vector_data"]["paths"], stage3 or None)
+    options = {
+        "display_size": size,
+        "source_key": "bench:" + sample_id,
+        "paths_key": "default",
+        "w_tex": diag.get("w_tex_256"),
+        "energy_norm": result.energy_norm,
+        "source_rgb": rgb,
+    }
+    if focus:
+        from closeup import add_focus
+        from stage3 import draw, extract
+
+        out = draw(add_focus(extract(*inputs, **options), rgb, focus, stage3 or None, stage2=stage2))
+    else:
+        out = illustrate(*inputs, **options)
     return {"rgb": rgb, "size": size, "ink": result.ink, "paths": vector["vector_data"]["paths"], "illustration": out}
 
 
@@ -159,8 +164,8 @@ def stage1_ink(rgb: np.ndarray, token: str) -> np.ndarray:
 
 
 def score_pipeline(name: str, path: Path, sample_id: str, out_dir: Path, stage2: dict | None = None,
-                   stage3: dict | None = None, panels: list | None = None) -> dict:
-    run = run_pipeline(path, sample_id, stage2, stage3)
+                   stage3: dict | None = None, panels: list | None = None, focus: list | None = None) -> dict:
+    run = run_pipeline(path, sample_id, stage2, stage3, focus) if focus else run_pipeline(path, sample_id, stage2, stage3)
     out = run["illustration"]
     record, art = metrics.score(
         run["rgb"],
@@ -177,6 +182,8 @@ def score_pipeline(name: str, path: Path, sample_id: str, out_dir: Path, stage2:
         "stroke_paths": stats["stroke_paths"],
         "stage3_ms": stats["stage3_ms"],
     }
+    if stats.get("focus") is not None:
+        record["pipeline_stats"]["focus"] = stats["focus"]
     _write_images(name, art, out_dir)
     (out_dir / f"{_safe(name)}.svg").write_text(out["svg_text"], encoding="utf-8")
     if panels is not None:  # 总览联系表：原图缩到画布尺寸 | 独立渲染
@@ -500,6 +507,7 @@ def main(argv: list[str] | None = None) -> int:
                         help="按 samples/manifest.json 选样张（默认 builtin，即四张内置）")
     parser.add_argument("--stage2", nargs="+", metavar="KEY=VALUE", help="覆盖阶段二参数（值按 JSON 解析，否则当字符串）")
     parser.add_argument("--stage3", nargs="+", metavar="KEY=VALUE", help="覆盖阶段三参数")
+    parser.add_argument("--focus", action="store_true", help="用样张清单里手标的重点框（focus 字段）做重点区域；只对 --set 起作用")
     parser.add_argument("--overview", action="store_true", help="另写总览联系表（原图 | 独立渲染）")
     parser.add_argument("--out", type=Path, default=OUT_DIR, help="输出目录（默认 outputs/metrics）")
     parser.add_argument("--tag", default="latest", help="输出文件名前缀（默认 latest）")
@@ -525,11 +533,13 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(str(exc))
     if args.sample_set and (args.svg or args.images):
         parser.error("--set 不能和 --svg / --images 同时用")
+    if args.focus and (args.svg or args.images):
+        parser.error("--focus 用的是样张清单里的框，不能和 --svg / --images 同时用")
     args.out.mkdir(parents=True, exist_ok=True)
     samples: dict[str, dict] = {}
     meta: dict[str, dict] = {}
     panels: list = []
-    overrides = {k: v for k, v in (("stage2", stage2), ("stage3", stage3)) if v}
+    overrides = {k: v for k, v in (("stage2", stage2), ("stage3", stage3), ("focus", bool(args.focus))) if v}
     if args.svg:
         if not args.image or len(args.image) != len(args.svg):
             parser.error("--svg 需要同样数量的 --image")
@@ -550,7 +560,8 @@ def main(argv: list[str] | None = None) -> int:
         for sample in select_samples(which):
             name = sample["id"]
             print(f"[{name}] {sample['short']} ({sample['split']})", flush=True)
-            samples[name] = score_pipeline(name, sample["abs_path"], name, args.out, stage2, stage3, panels)
+            samples[name] = score_pipeline(name, sample["abs_path"], name, args.out, stage2, stage3, panels,
+                                           sample.get("focus") if args.focus else None)
             meta[name] = {"short": sample["short"], "split": sample["split"], "kind": sample["kind"], "file": sample["file"]}
 
     report = {

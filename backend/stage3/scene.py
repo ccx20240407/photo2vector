@@ -7,7 +7,9 @@
   scene 里的 numpy 数组换成 {"__a__": 序号}，numpy 标量换成 {"__np__": dtype, "v": 值}，
   tuple 换成 {"__t__": [...]}，键不全是字符串的 dict 换成 {"__d__": [[键, 值], ...]}。
 - 不用 pickle：加载用 allow_pickle=False，打开不可信文件不会执行代码。
-加载后 source_key / paths_key 清空（磁盘上的场景不与进程内缓存挂钩）。"""
+加载后 source_key / paths_key 清空（磁盘上的场景不与进程内缓存挂钩）。
+重点区域（可选，见 stage3/focus.py）：scene["focus"] 是窗口的列表，每个窗口里的 "scene" 是一份同样格式的局部场景；
+scene["focus_photo"] 是求接缝用的原图颜色。没有重点区域的场景没有这两项。"""
 
 from __future__ import annotations
 
@@ -33,6 +35,13 @@ def check_scene(scene) -> None:
     missing = [key for key in _REQUIRED if key not in scene]
     if missing:
         raise ValueError("scene 缺少字段：" + ", ".join(missing))
+    windows = scene.get("focus") or []
+    if windows and "focus_photo" not in scene:
+        raise ValueError("scene 缺少字段：focus_photo")
+    for item in windows:
+        if not isinstance(item, dict) or any(key not in item for key in ("box", "window", "zoom", "scene")):
+            raise ValueError("scene 的重点区域缺少字段")
+        check_scene(item["scene"])
 
 
 def save_scene(scene: dict, path) -> None:
@@ -59,9 +68,10 @@ def load_scene(path) -> dict:
     except (OSError, EOFError, UnicodeDecodeError, json.JSONDecodeError) as error:
         raise ValueError(f"无法读取场景文件 {path}：{error}") from error
     scene = _decode(doc["scene"], arrays)
-    scene["source_key"] = ""
-    scene["paths_key"] = ""
     check_scene(scene)
+    for item in (scene, *(window["scene"] for window in scene.get("focus") or [])):
+        item["source_key"] = ""
+        item["paths_key"] = ""
     return scene
 
 

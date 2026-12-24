@@ -42,6 +42,9 @@ ARC_DEFAULTS = {
     "arc_base_sheet": True,
     # 每个上层区域由一个更低层邻居整块托住（化简不许让出它的像素）；关掉则只保证可见边下面有垫边
     "arc_keep_whole": False,
+    # 隐藏段一律只垫一条边，不绕到上层远端（重点区域的局部场景：底下已经有全图托着；绕到远端会与上层的外缘重合，
+    # 抗锯齿时下层的颜色从那条缝里渗出来，而接缝两侧同色，渗一点就看得见）
+    "arc_tuck_only": False,
 }
 
 
@@ -467,12 +470,16 @@ def build_shapes(partition: dict, shape_fit_tol: float, display_size: tuple[int,
         if a >= 0 and b >= 0:
             nbrs.setdefault(a, set()).add(b)
             nbrs.setdefault(b, set()).add(a)
-    keepers = _supporters(pm, comps, z)
+    keepers = {} if opts["arc_tuck_only"] else _supporters(pm, comps, z)
     dense_cache: dict = {}
     shapes = []
     anchor_total = 0
+    # 重点区域的局部分区：接缝外侧的区域只参与共享弧，不输出（见 stage3/focus.py）
+    below = partition.get("below")
     for comp in ordered:
         rid = comp["id"]
+        if below is not None and below[rid]:
+            continue
         if comp is ordered[0] and opts["arc_base_sheet"]:
             # 最底下一张纸铺满画布：没有更低层邻居可托的区域（局部最低层），挪开后露出的也是它而不是底色
             commands = [
@@ -633,6 +640,8 @@ class _Hidden:
         self._dist: dict[str, np.ndarray] = {}
         self.tuck = float(opts["arc_tuck"])
         self.tuck_simplify = bool(opts.get("arc_tuck_simplify", False))
+        self.tuck_only = bool(opts.get("arc_tuck_only", False))
+        self._grown = False
         self.keep_whole = keep_whole
         self.dense_cache: dict = {}
         self._dense: list = []
@@ -669,6 +678,25 @@ class _Hidden:
     def _tail(self, arc_id: int, rev: bool) -> int:
         arc = self.pm["arcs"][arc_id]
         return arc["start"] if rev else arc["end"]
+
+    def _own_grown(self, fitted) -> list[dict]:
+        """四周全是更高层的区域（没有一段可见边）：画自己的轮廓、向外垫一圈，不铺到上层的远端。只画一次。"""
+        if self._grown:
+            return []
+        self._grown = True
+        out: list[dict] = []
+        for cycle in outline_cycles(self.pm, self.own):
+            if cycle_area(self.pm, cycle) >= 0:
+                continue  # 洞里都是更高层，填实
+            moved = self._tucked(cycle, fitted)
+            if moved is None:
+                out.extend(cycle_commands(cycle, fitted))
+                continue
+            arc_id, rev = cycle[0]
+            fit = fitted[arc_id]
+            start = fit["segs"][-1]["p"] if rev else fit["start"]
+            out += [{"op": "M", "p": list(start)}, *moved, {"op": "Z"}]
+        return out
 
     def _tucked(self, run, fitted) -> list[dict] | None:
         """贴着本区域的可见弧向外平移 tuck 像素，两端钉在交汇点上：被上层盖住，又不用绕到上层的远端。"""
@@ -803,6 +831,8 @@ class _Hidden:
         count = len(segs)
         if count == 0:
             return []
+        if all(free) and self.tuck_only:
+            return self._own_grown(fitted)
         if all(free):
             # 整圈都是隐藏段：以离起点最远的节点为第二个钉点，分两段化简
             pts = np.asarray(nodes[:-1], np.float64)
@@ -860,6 +890,8 @@ class _Hidden:
             pulled = self._simplify(t_nodes, tucked, 0, len(tucked), ends)
             if pulled is not None and len(pulled) <= len(tucked):
                 tucked = pulled
+        if self.tuck_only:
+            return tucked
         # 绕远端一旦用到同样多的段就不必再算下去
         around = self._simplify(nodes, segs, a, b, ends, budget=len(tucked))
         return tucked if around is None else around

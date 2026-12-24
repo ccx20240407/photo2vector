@@ -51,6 +51,9 @@ OUTLINE_DEFAULTS = {
     # 的内部线是纹理里的乱线，不画（任一为 0 关闭）
     "line_scribble_dense": 0.5,
     "line_scribble_turn": 100.0,
+    # 小块：等效边长（面积开方）不到 line_small 倍线宽的区域不描边，它自己就是一笔（0 关闭）。重点区域的局部场景用它：
+    # 放大之后眼睛、虎纹、发丝都是独立的小块，再各描一圈就糊成一团
+    "line_small": 0.0,
     # 形体明暗：两侧色相相同、明度比（亮 / 暗）不超过 line_form、原图上是软边、没有暗线、主体度相同的材质边不描（0 关闭）
     "line_form": 1.5,
 }
@@ -62,6 +65,7 @@ OUTLINE_RANGES = {
     "line_inner_scale": (0.3, 1.0),
     "line_thin": (0.0, 10.0),
     "line_thin_light": (0.0, 10.0),
+    "line_small": (0.0, 40.0),
     "line_scribble_dense": (0.0, 20.0),
     "line_scribble_turn": (0.0, 2000.0),
 }
@@ -133,6 +137,10 @@ def build(
     # 两侧同色、但被线稿隔开的边（线稿闭合分区留下的，如身体前面的手臂）仍按材质弧描线：同色且没有线支持才不描
     same = same_hex & ~supported
     material = np.array([kinds[i] == "material" and not same[i] for i in range(len(arcs))], bool)
+    # 重点区域的局部分区（见 stage3/focus.py）：两侧都在接缝外面的弧不归这一份画
+    below = partition.get("below")
+    if below is not None:
+        material &= np.array([any(k >= 0 and not below[k] for k in (arc["left"], arc["right"])) for arc in arcs], bool)
     # 形体明暗：同一样东西上的明暗台阶（色相相同、只差不大的一档明度、原图上是软边、没有暗线、主体度相同）不描，
     # 色块本身的明暗就交代了形体；物体轮廓和特征线（色相或彩度不同、明度差大、锐边、有暗线、主体与背景之间）照常描。
     # 同色而有线支持的边（上一条）不在此列
@@ -150,6 +158,13 @@ def build(
                               width * float(params["line_thin_light"]))
     thin = np.array([_thin_frac(arc, flags) for arc, flags in zip(arcs, seg_thin)])
     eligible &= thin < 1.0
+    small_px = float(params.get("line_small", 0.0)) * width
+    if small_px > 0:
+        per_px = disp_w * disp_h / max(partition["labels"].size, 1)
+        side = np.sqrt(np.asarray(partition["area"], np.float64) * per_px)
+        if below is not None:
+            side[below] = np.inf  # 接缝外侧的区域只剩贴着接缝的一条，面积不作数
+        eligible &= np.array([min(side[k] for k in (arc["left"], arc["right"]) if k >= 0) >= small_px for arc in arcs], bool)
     lined = eligible & (score >= gate)
     # 补缺口时形体明暗弧也算可画：物体轮廓上夹在两段线之间的一小段照样接上；
     # 轮廓线停在半路（线头）时，沿最顺的形体明暗弧接到下一段线上，轮廓保持闭合

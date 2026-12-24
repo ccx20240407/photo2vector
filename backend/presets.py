@@ -346,6 +346,9 @@ def load_manifest(path: Path | None = None) -> list[dict]:
         abs_path = ROOT / entry["file"]
         if not abs_path.is_file():
             raise FileNotFoundError(f"样张 {sid} 的文件不存在：{abs_path}")
+        for box in entry.get("focus", []):
+            if len(box) != 4 or not (0 <= box[0] < box[2] <= 1 and 0 <= box[1] < box[3] <= 1):
+                raise ValueError(f"样张 {sid} 的 focus 框要写成 [x0, y0, x1, y1]，相对坐标：{box!r}")
         out.append({**entry, "abs_path": abs_path})
     return out
 
@@ -365,7 +368,8 @@ def select_samples(which: str = "all", manifest: list[dict] | None = None) -> li
 def workbench_samples() -> list[dict]:
     """工作台样张：四张内置（沿用 SAMPLES，id 不变）在前，其余按清单顺序在后。"""
     by_id = {s["id"]: s for s in load_manifest()}
-    out = [dict(s, path=ROOT / s["filename"]) for s in SAMPLES]
+    focus = {s["file"]: s.get("focus", []) for s in by_id.values()}
+    out = [dict(s, path=ROOT / s["filename"], focus=focus.get(s["filename"], [])) for s in SAMPLES]
     builtin_files = {s["filename"] for s in SAMPLES}
     for entry in by_id.values():
         if entry["file"] in builtin_files:
@@ -378,5 +382,6 @@ def workbench_samples() -> list[dict]:
             "scene": entry.get("note") or entry["short"],
             "scene_preset": None,
             "path": entry["abs_path"],
+            "focus": entry.get("focus", []),
         })
     return out

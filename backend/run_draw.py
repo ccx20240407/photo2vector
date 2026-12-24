@@ -1,11 +1,12 @@
 """提取与绘制分开跑：把提取层的画面信息存成场景文件，再用不同的绘制参数反复重画。
 
-  python backend/run_draw.py extract IMAGE --out scene.npz [--stage3 KEY=VALUE ...]
+  python backend/run_draw.py extract IMAGE --out scene.npz [--stage3 KEY=VALUE ...] [--focus x0,y0,x1,y1 ...]
   python backend/run_draw.py draw scene.npz --out out.svg [--stage3 KEY=VALUE ...] [--png out.png]
   python backend/run_draw.py show scene.npz
 
 extract 与 run_metrics.py 用同一串管线调用（阶段一、阶段二、stage3.extract）；--stage3 可给任何阶段三参数
-（含 preset），其中绘制层的部分成为这份场景的默认绘制参数。
+（含 preset），其中绘制层的部分成为这份场景的默认绘制参数。--focus 给重点区域的框（相对坐标，可给多个）：
+每个框放大后单独提取，画的时候并回全图，见 backend/closeup.py。
 draw 只接受绘制层参数（配色、几何、描线、显示开关），给提取层参数会报错；没给的绘制参数沿用场景里存的。
 场景文件格式见 backend/stage3/scene.py。"""
 
@@ -27,6 +28,7 @@ def _kv(items: list[str] | None) -> dict:
 
 
 def cmd_extract(args) -> int:
+    import closeup
     import stage3
     from pipeline import get_diagnosis, load_rgb, run_phase1
     from stage2 import vectorize
@@ -35,6 +37,11 @@ def cmd_extract(args) -> int:
     unknown = [key for key in params if key not in stage3.DEFAULTS]
     if unknown:
         print(f"--stage3 没有这些参数：{', '.join(unknown)}", file=sys.stderr)
+        return 2
+    try:
+        boxes = [closeup.parse_box(text) for text in args.focus or []]
+    except ValueError as error:
+        print(f"--focus {error}", file=sys.stderr)
         return 2
     image = Path(args.image)
     started = time.perf_counter()
@@ -58,6 +65,9 @@ def cmd_extract(args) -> int:
         energy_norm=result.energy_norm,
         source_rgb=rgb,
     )
+    if boxes:
+        scene = closeup.add_focus(scene, rgb, boxes, params or None)
+        print(f"重点区域 {len(scene.get('focus') or [])} 个（给了 {len(boxes)} 个框；太大或太小的略去）")
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     stage3.save_scene(scene, args.out)
     print(f"场景已存 {args.out}（{Path(args.out).stat().st_size / 1e6:.1f} MB），全程 {time.perf_counter() - started:.1f} 秒，"
@@ -111,6 +121,9 @@ def cmd_show(args) -> int:
     else:
         print("区域类型       （该分区模式没有提取信息）")
     print(f"笔画           {len(scene['measured'])}")
+    for index, item in enumerate(scene.get("focus") or [], start=1):
+        box = ", ".join(f"{value:.3f}" for value in item["box"])
+        print(f"重点区域 {index}     框 {box}，放大 {item['zoom']:.2f} 倍，区域 {item['scene']['partition']['region_count']}")
     print("提取参数       " + ", ".join(f"{k}={v}" for k, v in scene["extract_params"].items() if k in ("preset", "partition_mode", "shade_levels")))
     return 0
 
@@ -122,6 +135,7 @@ def main(argv: list[str] | None = None) -> int:
     p_extract.add_argument("image")
     p_extract.add_argument("--out", required=True, type=Path)
     p_extract.add_argument("--stage3", nargs="+", metavar="KEY=VALUE", help="阶段三参数（值按 JSON 解析，否则当字符串）")
+    p_extract.add_argument("--focus", nargs="+", metavar="x0,y0,x1,y1", help="重点区域的框，相对坐标 0–1，可给多个")
     p_extract.set_defaults(func=cmd_extract)
     p_draw = sub.add_parser("draw", help="场景文件 → SVG（可选 PNG）")
     p_draw.add_argument("scene")

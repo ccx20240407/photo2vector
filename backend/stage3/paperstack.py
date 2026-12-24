@@ -69,13 +69,20 @@ def build_shapes(partition: dict, shape_fit_tol: float, display_size: tuple[int,
 
 
 def layer_plan(partition: dict):
-    """区域的父子树、分组和 z 序；叠纸与共享弧两种几何共用。"""
+    """区域的父子树、分组和 z 序；叠纸与共享弧两种几何共用。
+    partition["below"]（可选，重点区域的局部分区才有，见 stage3/focus.py）：标出接缝外侧的区域，它们整体排在最底层，
+    与内侧区域之间不建父子关系——外侧不输出，内侧的轮廓不许垫到它们底下去。"""
     labels = partition["labels"]
     height, width = labels.shape
     area = partition["area"]
     sal = partition["saliency"]
     chroma = partition["chroma"]
     parent, minx, miny, maxx, maxy = _parents(labels, area)
+    below = partition.get("below")
+    if below is not None:
+        for index in range(len(parent)):
+            if parent[index] >= 0 and bool(below[parent[index]]) != bool(below[index]):
+                parent[index] = -1
     depth = _depths(parent)
     comps = []
     for index in range(len(area)):
@@ -97,6 +104,8 @@ def layer_plan(partition: dict):
         )
     _assign_groups(comps)
     ordered = sorted(comps, key=lambda item: (_band(item), item["depth"], -item["area"], item["chroma"], item["id"]))
+    if below is not None:
+        ordered.sort(key=lambda item: not below[item["id"]])
     for z, comp in enumerate(ordered, start=1):
         comp["z"] = z
     by_id = {comp["id"]: comp for comp in comps}
@@ -112,7 +121,12 @@ def layer_plan(partition: dict):
 def assemble(shapes: list[dict], strokes: list[dict], params: dict, size: tuple[int, int], ground: str) -> str:
     width, height = size
     buckets = {key: [] for key in GROUPS}
+    # 重点区域的色块各成一组（group = "focus-1"…），叠在全图的色块之上
+    extra: dict[str, list] = {}
     for shape in shapes:
+        if str(shape["group"]).startswith("focus-"):
+            extra.setdefault(shape["group"], []).append(shape)
+            continue
         buckets.get(shape["group"], buckets["detail"]).append(shape)
     show_bg = bool(params.get("show_bg_shapes", True))
     show_fg = bool(params.get("show_fg_shapes", True))
@@ -146,6 +160,10 @@ def assemble(shapes: list[dict], strokes: list[dict], params: dict, size: tuple[
     for shape in buckets["detail"]:
         lines.append(_fill_path(shape))
     lines.append("</g>")
+    for name, items in extra.items():
+        lines.append(f'<g id="fg-{name}-shapes" display="{_display(show_fg)}">')
+        lines.extend(_fill_path(shape) for shape in items)
+        lines.append("</g>")
     secondary = [item for item in strokes if item["paint_tier"] != "primary"]
     primary = [item for item in strokes if item["paint_tier"] == "primary"]
     lines.append(f'<g id="strokes-secondary" display="{_display(show_strokes)}">')

@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 
 from pipeline import StageCache, get_diagnosis, load_rgb, public_diagnosis, resize_max, run_phase1
 from presets import ROOT, merge_params, preset_payloads, workbench_samples
+import closeup
 import stage3
 from stage2 import parse_params as parse_stage2_params
 from stage2 import vectorize as run_vectorize
@@ -69,6 +70,8 @@ class IllustrateBody(BaseModel):
     auto_mode: bool = False
     stage2: dict = Field(default_factory=dict)
     stage3: dict = Field(default_factory=dict)
+    # 重点区域的框：[[x0, y0, x1, y1], …]，相对坐标 0–1（左上在前）；空 = 不用
+    focus: list[list[float]] = Field(default_factory=list)
 
 
 # 阶段三面板的可调参数（精选）。layer 与范围、默认值都从 stage3 取，这里只写界面文字、步长和显示条件。
@@ -383,6 +386,8 @@ def _sample_record(sample: dict, rgb: np.ndarray, builtin: bool) -> dict:
         "width": int(rgb.shape[1]),
         "height": int(rgb.shape[0]),
         "builtin": builtin,
+        # 手标的重点框（样张清单的 focus 字段），工作台拿来当示例；上传的图没有
+        "focus": [list(box) for box in sample.get("focus") or []],
         "thumb_url": f"/api/samples/{sample['id']}/thumb",
         "image_url": f"/api/samples/{sample['id']}/image",
     }
@@ -682,15 +687,20 @@ def illustrate_api(body: IllustrateBody):
                 _SCENE_CACHE.popitem(last=False)
         else:
             _SCENE_CACHE.move_to_end(scene_key)
+        # 重点区域：每个框放大后单独提取（按窗口缓存，挪一个框只重算那一个），挂到全图场景上
+        focus_started = time.perf_counter()
+        if body.focus:
+            scene = closeup.add_focus(scene, rgb, body.focus, user3, stage2=stage2_params)
+        focus_ms = (time.perf_counter() - focus_started) * 1000.0 if body.focus else 0.0
         # 场景里的绘制层参数是提取时那套预设的默认值，这里把当前的整套绘制参数都传给 draw
         draw_started = time.perf_counter()
         illustrated = run_draw(scene, {name: user3[name] for name in DRAW_KEYS})
         draw_ms = (time.perf_counter() - draw_started) * 1000.0
         illustrated["params"] = user3
-        illustrated["illustration_stats"]["stage3_ms"] = round(extract_ms + draw_ms, 2)
+        illustrated["illustration_stats"]["stage3_ms"] = round(extract_ms + focus_ms + draw_ms, 2)
         filename = _illustration_filename(body.image_id)
         svg_blob = json.dumps(
-            {"src": key, "paths": paths_key, "stage3": user3},
+            {"src": key, "paths": paths_key, "stage3": user3, "focus": body.focus},
             sort_keys=True,
             default=str,
         )
@@ -721,19 +731,23 @@ def illustrate_api(body: IllustrateBody):
         "size": illustrated["size"],
         "timings_ms": {
             **illustrated["timings_ms"],
-            "stage3": round(extract_ms + draw_ms, 2),
+            "stage3": round(extract_ms + focus_ms + draw_ms, 2),
             "stage2": round(stage2_ms, 2),
             "phase1": round(phase_ms, 2),
             "extract": round(extract_ms, 2),
+            "focus": round(focus_ms, 2),
             "draw": round(draw_ms, 2),
         },
         "cache": {"phase1": phase_ms == 0.0, **illustrated["cache"], "scene": extract_ms == 0.0},
         # 这一次算了哪几层：提取层（慢）只在提取参数变了时重算，否则复用场景只重画
         "layers": {
             "extract": {"ran": extract_ms > 0.0, "ms": round(extract_ms, 2)},
+            "focus": {"ran": focus_ms > 0.0, "ms": round(focus_ms, 2), "windows": len(scene.get("focus") or [])},
             "draw": {"ran": True, "ms": round(draw_ms, 2)},
         },
         "params": illustrated["params"],
+        # 每个重点框怎么样了，与请求里的 focus 同序，见 closeup.report
+        "focus": closeup.report(body.focus, scene, illustrated["illustration_stats"]),
     }
 
 
