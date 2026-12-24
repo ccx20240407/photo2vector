@@ -9,9 +9,9 @@ import time
 
 import numpy as np
 
-from metrics import boundary, color, render, strokes, style, svgstats
+from metrics import boundary, color, objects, render, strokes, style, svgstats
 
-__all__ = ["score", "boundary", "color", "render", "strokes", "style", "svgstats"]
+__all__ = ["score", "boundary", "color", "objects", "render", "strokes", "style", "svgstats"]
 
 
 def score(
@@ -22,12 +22,14 @@ def score(
     ink: np.ndarray | None = None,
     paths: list[dict] | None = None,
     previews: dict | None = None,
+    things: dict | None = None,
 ) -> tuple[dict, dict]:
     """返回 (指标字典, 附带图像)。canvas=(w, h) 缺省时用 SVG 自身尺寸。
 
     ink：阶段一软墨线（任意分辨率，强度 0..1），用作边界参考；缺省时跳过边界覆盖。
     paths：阶段二 vector_data["paths"]（画布坐标）；缺省时跳过笔画连续性。
     previews：{"final": rgb, "shapes": rgb} 内部预览；缺省时跳过一致性。
+    things：样张的物体图和手标对（metrics.objects.load）；缺省时跳过粘连指标。
     风格指标（style.*）总是计算；有墨线时假轮廓另把墨线当作边缘支持。
     """
     started = time.perf_counter()
@@ -62,6 +64,9 @@ def score(
             "shapes": boundary.recall_precision(skel, fills, tau),
             "strokes": boundary.recall_precision(skel, lines, tau),
         }
+
+    if things is not None:
+        record["objects"] = objects.score(crisp_shapes, crisp_full, things)
 
     if paths is not None:
         record["strokes"] = strokes.stroke_stats(paths, size, skel)

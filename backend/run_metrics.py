@@ -46,6 +46,10 @@ SPECS: list[tuple[str, int, float, float, bool]] = [
     ("boundary.*.recall", +1, 0.020, 0.0, True),
     ("boundary.*.precision", +1, 0.020, 0.0, True),
     ("boundary.*.f1", +1, 0.020, 0.0, True),
+    ("objects.*.stuck", -1, 0.020, 0.0, True),
+    ("objects.*.lost", -1, 0.050, 0.0, True),
+    ("objects.*.whole", +1, 0.050, 0.0, False),
+    ("objects.pairs_mean", -1, 0.100, 0.0, True),
     ("strokes.closed_ratio", +1, 0.020, 0.0, True),
     ("strokes.dangling_endpoints", -1, 5.0, 0.10, True),
     ("strokes.long_length_share", +1, 0.020, 0.0, True),
@@ -67,6 +71,9 @@ HEADLINE = [
     ("邊界召回", "boundary.all.recall"),
     ("邊界精確", "boundary.all.precision"),
     ("色塊召回", "boundary.shapes.recall"),
+    ("粘連", "objects.shapes.stuck"),
+    ("丟失", "objects.shapes.lost"),
+    ("手標粘連", "objects.pairs_mean"),
     ("路徑", "strokes.path_count"),
     ("閉合率", "strokes.closed_ratio"),
     ("懸空端點", "strokes.dangling_endpoints"),
@@ -174,6 +181,7 @@ def score_pipeline(name: str, path: Path, sample_id: str, out_dir: Path, stage2:
         ink=run["ink"],
         paths=run["paths"],
         previews={"final": out["previews"]["final"], "shapes": out["previews"]["shapes"]},
+        things=metrics.objects.load(sample_id),
     )
     stats = out["illustration_stats"]
     record["pipeline_stats"] = {
