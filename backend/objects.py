@@ -1,0 +1,293 @@
+"""分物体（可选，研究分支 research/object-segmentation-mobilesam）：用小模型 MobileSAM 回答一个问题——「哪些像素是一个东西」。
+
+它只给出一张物体标签图。分区、配色、几何、描线仍由原来的传统算法做，怎么用这张图见 stage3/objectmap.py。
+默认不启用；onnxruntime 与模型文件都是可选的，缺了任何一样 status() 会说明缺什么，其余功能照常。
+
+模型文件不进仓库，用 backend/fetch_models.py 下载（核对 SHA-256）到 models/mobilesam/，或用环境变量 P2V_MODEL_DIR 指定目录。
+两个文件：图像编码器（28 MB，每张图跑一次）和多掩码解码器（16.5 MB，每个提示点跑一次）。只用 CPU。
+
+步骤（4 核约 3 秒）：
+- 一：编码。长边缩到 1024，约 0.5 秒。
+- 二：选提示点。解码是大头（每个点约 60 毫秒单核），所以点要少而准：先用传统的图分割（felzenszwalb，长边 256）
+  切出颜色相近的块，每块取最靠里的一点；再加一张稀疏网格，照顾「颜色一样、其实是几样东西」的地方（手臂挨着腿）。
+  按块的大小从大到小、分批解码；某个点已经被大小相称的掩码盖住时跳过，不再问。
+- 三：挑掩码。按模型自报的 IoU 和稳定度（阈值上下浮动时面积变化多少）过滤；几乎相同的取平均，边界更稳；
+  再按得分从高到低收，与已收的要么套着、要么分开，互相咬一半的不收——得到一棵「人 → 手臂、帽子、鞋」的包含树。
+- 四：画成标签图。大的在下小的在上，每个像素归最小的那个掩码；碎屑归最近的物体，没分到的大块自成一个。
+  很多个差不多大的小东西（碎石、草叶）是纹理，不是物体：小掩码太多时只留最大的一些。
+"""
+
+from __future__ import annotations
+
+import os
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import cv2
+import numpy as np
+from scipy import ndimage
+
+ROOT = Path(__file__).resolve().parents[1]
+FILES = {"encoder": "mobile_sam_image_encoder.onnx", "decoder": "sam_mask_decoder_multi.onnx"}
+
+PROMPTS = 120  # 最多问几个点
+_SIDE = 1024  # 模型的输入长边
+_LOW = 256  # 解码器输出的边长（长边 1024 的 1/4）
+_ROUND = 24  # 每批几个点：批与批之间更新「已经盖住」的判断
+_GRID = 7  # 稀疏网格：长边几格
+_COVERED = 3.0  # 点已在一个不超过所在块这么多倍大的掩码里：不再问
+_IOU_MIN, _STABLE_MIN = 0.80, 0.86  # 模型自报 IoU、稳定度的下限
+_STABLE_AT = 1.0  # 稳定度：logit 阈值 ±1 时面积之比
+_AREA_MIN, _AREA_MAX = 0.0005, 0.95  # 掩码面积（占画面）
+_SAME = 0.80  # 两个掩码的 IoU 不低于它算同一个
+_INSIDE, _APART = 0.85, 0.15  # 套着 / 分开：较小的一个有这么大比例在另一个里面 / 不在里面
+_LOOSE_MIN = 0.004  # 没有掩码盖住的连通块至少这么大（占画面）才自成一个物体，更小的归最近的物体
+_BIT_MIN = 0.0004  # 标签图上小于它的碎屑归最近的物体
+_SMALL = 0.002  # 小掩码（占画面）最多留 _SMALL_MAX 个，再多就是纹理
+_SMALL_MAX = 40
+
+_LOCK = threading.Lock()
+_SESSIONS: dict = {}
+
+
+def model_dir() -> Path:
+    given = os.environ.get("P2V_MODEL_DIR", "").strip()
+    return Path(given) if given else ROOT / "models" / "mobilesam"
+
+
+def status() -> dict:
+    """{"ready": 能不能用, "reason": 不能用时缺什么}。不加载模型。"""
+    try:
+        import onnxruntime  # noqa: F401
+    except ImportError:
+        return {"ready": False, "reason": "没有安装 onnxruntime（可选依赖）：pip install onnxruntime"}
+    folder = model_dir()
+    missing = [name for name in FILES.values() if not (folder / name).is_file()]
+    if missing:
+        return {"ready": False, "reason": f"{folder} 里没有模型文件 {', '.join(missing)}：先运行 python backend/fetch_models.py"}
+    return {"ready": True, "reason": ""}
+
+
+class Unavailable(RuntimeError):
+    """分物体用不了（没装 onnxruntime 或没有模型文件）。消息说明缺什么。"""
+
+
+def _threads() -> int:
+    try:
+        return max(1, int(os.environ.get("P2V_OBJECT_THREADS", "")))
+    except ValueError:
+        return max(1, min(8, os.cpu_count() or 1))
+
+
+def _sessions():
+    state = status()
+    if not state["ready"]:
+        raise Unavailable(state["reason"])
+    import onnxruntime as ort
+
+    folder, threads = model_dir(), _threads()
+    key = (str(folder), threads)
+    with _LOCK:
+        if key not in _SESSIONS:
+            made = []
+            # 编码器一次用满线程；解码器每次单线程，由外面的线程池并行（比一次调用内部并行快约三倍）
+            for name, inner in ((FILES["encoder"], threads), (FILES["decoder"], 1)):
+                options = ort.SessionOptions()
+                options.intra_op_num_threads = inner
+                options.inter_op_num_threads = 1
+                made.append(ort.InferenceSession(str(folder / name), options, providers=["CPUExecutionProvider"]))
+            _SESSIONS.clear()
+            _SESSIONS[key] = tuple(made)
+        return (*_SESSIONS[key], threads)
+
+
+def segment(rgb: np.ndarray, size: tuple[int, int] | None = None, prompts: int = PROMPTS) -> dict:
+    """照片（uint8 RGB）→ {"labels": 物体标签图（int32，从 0 起，铺满画面）, "parent": 每个物体的上一级（-1 无）, "stats": 统计}。
+    size=(宽, 高) 是标签图的尺寸，默认长边 896（与阶段三的工作尺寸相同）。用不了时抛 Unavailable。"""
+    encoder, decoder, threads = _sessions()
+    started = time.perf_counter()
+    rgb = np.asarray(rgb)[..., :3]
+    height, width = rgb.shape[:2]
+    scale = _SIDE / max(height, width)
+    net_w, net_h = max(1, round(width * scale)), max(1, round(height * scale))
+    image = cv2.resize(rgb, (net_w, net_h), interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_CUBIC)
+    embedding = encoder.run(None, {"input_image": image.astype(np.float32)})[0]
+    encoded = time.perf_counter()
+    low_w, low_h = max(1, round(net_w / 4)), max(1, round(net_h / 4))
+    points, weight = prompt_points(cv2.resize(image, (low_w, low_h), interpolation=cv2.INTER_AREA))
+    fixed = {
+        "image_embeddings": embedding,
+        "point_labels": np.array([[1, -1]], np.float32),
+        "mask_input": np.zeros((1, 1, _LOW, _LOW), np.float32),
+        "has_mask_input": np.zeros(1, np.float32),
+        "orig_im_size": np.array([32, 32], np.float32),  # 只要低分辨率的 logit，最后一步放大尽量小
+    }
+
+    def ask(point):
+        coords = np.array([[[point[0] * 4.0, point[1] * 4.0], [0.0, 0.0]]], np.float32)
+        iou, low = decoder.run(["iou_predictions", "low_res_masks"], {**fixed, "point_coords": coords})
+        return iou[0], low[0, :, :low_h, :low_w]
+
+    logits, scores = [], []
+    smallest = np.full((low_h, low_w), np.inf)  # 每个像素：盖住它的最小掩码有多大
+    asked, skipped, queue = 0, 0, list(range(len(points)))
+    with ThreadPoolExecutor(threads) as pool:
+        while queue and asked < prompts:
+            batch = []
+            while queue and len(batch) < min(_ROUND, prompts - asked):
+                k = queue.pop(0)
+                x, y = points[k]
+                if smallest[int(y), int(x)] <= _COVERED * weight[k]:
+                    skipped += 1
+                    continue
+                batch.append(k)
+            asked += len(batch)
+            for iou, low in pool.map(ask, [points[k] for k in batch]):
+                for value, logit in zip(iou, low):
+                    solid = logit > 0
+                    area = float(solid.mean())
+                    if value < _IOU_MIN or not _AREA_MIN < area < _AREA_MAX:
+                        continue
+                    stable = float((logit > _STABLE_AT).sum()) / max(float((logit > -_STABLE_AT).sum()), 1.0)
+                    if stable < _STABLE_MIN:
+                        continue
+                    logits.append(np.clip(logit, -8.0, 8.0))
+                    scores.append(float(value) * stable)
+                    smallest[solid] = np.minimum(smallest[solid], area)
+    decoded = time.perf_counter()
+    if size is None:
+        shrink = min(1.0, 896.0 / max(height, width))
+        size = (max(1, int(round(width * shrink))), max(1, int(round(height * shrink))))
+    chosen = select(np.stack(logits), np.array(scores)) if logits else []
+    labels, parent = paint(chosen, size)
+    done = time.perf_counter()
+    stats = {
+        "objects": int(labels.max()) + 1, "masks": len(chosen), "asked": asked, "skipped": skipped, "candidates": len(logits),
+        "ms": {"encode": round((encoded - started) * 1000.0), "decode": round((decoded - encoded) * 1000.0),
+               "assemble": round((done - decoded) * 1000.0), "total": round((done - started) * 1000.0)},
+    }
+    return {"labels": labels, "parent": parent, "stats": stats}
+
+
+# ---------- 提示点 ----------
+
+
+def prompt_points(small: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """small：长边 256 的 RGB。返回 (点 N×2（small 的像素坐标）, 每个点所在块占画面的比例)，按块从大到小、网格点穿插在中间。"""
+    from skimage.segmentation import felzenszwalb
+
+    height, width = small.shape[:2]
+    lab = cv2.cvtColor(np.ascontiguousarray(small), cv2.COLOR_RGB2LAB)
+    lab = cv2.bilateralFilter(lab, 5, 18, 3)
+    least = max(12, int(_AREA_MIN * 1.6 * height * width))
+    parts = felzenszwalb(lab, scale=90, sigma=0.6, min_size=least, channel_axis=2)
+    points, weight = [], []
+    for k, box in enumerate(ndimage.find_objects(parts + 1)):
+        if box is None:
+            continue
+        mask = np.pad(parts[box] == k, 1)
+        inside = cv2.distanceTransform(mask.astype(np.uint8), cv2.DIST_L2, 3)
+        y, x = np.unravel_index(int(inside.argmax()), inside.shape)
+        # 细长到没有内部的块（描边、渐变的一圈）点上去答案不稳，让给邻居
+        if inside[y, x] < 1.5:
+            continue
+        points.append((box[1].start + x - 1 + 0.5, box[0].start + y - 1 + 0.5))
+        weight.append(float(mask.sum()) / (height * width))
+    step = max(height, width) / _GRID
+    rows, cols = max(1, round(height / step)), max(1, round(width / step))
+    for r in range(rows):
+        for c in range(cols):
+            points.append(((c + 0.5) * width / cols, (r + 0.5) * height / rows))
+            weight.append(0.25 / (rows * cols))
+    order = np.argsort(-np.array(weight), kind="stable")
+    return np.array(points)[order], np.array(weight)[order]
+
+
+# ---------- 掩码 → 包含树 → 标签图 ----------
+
+
+def select(logits: np.ndarray, scores: np.ndarray) -> list[dict]:
+    """去重、取平均、按得分收进包含树。返回 [{"logit", "area", "score"}]，从大到小。"""
+    solid = logits > 0
+    flat = solid.reshape(len(solid), -1).astype(np.float32)
+    area = flat.sum(axis=1)
+    cross = flat @ flat.T
+    order = np.argsort(-scores, kind="stable").tolist()
+    taken = np.zeros(len(scores), bool)
+    groups = []
+    for k in order:
+        if taken[k]:
+            continue
+        union = area + area[k] - cross[k]
+        same = (cross[k] >= _SAME * union) & ~taken
+        taken |= same
+        mean = np.tensordot(scores[same] / scores[same].sum(), logits[same], axes=1)
+        # 同一个东西被几个点问到过，说明答案稳
+        groups.append({"logit": mean, "score": float(scores[k]) + 0.02 * min(int(same.sum()) - 1, 4)})
+    groups.sort(key=lambda item: -item["score"])
+    kept: list[dict] = []
+    masks = np.zeros((0, logits[0].size), np.float32)
+    for item in groups:
+        mask = (item["logit"] > 0).ravel().astype(np.float32)
+        own = float(mask.sum())
+        if own < _AREA_MIN * mask.size:
+            continue
+        if len(kept):
+            both = masks @ mask
+            sizes = masks.sum(axis=1)
+            part = both / np.minimum(sizes, own)
+            if np.any((part > _APART) & (part < _INSIDE)):
+                continue
+        masks = np.vstack([masks, mask])
+        kept.append({**item, "area": own / mask.size})
+    kept.sort(key=lambda item: -item["area"])
+    small = [item for item in kept if item["area"] < _SMALL]
+    if len(small) > _SMALL_MAX:
+        drop = {id(item) for item in sorted(small, key=lambda item: -item["area"] * item["score"])[_SMALL_MAX:]}
+        kept = [item for item in kept if id(item) not in drop]
+    return kept
+
+
+def paint(chosen: list[dict], size: tuple[int, int]) -> tuple[np.ndarray, list[int]]:
+    """包含树 → 标签图：大的在下小的在上；每个连通块自成一个物体。parent 是物体所在掩码的上一级掩码露在外面的那个物体。"""
+    width, height = size
+    owner = np.full((height, width), -1, np.int32)
+    above = []  # 每个掩码的上一级：比它大、装得下它的掩码里最小的
+    small = [item["logit"] > 0 for item in chosen]
+    for k, item in enumerate(chosen):
+        holds = [j for j in range(k) if (small[j] & small[k]).sum() >= _INSIDE * small[k].sum()]
+        above.append(max(holds) if holds else -1)
+        owner[cv2.resize(item["logit"].astype(np.float32), size, interpolation=cv2.INTER_CUBIC) > 0] = k
+    if len(chosen) < 32000:
+        owner = cv2.medianBlur(owner.astype(np.int16), 5).astype(np.int32)
+    total = float(owner.size)
+    labels = np.full(owner.shape, -1, np.int32)
+    mask_of: list[int] = []
+    for k in range(-1, len(chosen)):
+        comp, num = ndimage.label(owner == k)
+        if num == 0:
+            continue
+        sizes = np.bincount(comp.ravel(), minlength=num + 1)
+        least = (_LOOSE_MIN if k < 0 else _BIT_MIN) * total
+        for c in (np.flatnonzero(sizes[1:] >= least) + 1).tolist():
+            labels[comp == c] = len(mask_of)
+            mask_of.append(k)
+    if not mask_of:
+        return np.zeros(owner.shape, np.int32), [-1]
+    if (labels < 0).any():
+        _dist, (iy, ix) = ndimage.distance_transform_edt(labels < 0, return_indices=True)
+        labels = labels[iy, ix]
+    biggest: dict[int, int] = {}
+    sizes = np.bincount(labels.ravel(), minlength=len(mask_of))
+    for index, k in enumerate(mask_of):
+        if k not in biggest or sizes[index] > sizes[biggest[k]]:
+            biggest[k] = index
+    parent = []
+    for k in mask_of:
+        up = above[k] if k >= 0 else -1
+        while up >= 0 and up not in biggest:
+            up = above[up]
+        parent.append(biggest[up] if up >= 0 else -1)
+    return labels, parent

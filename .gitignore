@@ -16,6 +16,9 @@ dist/
 # Experiment outputs
 outputs/
 
+# Optional model files (backend/fetch_models.py)
+models/
+
 # OS / editor
 .DS_Store
 .idea/
