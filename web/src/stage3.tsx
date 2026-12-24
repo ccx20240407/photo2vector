@@ -12,6 +12,7 @@ import type {
   VectorAnchor,
 } from "./types"
 import type { MicroscopeHandle } from "./stage2"
+import { FocusSection, type FocusSectionProps } from "./focus"
 
 export const DEFAULT_STAGE3: Stage3Display = {
   show_bg_shapes: true,
@@ -48,6 +49,7 @@ export function illustrationLine(stats: IllustrationStats) {
 export function paintSvg(svg: string, params: Stage3Display, lineColorMode = "colored") {
   const strokes = params.show_strokes && lineColorMode !== "none"
   return svg
+    .replace(/(<g id="fg-focus-\d+-shapes"[^>]*?)display="(?:inline|none)"/g, `$1display="${params.show_fg_shapes ? "inline" : "none"}"`)
     .replace(/(<g id="bg-shapes"[^>]*?)display="(?:inline|none)"/, `$1display="${params.show_bg_shapes ? "inline" : "none"}"`)
     .replace(/(<g id="fg-base-silhouettes"[^>]*?)display="(?:inline|none)"/, `$1display="${params.show_fg_shapes ? "inline" : "none"}"`)
     .replace(/(<g id="fg-detail-shapes"[^>]*?)display="(?:inline|none)"/, `$1display="${params.show_fg_shapes ? "inline" : "none"}"`)
@@ -182,7 +184,9 @@ function layersLine(layers: Stage3Layers | null, pending: boolean) {
   if (pending) return "计算中…"
   if (!layers) return "尚未计算"
   const seconds = (ms: number) => (ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms)} ms`)
-  if (layers.extract.ran) return `重新提取 ${seconds(layers.extract.ms)} · 绘制 ${seconds(layers.draw.ms)}`
+  const focus = layers.focus.ran ? ` · 重点区域 ${seconds(layers.focus.ms)}` : ""
+  if (layers.extract.ran) return `重新提取 ${seconds(layers.extract.ms)}${focus} · 绘制 ${seconds(layers.draw.ms)}`
+  if (focus) return `沿用上次提取${focus} · 绘制 ${seconds(layers.draw.ms)}`
   return `仅重画 ${seconds(layers.draw.ms)}（沿用上次提取）`
 }
 
@@ -198,6 +202,7 @@ export function Stage3Panel({
   pending,
   palette,
   stats,
+  focus,
   onPreset,
   onOverride,
   onReset,
@@ -210,6 +215,7 @@ export function Stage3Panel({
   pending: boolean
   palette: { hex: string; ratio: number }[]
   stats: IllustrationStats | null
+  focus: FocusSectionProps
   onPreset: (id: string) => void
   onOverride: (key: string, value: Stage3Value | undefined) => void
   onReset: () => void
@@ -280,6 +286,11 @@ export function Stage3Panel({
           ))}
         </div>
       </section>
+      <FocusSection
+        {...focus}
+        visible={overrides.focus_level !== 0}
+        onVisible={(visible) => onOverride("focus_level", visible ? undefined : 0)}
+      />
       <section className="group">
         <h3>提取（较慢）</h3>
         <p className="hint">改动这里会重新提取区域，需要几秒。</p>

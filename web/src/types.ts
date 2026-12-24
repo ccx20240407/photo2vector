@@ -56,6 +56,8 @@ export interface Sample {
   builtin: boolean
   thumb_url: string
   image_url: string
+  /** 示例重点框；上传的图为空。 */
+  focus: FocusBox[]
 }
 
 export interface Preset {
@@ -228,8 +230,19 @@ export interface Stage3Meta {
   params: Stage3Control[]
 }
 
+/** 重点区域框：相对坐标 x0, y0, x1, y1（0..1，左上在前）。 */
+export type FocusBox = [number, number, number, number]
+
+export interface FocusReport {
+  status: "used" | "no_gain" | "skipped" | "off"
+  zoom?: number
+  shapes?: number
+  gain?: number
+}
+
 export interface Stage3Layers {
   extract: { ran: boolean; ms: number }
+  focus: { ran: boolean; ms: number; windows: number }
   draw: { ran: boolean; ms: number }
 }
 
@@ -239,7 +252,7 @@ export interface PaletteSwatch {
 }
 
 export interface IllustrationStats {
-  shape_count: { bg: number; fg: number }
+  shape_count: { bg: number; fg: number; focus?: number }
   palette_hex: string[]
   shape_anchors: number
   stroke_paths: number
@@ -283,6 +296,8 @@ export interface IllustrationResult {
   cache: { phase1: boolean; scene: boolean; saliency?: boolean; routing?: boolean; regions?: boolean; geometry?: boolean }
   layers: Stage3Layers
   params: Record<string, Stage3Value>
+  /** 与请求里的 focus 同序。 */
+  focus: FocusReport[]
 }
 
 export interface ExtractResult {

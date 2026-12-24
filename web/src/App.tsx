@@ -10,10 +10,12 @@ import {
   stage3LineColorMode,
   stage3Request,
 } from "./stage3"
+import { FocusOverlay } from "./focus"
 import type {
   BandInk,
   Diagnosis,
   ExtractResult,
+  FocusBox,
   IllustrationResult,
   InkTint,
   Phase1Params,
@@ -86,6 +88,9 @@ export default function App() {
   const [s3over, setS3over] = useState<Stage3Overrides>({})
   const [illustration, setIllustration] = useState<IllustrationResult | null>(null)
   const [pending3, setPending3] = useState(false)
+  const [focus, setFocus] = useState<FocusBox[]>([])
+  const [sentFocus, setSentFocus] = useState<FocusBox[]>([])
+  const [drawing, setDrawing] = useState(false)
   const [wipeBitmap, setWipeBitmap] = useState<"line" | "photo">("line")
   const [wipe, setWipe] = useState(0.5)
   const [wipeSource, setWipeSource] = useState<WipeSource>("original")
@@ -152,8 +157,8 @@ export default function App() {
     const stage3Compute = stage3Request(s3preset, s3over)
     if (stage === 1) return `s1|${phase}`
     if (stage === 2) return `s2|${phase}|${JSON.stringify(stage2)}`
-    return `s3|${phase}|${JSON.stringify(stage2)}|${JSON.stringify(stage3Compute)}`
-  }, [imageId, mode, effectiveParams, stage, stage2, s3preset, s3over])
+    return `s3|${phase}|${JSON.stringify(stage2)}|${JSON.stringify(stage3Compute)}|${JSON.stringify(focus)}`
+  }, [imageId, mode, effectiveParams, stage, stage2, s3preset, s3over, focus])
   const dirty = signature !== "" && signature !== settledSig
   const busy = pending || pending2 || pending3
   const liveRef = useRef({
@@ -163,6 +168,7 @@ export default function App() {
     stage,
     stage2,
     stage3: stage3Request(s3preset, s3over),
+    focus,
     result,
     vector,
     illustration,
@@ -175,6 +181,7 @@ export default function App() {
     stage,
     stage2,
     stage3: stage3Request(s3preset, s3over),
+    focus,
     result,
     vector,
     illustration,
@@ -219,9 +226,10 @@ export default function App() {
         setVector(payload)
       } else if (snap.stage === 3) {
         setPending3(true)
-        const payload = await illustrateImage(snap.imageId, phaseParams, snap.stage2, snap.stage3, signal)
+        const payload = await illustrateImage(snap.imageId, phaseParams, snap.stage2, snap.stage3, snap.focus, signal)
         if (signal.aborted) return
         setIllustration(payload)
+        setSentFocus(snap.focus)
       }
       if (!signal.aborted) setSettledSig(sig)
     } catch (reason: unknown) {
@@ -280,6 +288,26 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey)
   }, [])
 
+  useEffect(() => {
+    if (!drawing) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setDrawing(false)
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [drawing])
+
+  function goStage(next: StageMode) {
+    setDrawing(false)
+    setStage(next)
+  }
+
+  function toggleDrawing(on: boolean) {
+    // 四宫格的画布是两倍大，回到单图视图让原图按正常大小摆放
+    if (on && view3 === "quad") setView3("svg")
+    setDrawing(on)
+  }
+
   function startCompute() {
     holdRef.current = false
     void runRef.current()
@@ -298,6 +326,10 @@ export default function App() {
   function selectImage(id: string) {
     if (id === imageId) return
     setImageId(id)
+    // 框是画在某一张图上的，换图即作废
+    setFocus([])
+    setSentFocus([])
+    setDrawing(false)
     setResult((current) => (current?.image_id === id ? current : null))
     setVector((current) => (current?.image_id === id ? current : null))
     setIllustration((current) => (current?.image_id === id ? current : null))
@@ -610,13 +642,13 @@ export default function App() {
           </label>
         </div>
         <div className="stage-switch" role="tablist">
-          <button type="button" className={stage === 1 ? "on" : ""} onClick={() => setStage(1)}>
+          <button type="button" className={stage === 1 ? "on" : ""} onClick={() => goStage(1)}>
             ① 位图提线
           </button>
-          <button type="button" className={stage === 2 ? "on" : ""} onClick={() => setStage(2)}>
+          <button type="button" className={stage === 2 ? "on" : ""} onClick={() => goStage(2)}>
             ② 矢量线稿
           </button>
-          <button type="button" className={stage === 3 ? "on featured" : "featured"} onClick={() => setStage(3)}>
+          <button type="button" className={stage === 3 ? "on featured" : "featured"} onClick={() => goStage(3)}>
             ③ 矢量插画 · SVG
           </button>
         </div>
@@ -702,6 +734,8 @@ export default function App() {
         ref={viewportRef}
         onPointerDown={(event) => {
           if ((event.target as HTMLElement).dataset.handle === "wipe") return
+          // 浮动工具条上的按钮要自己收到点击；画布一旦捕获指针，click 就落不到按钮上
+          if ((event.target as HTMLElement).closest(".float")) return
           dragRef.current = { x: event.clientX, y: event.clientY, ox: transform.x, oy: transform.y }
           ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
         }}
@@ -757,7 +791,15 @@ export default function App() {
                   ["micro", "色块锚点显微镜 (Paper.js)"],
                 ] as const
               ).map(([id, label]) => (
-                <button key={id} type="button" className={view3 === id ? "on" : ""} onClick={() => setView3(id)}>
+                <button
+                  key={id}
+                  type="button"
+                  className={view3 === id && !drawing ? "on" : ""}
+                  onClick={() => {
+                    setDrawing(false)
+                    setView3(id)
+                  }}
+                >
                   {label}
                 </button>
               ))
@@ -785,7 +827,12 @@ export default function App() {
             </button>
           ))}
         </div>
-        {stage === 3 && view3 === "svg" && (
+        {stage === 3 && drawing && (
+          <div className="float bottom">
+            <span>原图 · 拖动画框，框内拖动移动，拖角缩放；点「完成」或按 Esc 看插画</span>
+          </div>
+        )}
+        {stage === 3 && !drawing && view3 === "svg" && (
           <div className="float bottom">
             <button type="button" className={stage3.show_bg_shapes ? "on" : ""} onClick={() => setStage3((current) => ({ ...current, show_bg_shapes: !current.show_bg_shapes }))}>
               👁 背景色块
@@ -798,7 +845,7 @@ export default function App() {
             </button>
           </div>
         )}
-        {stage === 3 && view3 === "micro" && (
+        {stage === 3 && !drawing && view3 === "micro" && (
           <div className="float bottom">
             <span><i className="legend-swatch curve" />色块轮廓</span>
             <span><i className="legend-swatch smooth" />平滑</span>
@@ -920,7 +967,14 @@ export default function App() {
             className="stage-wrap"
             style={{ transform: `translate(${transform.x}px, ${transform.y}px) scale(${transform.s})` }}
           >
-            {content}
+            {drawing && stage === 3 && result ? (
+              <div className="stage" style={{ width: result.stats.width, height: result.stats.height }}>
+                <img src={result.images.original} alt="原图" draggable={false} />
+                <FocusOverlay key={imageId} boxes={focus} scale={transform.s} onChange={setFocus} />
+              </div>
+            ) : (
+              content
+            )}
           </div>
         )}
       </div>
@@ -936,6 +990,16 @@ export default function App() {
             pending={pending3}
             palette={illustration?.palette ?? []}
             stats={illustration?.illustration_stats ?? null}
+            focus={{
+              boxes: focus,
+              examples: sample?.focus ?? [],
+              sent: sentFocus,
+              reports: illustration?.focus ?? [],
+              drawing,
+              ready: result?.image_id === imageId,
+              onDrawing: toggleDrawing,
+              onChange: setFocus,
+            }}
             onPreset={(id) => {
               setS3preset(id)
               setS3over({})
@@ -949,14 +1013,14 @@ export default function App() {
               })
             }
             onReset={() => setS3over({})}
-            onBack={() => setStage(2)}
+            onBack={() => goStage(2)}
           />
         ) : stage === 2 ? (
           <Stage2Panel
             params={stage2}
             stats={vector?.vector_stats ?? null}
             onChange={(partial) => setStage2((current) => ({ ...current, ...partial }))}
-            onBack={() => setStage(1)}
+            onBack={() => goStage(1)}
           />
         ) : (
           <>

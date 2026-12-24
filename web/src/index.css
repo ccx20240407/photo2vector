@@ -507,3 +507,74 @@ summary { cursor: pointer; color: var(--muted); margin-bottom: 8px; }
   cursor: pointer;
   padding: 0 0 0 6px;
 }
+
+.focus-layer { position: absolute; inset: 0; z-index: 1; cursor: crosshair; touch-action: none; user-select: none; }
+.focus-layer.full { cursor: default; }
+/* --k 是画布缩放的倒数：线宽、标签、角点在屏幕上保持固定大小 */
+.focus-box {
+  position: absolute;
+  border: calc(2px * var(--k)) solid var(--accent);
+  box-shadow: 0 0 0 calc(1px * var(--k)) rgba(0, 0, 0, 0.75), inset 0 0 0 calc(1px * var(--k)) rgba(0, 0, 0, 0.75);
+  cursor: move;
+}
+.focus-tag {
+  position: absolute;
+  left: calc(8px * var(--k));
+  bottom: calc(100% + 6px * var(--k));
+  display: flex;
+  align-items: center;
+  gap: calc(4px * var(--k));
+  padding: calc(1px * var(--k)) calc(3px * var(--k)) calc(1px * var(--k)) calc(7px * var(--k));
+  border-radius: calc(5px * var(--k));
+  background: rgba(16, 18, 22, 0.9);
+  color: var(--accent);
+  font-size: calc(12px * var(--k));
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.focus-box.inside .focus-tag { bottom: auto; top: calc(8px * var(--k)); }
+.focus-tag button {
+  border: 0;
+  background: none;
+  color: var(--text);
+  padding: 0 calc(4px * var(--k));
+  font-size: calc(14px * var(--k));
+  line-height: 1.2;
+}
+.focus-handle {
+  position: absolute;
+  width: calc(11px * var(--k));
+  height: calc(11px * var(--k));
+  margin: calc(-6.5px * var(--k));
+  background: var(--accent);
+  border: calc(1px * var(--k)) solid #101114;
+  border-radius: calc(2px * var(--k));
+}
+/* 触屏好点中：热区比看得见的方块大 */
+.focus-handle::after { content: ""; position: absolute; inset: calc(-6px * var(--k)); }
+.focus-handle.c0 { left: 0; top: 0; cursor: nwse-resize; }
+.focus-handle.c1 { right: 0; top: 0; cursor: nesw-resize; }
+.focus-handle.c2 { right: 0; bottom: 0; cursor: nwse-resize; }
+.focus-handle.c3 { left: 0; bottom: 0; cursor: nesw-resize; }
+
+.focus-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+.focus-actions .pill:disabled { opacity: 0.4; cursor: default; }
+.focus-show { margin-bottom: 6px; }
+.focus-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.focus-list li {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) 24px;
+  gap: 6px;
+  align-items: center;
+  padding: 3px 4px 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg-3);
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.focus-list b { color: var(--accent); }
+.focus-list .used { color: var(--ok); }
+.focus-list button { border: 0; background: none; color: var(--muted); padding: 0; font-size: 15px; }
+.focus-list button:hover { color: var(--danger); }

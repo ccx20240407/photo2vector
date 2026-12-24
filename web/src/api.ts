@@ -1,6 +1,7 @@
 import type {
   Diagnosis,
   ExtractResult,
+  FocusBox,
   IllustrationResult,
   Phase1Params,
   Preset,
@@ -109,6 +110,7 @@ export async function illustrateImage(
   phase1: Partial<Phase1Params>,
   stage2: Stage2Params,
   stage3: { preset: string } & Stage3Overrides,
+  focus: FocusBox[],
   signal?: AbortSignal,
 ): Promise<IllustrationResult> {
   const response = await fetch("/api/stage3/illustrate", {
@@ -120,6 +122,7 @@ export async function illustrateImage(
       auto_mode: false,
       stage2,
       stage3,
+      focus,
     }),
     signal,
   })
