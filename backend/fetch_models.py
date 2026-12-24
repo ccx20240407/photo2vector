@@ -1,4 +1,4 @@
-"""下载分物体用的模型文件（可选功能，见 backend/objects.py）。文件不进仓库，存到 models/mobilesam/（已在 .gitignore）。
+"""下载分物体用的模型文件（可选功能，见 backend/segment_objects.py）。文件不进仓库，存到 models/mobilesam/（已在 .gitignore）。
 
   python backend/fetch_models.py                 # 依次试各个来源，核对 SHA-256
   python backend/fetch_models.py --source npm    # 只用某个来源
@@ -89,7 +89,7 @@ def fetch(folder: Path, source: str) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    from objects import model_dir
+    from segment_objects import model_dir
 
     parser = argparse.ArgumentParser(description="下载分物体用的模型文件（约 45 MB）")
     parser.add_argument("--dir", type=Path, default=None, help="存放目录，默认 models/mobilesam 或环境变量 P2V_MODEL_DIR")

@@ -351,7 +351,7 @@ def extract(
 ) -> dict:
     """提取层：显著度、笔画测量、分区（及其提取信息），不依赖任何绘制参数。返回 scene（普通 dict，可 save_scene）。
     scene["params"] 是解析后的全部参数（含预设展开），其中绘制层的部分是 draw 不带参数时的默认值。
-    objects：可选的物体标签图（任意尺寸、与图同一构图的二维整数数组，或 backend/objects.py 的输出 {"labels", "parent"}），
+    objects：可选的物体标签图（任意尺寸、与图同一构图的二维整数数组，或 backend/segment_objects.py 的输出 {"labels", "parent"}），
     只在 ob_walls=1（objects=1 时的推荐值）且用色调分离分区时起作用；不给时结果与没有这个参数时逐位相同。"""
     started = time.perf_counter()
     user = parse_params(params)
