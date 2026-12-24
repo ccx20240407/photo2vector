@@ -133,7 +133,7 @@ _PHOTO_DETAIL = {
 }
 
 # 分物体总开关（objects=1）的推荐值，只对色调分离分区的两个插画预设起作用
-_OBJECTS = {"ob_walls": 1, "ob_within": 0.85, "ob_budget": 0.0, "ob_lines": 0, "ob_contrast": 0.0}
+_OBJECTS = {"ob_walls": 1, "ob_within": 1.0, "ob_budget": 0.0, "ob_lines": 1, "ob_colors": 4, "ob_contrast": 0.04}
 
 _MODES = {"material", "tone", "auto", "rd", "legacy"}
 
@@ -437,8 +437,8 @@ def draw_params(scene: dict, params: dict | None = None) -> dict:
 def _styled(scene: dict, user: dict) -> tuple[dict, dict | None]:
     """细节层按层级取舍（叠纸：去掉的细节并回父区域，露出父区域的颜色），再配色。返回 (分区, 配色设计)。"""
     partition, design = design_palette(detail_layer.at_level(scene["partition"], int(user["detail_level"])), user)
-    if float(user["ob_contrast"]) > 0:
-        partition = objectmap.contrast(partition, float(user["ob_contrast"]))
+    if int(user["ob_colors"]) > 0 or float(user["ob_contrast"]) > 0:
+        partition = objectmap.touch_up(partition, user)
     return partition, design
 
 
@@ -796,7 +796,7 @@ def _geometry(partition, params, display_size, source_key: str, paths_key: str, 
         bool(params["geo_align"]),
         bool(params["geo_curved"]),
         *tidy_key(params),
-        round(float(params["ob_contrast"]), 5),
+        *objectmap.key(params),
     )
     if source_key and paths_key:
         with _LOCK:
@@ -832,7 +832,7 @@ def _tidy(partition, lab, params, display_size, source_key: str, paths_key: str,
     if float(params["tidy_scale"]) <= 0 or int(params["tidy_iters"]) <= 0:
         return partition, None
     key = (source_key, paths_key, work_size, raw, display_size, *_partition_key(params), *palette_key(params), int(params["detail_level"]), *tidy_key(params),
-           round(float(params["ob_contrast"]), 5))
+           *objectmap.key(params))
     if source_key and paths_key:
         with _LOCK:
             found = _TIDY.get(key)

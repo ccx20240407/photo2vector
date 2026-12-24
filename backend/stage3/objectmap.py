@@ -6,10 +6,12 @@ backend/segment_objects.py 的小模型、手画的、别的软件导出的；�
 
 - 墙（ob_walls，tonesplit 的合并）：格子先按物体切开，跨物体的两块不并，同一物体里的照常按颜色并（ob_within 可放宽）。
   两边都是背景的（一片天的两半、沙发靠背的两格）不设墙，照旧只看颜色。
-  物体边界与颜色边界常差几个像素，直接相交会留下一圈细条；assign 只在两边都够厚时才切，薄的一边跟着格子的主体走，
+  物体边界与颜色边界常差几个像素，直接相交会留下一圈细条；assign 只在两边都够深时才切，浅的一边跟着格子的主体走，
   所以有颜色边的地方仍用颜色边，只有颜色分不开的地方（手臂挨着同色的地面）才用物体边界。
 - 轻重（ob_budget）：按主体度给每个物体打分，背景的物体并得更多、碎块门槛更高，省下的块数留给主体。
 - 线（ob_lines，outline）：主体物体的边界一定画全；物体内部只留原图上真有一道暗线的地方，毛发、织物里不描。
+- 正色（ob_colors，配色之后）：全图二十来种颜色轮不到小块的肤色，脸的暗面会被配成头发的褐色或衣服的橙色；
+  主体上色相配错的块换成调色盘里色相对的颜色，没有就另开一种，最多开 ob_colors 种。
 - 分色（ob_contrast，配色之后）：相邻两个物体配成了几乎同一种颜色时，把较小的一个调深或调浅一点，无线平涂也看得出是两样东西。
 """
 
@@ -24,9 +26,10 @@ from scipy import ndimage
 # objects 总开关：1 时下面各项取 stage3 里 _OBJECTS 的推荐值（调用方另外要给标签图）；
 # ob_walls 合并时把物体边界当墙；ob_within 同一物体里相邻两块的色差乘它再与门槛比（小于 1 并得更多）；
 # ob_budget 背景物体简化的力度（0 不分主次，1 最强）；
-# ob_lines 描线按物体取舍；ob_contrast 相邻两个物体的填色至少差这么多（OKLab，0 关闭）。
+# ob_lines 描线按物体取舍；ob_colors 主体上色相配错的块最多另开几种颜色（0 关闭，连换色也不做）；
+# ob_contrast 相邻两个物体的填色至少差这么多（OKLab，0 关闭）。
 OB_EXTRACT = {"objects": 0, "ob_walls": 0, "ob_within": 1.0, "ob_budget": 0.0}
-OB_DRAW = {"ob_lines": 0, "ob_contrast": 0.0}
+OB_DRAW = {"ob_lines": 0, "ob_colors": 0, "ob_contrast": 0.0}
 OB_DEFAULTS = {**OB_EXTRACT, **OB_DRAW}
 OB_RANGES = {
     "objects": (0, 1),
@@ -34,15 +37,17 @@ OB_RANGES = {
     "ob_within": (0.3, 1.5),
     "ob_budget": (0.0, 1.0),
     "ob_lines": (0, 1),
+    "ob_colors": (0, 20),
     "ob_contrast": (0.0, 0.2),
 }
-OB_INTS = {"objects", "ob_walls", "ob_lines"}
+OB_INTS = {"objects", "ob_walls", "ob_lines", "ob_colors"}
 
 APART = 0.25  # 跨物体的两块：色差加上这么多（远高于任何合并门槛，只有碎屑和超过块数上限时才会跨过去）
 _KIN = 0.7
 _FREE = 0.35
 _PLAIN = 0.2  # 两侧物体的主体分都低于它：背景对背景，不设墙、不分色
-_THICK = 3.5  # 格子被物体边界切下来的一片，最厚处的半宽不到这么多工作像素（长边 896）就跟着格子的主体走
+_ALIEN = 0.20  # 越界的一片与物体自己的平均色差得比这多（OKLab）：不是同色相连，是背景从缝里露出来
+_DEPTH = 7.0  # 格子越过物体边界不到这么多工作像素（长边 896）：算边界偏了，不切
 _BACK_WITHIN = 0.45  # ob_budget = 1 时，纯背景物体里的色差再乘 1 − 它
 _BACK_SPECK = 4.0  # ob_budget = 1 时，纯背景物体里的碎块门槛乘 1 + 它
 
@@ -61,7 +66,9 @@ def fit(objects, shape: tuple[int, int]) -> dict:
     labels = np.asarray(given["labels"]).astype(np.int32)
     if labels.ndim != 2:
         raise ValueError("物体标签图必须是二维整数数组")
-    if labels.shape != tuple(shape):
+    if labels.shape[0] * 1.3 < shape[0]:
+        labels = _enlarge(labels, shape)
+    elif labels.shape != tuple(shape):
         rows = np.minimum(((np.arange(shape[0]) + 0.5) * labels.shape[0] / shape[0]).astype(np.int64), labels.shape[0] - 1)
         cols = np.minimum(((np.arange(shape[1]) + 0.5) * labels.shape[1] / shape[1]).astype(np.int64), labels.shape[1] - 1)
         labels = labels[rows[:, None], cols[None, :]]
@@ -83,6 +90,19 @@ def fit(objects, shape: tuple[int, int]) -> dict:
     return {"labels": inverse.reshape(shape).astype(np.int32), "parent": parent}
 
 
+def _enlarge(labels: np.ndarray, shape: tuple[int, int]) -> np.ndarray:
+    """放大标签图，边界不带台阶：每个标签的指示图平滑后放大，每个像素取最大的。"""
+    size = (shape[1], shape[0])
+    best = np.full(shape, -1.0, np.float32)
+    out = np.zeros(shape, np.int32)
+    for k in np.unique(labels).tolist():
+        soft = cv2.resize(cv2.GaussianBlur((labels == k).astype(np.float32), (0, 0), 1.0), size, interpolation=cv2.INTER_LINEAR)
+        wins = soft > best
+        best = np.where(wins, soft, best)
+        out[wins] = k
+    return out
+
+
 def crop(objects, window) -> dict:
     """取出窗口（相对坐标 x0, y0, x1, y1）里的那一块，给重点区域的局部场景用。"""
     given = objects if isinstance(objects, dict) else {"labels": objects}
@@ -93,23 +113,26 @@ def crop(objects, window) -> dict:
     return {"labels": whole[max(y0, 0) : max(y1, y0 + 1), max(x0, 0) : max(x1, x0 + 1)], "parent": given.get("parent")}
 
 
-def _half_widths(parts: np.ndarray, count: int) -> np.ndarray:
-    """每个标签最厚处的半宽（像素）。"""
-    edge = np.zeros(parts.shape, bool)
-    across, down = parts[:, 1:] != parts[:, :-1], parts[1:] != parts[:-1]
+def _border_distance(objects: np.ndarray) -> np.ndarray:
+    """每个像素离最近的物体边界多远（像素）；只有一个物体时处处无穷远。"""
+    edge = np.zeros(objects.shape, bool)
+    across, down = objects[:, 1:] != objects[:, :-1], objects[1:] != objects[:-1]
     edge[:, 1:] |= across
     edge[:, :-1] |= across
     edge[1:] |= down
     edge[:-1] |= down
-    depth = cv2.distanceTransform((~edge).astype(np.uint8), cv2.DIST_L2, 5) + 0.5
-    return np.asarray(ndimage.maximum(depth, parts, np.arange(count)), np.float64)
+    if not edge.any():
+        return np.full(objects.shape, np.inf, np.float32)
+    return cv2.distanceTransform((~edge).astype(np.uint8), cv2.DIST_L2, 5) + 0.5
 
 
-def assign(cells: np.ndarray, objects: np.ndarray, thick: float = _THICK) -> tuple[np.ndarray, np.ndarray]:
+def assign(cells: np.ndarray, objects: np.ndarray, colors: np.ndarray | None = None, depth: float | None = None) -> tuple[np.ndarray, np.ndarray]:
     """把跨在几个物体上的格子按物体切开，不留细条。返回 (每个像素的「格子片」编号, 每片属于哪个物体)。
-    一片最厚处不到 thick 的不单独成片，跟着同一格子里最大的一片走；整个格子都很薄时归它占得最多的物体。"""
+    格子越过物体边界不到 depth 像素，说明真正的颜色边就在旁边（格子的边），物体边界只是偏了一点：越界的一片仍跟着格子的主体走；
+    越过去很深，说明两样东西颜色一样、这里没有颜色边：沿物体边界切开。整个格子都很浅时归它占得最多的物体。
+    colors：原图颜色（可选）。越界的一片与那个物体自己的颜色差得远（_ALIEN）时也不切：棕榈叶之间露出来的天空还是天空。"""
     height, width = cells.shape
-    thick = thick * max(height, width) / 896.0
+    limit = (_DEPTH if depth is None else depth) * max(height, width) / 896.0
     count = int(objects.max()) + 1
     keys = cells.astype(np.int64) * count + objects
     used, inverse = np.unique(keys, return_inverse=True)
@@ -118,13 +141,22 @@ def assign(cells: np.ndarray, objects: np.ndarray, thick: float = _THICK) -> tup
     area = np.bincount(parts.ravel(), minlength=number)
     cell_of, owner = used // count, used % count
     alone = np.bincount(cell_of)[cell_of] == 1
-    solid = _half_widths(parts, number) >= thick
+    deep = np.asarray(ndimage.maximum(_border_distance(objects), parts, np.arange(number))) >= limit
     target = np.arange(number)
-    # 每个格子的主体：先看够不够厚，再看面积
-    order = np.lexsort((area, solid, cell_of))
+    # 每个格子的主体：先看够不够深，再看面积
+    order = np.lexsort((area, deep, cell_of))
     main = np.zeros(int(cell_of.max()) + 1, np.int64)
     main[cell_of[order]] = order
-    weak = ~alone & ~solid
+    weak = ~alone & ~deep
+    if colors is not None:
+        flat = parts.ravel()
+        tone = np.stack([np.bincount(flat, weights=colors[..., c].ravel().astype(np.float64), minlength=number) for c in range(3)], axis=1)
+        home = main[cell_of] == np.arange(number)  # 主体就在这个物体里的格子片：物体自己的颜色
+        own = np.zeros((count, 3))
+        np.add.at(own, owner[home], tone[home])
+        mass = np.maximum(np.bincount(owner[home], weights=area[home], minlength=count), 1.0)
+        gap = np.linalg.norm(tone / np.maximum(area, 1)[:, None] - (own / mass[:, None])[owner], axis=1)
+        weak |= ~alone & ~home & (gap > _ALIEN) & (area < mass[owner])
     target[weak] = main[cell_of[weak]]
     return target[parts], owner
 
@@ -238,7 +270,67 @@ class Walls:
             self.owner[keep] = self.owner[gone]
 
 
-# ---------- 配色之后：相邻两个物体分得开 ----------
+# ---------- 配色之后：主体的颜色配对、相邻两个物体分得开 ----------
+
+_WRONG = 0.04  # 填色与原图平均色的色度（a、b）差得比这多，算配错了色相
+_RIGHT = (0.025, 0.06)  # 换成调色盘里别的颜色：色度、明度最多差这么多
+_WRONG_AREA = 0.0006  # 小于它（占画面）的块不管
+
+
+def key(params: dict) -> tuple:
+    """绘制层里改颜色的几项，给几何缓存当键。"""
+    return int(params["ob_colors"]), round(float(params["ob_contrast"]), 5)
+
+
+def touch_up(partition: dict, params: dict) -> dict:
+    """配色之后按物体再调一遍颜色：先正色，再分色。没有记物体、或两项都关时原样返回。"""
+    if of_regions(partition.get("extraction"), len(partition["area"])) is None:
+        return partition
+    return contrast(true_colors(partition, int(params["ob_colors"])), float(params["ob_contrast"]))
+
+
+def _with_colors(partition: dict, fill: np.ndarray, hexes: list) -> dict:
+    """换了颜色的分区（形状不变）。"""
+    area = np.asarray(partition["area"], np.float64)
+    shares: dict[str, float] = {}
+    for k in np.flatnonzero(area > 0).tolist():
+        shares[hexes[k]] = shares.get(hexes[k], 0.0) + float(area[k])
+    total = float(area.sum()) + 1e-6
+    out = dict(partition)
+    out.update({"fill": fill.astype(np.float32), "hex": hexes,
+                "palette": [{"hex": key, "ratio": round(value / total, 4)} for key, value in sorted(shares.items(), key=lambda item: -item[1])]})
+    return out
+
+
+def true_colors(partition: dict, extra: int) -> dict:
+    """主体上色相配错的块（脸的暗面配成了头发的颜色）换色，见文件开头。面积 × 偏差大的先来。"""
+    if extra <= 0:
+        return partition
+    from stage3.edge_routing import lab_to_hex
+    from stage3.palette import _gamut
+
+    area = np.asarray(partition["area"], np.float64)
+    subject = subject_of_regions(partition["extraction"], len(area))
+    fill = np.asarray(partition["fill"], np.float64).copy()
+    mean = np.asarray(partition["mean"], np.float64)
+    hexes = list(partition["hex"])
+    off = np.hypot(fill[:, 1] - mean[:, 1], fill[:, 2] - mean[:, 2])
+    wrong = np.flatnonzero((subject >= _PLAIN) & (area >= _WRONG_AREA * area.sum()) & (off > _WRONG))
+    if len(wrong) == 0:
+        return partition
+    palette = {value: fill[k].copy() for k, value in enumerate(hexes) if area[k] > 0}
+    for r in wrong[np.argsort(-(area * off)[wrong], kind="stable")].tolist():
+        near = [(float(np.linalg.norm((lab - mean[r]) * [1.0, 2.0, 2.0])), value) for value, lab in palette.items()
+                if float(np.linalg.norm(lab[1:] - mean[r][1:])) <= _RIGHT[0] and abs(lab[0] - mean[r][0]) <= _RIGHT[1]]
+        if near:
+            hexes[r] = min(near)[1]
+        elif extra > 0:
+            own = _gamut(mean[r])
+            hexes[r] = lab_to_hex(own)
+            palette[hexes[r]] = np.asarray(own, np.float64)
+            extra -= 1
+        fill[r] = palette[hexes[r]]
+    return _with_colors(partition, fill, hexes)
 
 _SEE_LEN = 0.012  # 公共边界不短于这么多（占对角线）的一对才管
 _SEE_FAR = 0.08  # 换用调色盘里别的颜色时，离原图平均色最多这么远
@@ -294,16 +386,7 @@ def contrast(partition: dict, least: float) -> dict:
                 palette.setdefault(hexes[r], fill[r].copy())
                 moved += 1
                 break
-    if not moved:
-        return partition
-    shares: dict[str, float] = {}
-    for k in np.flatnonzero(area > 0).tolist():
-        shares[hexes[k]] = shares.get(hexes[k], 0.0) + float(area[k])
-    total = float(area.sum()) + 1e-6
-    out = dict(partition)
-    out.update({"fill": fill.astype(np.float32), "hex": hexes,
-                "palette": [{"hex": key, "ratio": round(value / total, 4)} for key, value in sorted(shares.items(), key=lambda item: -item[1])]})
-    return out
+    return _with_colors(partition, fill, hexes) if moved else partition
 
 
 # ---------- 描线 ----------

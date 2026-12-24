@@ -13,7 +13,9 @@
   按块的大小从大到小、分批解码；某个点已经被大小相称的掩码盖住时跳过，不再问。
 - 三：挑掩码。按模型自报的 IoU 和稳定度（阈值上下浮动时面积变化多少）过滤；几乎相同的取平均，边界更稳；
   再按得分从高到低收，与已收的要么套着、要么分开，互相咬一半的不收——得到一棵「人 → 手臂、帽子、鞋」的包含树。
-- 四：画成标签图。大的在下小的在上，每个像素归最小的那个掩码；碎屑归最近的物体，没分到的大块自成一个。
+- 四：修边。模型的掩码只有 256 像素宽，棕榈叶、头发这类边缘是糊的；它拿不准的地方（logit 接近 0）看颜色：
+  更像掩码里面的确定部分还是外面的，就归哪边。两边颜色一样时（手臂挨着同色的地面）颜色不说话，仍听模型的。
+- 五：画成标签图。大的在下小的在上，每个像素归最小的那个掩码；碎屑归最近的物体，没分到的大块自成一个。
   很多个差不多大的小东西（碎石、草叶）是纹理，不是物体：小掩码太多时只留最大的一些。
 """
 
@@ -47,6 +49,10 @@ _LOOSE_MIN = 0.004  # 没有掩码盖住的连通块至少这么大（占画面�
 _BIT_MIN = 0.0004  # 标签图上小于它的碎屑归最近的物体
 _SMALL = 0.002  # 小掩码（占画面）最多留 _SMALL_MAX 个，再多就是纹理
 _SMALL_MAX = 40
+_EDGE_PULL = 2.5  # 修边：颜色一边倒时，相当于把 logit 推这么多
+_EDGE_SURE = 1.5  # 修边：logit 的绝对值超过它的像素拿来估两边的颜色
+_EDGE_REACH = 5.0  # 修边：估颜色的邻域（256 网格上的高斯 σ）
+_EDGE_DE = 0.06  # 修边：两边颜色相差到这么多（OKLab），颜色才有完整的发言权
 _BRIGHT, _GAMMA_MIN = 0.4, 0.45  # 亮度中位数低于 _BRIGHT 的照片提亮到它附近，伽马不低于 _GAMMA_MIN
 
 _LOCK = threading.Lock()
@@ -162,7 +168,7 @@ def segment(rgb: np.ndarray, size: tuple[int, int] | None = None, prompts: int =
         shrink = min(1.0, 896.0 / max(height, width))
         size = (max(1, int(round(width * shrink))), max(1, int(round(height * shrink))))
     chosen = select(np.stack(logits), np.array(scores)) if logits else []
-    labels, parent = paint(chosen, size)
+    labels, parent = paint(chosen, size, cv2.resize(rgb, size, interpolation=cv2.INTER_AREA) if chosen else None)
     done = time.perf_counter()
     stats = {
         "objects": int(labels.max()) + 1, "masks": len(chosen), "asked": asked, "skipped": skipped, "candidates": len(logits),
@@ -261,18 +267,57 @@ def select(logits: np.ndarray, scores: np.ndarray) -> list[dict]:
     return kept
 
 
-def paint(chosen: list[dict], size: tuple[int, int]) -> tuple[np.ndarray, list[int]]:
+def _sharpen(logit: np.ndarray, large: np.ndarray, lab: np.ndarray, lab_low: np.ndarray) -> np.ndarray:
+    """用颜色修掩码的边：large 是放大到 lab 尺寸的 logit。只动它拿不准的地方。返回修过的 logit。"""
+    reach = max(1, int(round(4 * _EDGE_REACH)))
+    ys, xs = np.nonzero(large > -_EDGE_PULL)
+    if len(ys) == 0:
+        return large
+    ky, kx = large.shape[0] / logit.shape[0], large.shape[1] / logit.shape[1]
+    y0, y1 = max(int(ys.min() / ky) - reach, 0), min(int(ys.max() / ky) + reach + 1, logit.shape[0])
+    x0, x1 = max(int(xs.min() / kx) - reach, 0), min(int(xs.max() / kx) + reach + 1, logit.shape[1])
+    part, tone = logit[y0:y1, x0:x1], lab_low[y0:y1, x0:x1]
+
+    def local(sure):
+        weight = cv2.GaussianBlur(sure.astype(np.float32), (0, 0), _EDGE_REACH)
+        return cv2.GaussianBlur(tone * sure[..., None].astype(np.float32), (0, 0), _EDGE_REACH) / np.maximum(weight, 1e-4)[..., None], weight
+
+    (inner, w_in), (outer, w_out) = local(part > _EDGE_SURE), local(part < -_EDGE_SURE)
+    split = np.sqrt(((inner - outer) ** 2).sum(axis=2)) / _EDGE_DE
+    trust = np.clip(split, 0.0, 1.0) * np.clip(np.minimum(w_in, w_out) / 0.03, 0.0, 1.0)
+    top, left = int(round(y0 * ky)), int(round(x0 * kx))
+    bottom, right = min(int(round(y1 * ky)), large.shape[0]), min(int(round(x1 * kx)), large.shape[1])
+    box = (right - left, bottom - top)
+    here = lab[top:bottom, left:right]
+    far_in = np.sqrt(((here - cv2.resize(inner, box, interpolation=cv2.INTER_LINEAR)) ** 2).sum(axis=2))
+    far_out = np.sqrt(((here - cv2.resize(outer, box, interpolation=cv2.INTER_LINEAR)) ** 2).sum(axis=2))
+    push = (far_out - far_in) / np.maximum(far_out + far_in, 0.02) * cv2.resize(trust, box, interpolation=cv2.INTER_LINEAR)
+    out = large.copy()
+    out[top:bottom, left:right] += _EDGE_PULL * push
+    return out
+
+
+def paint(chosen: list[dict], size: tuple[int, int], rgb: np.ndarray | None = None) -> tuple[np.ndarray, list[int]]:
     """包含树 → 标签图：大的在下小的在上；每个连通块自成一个物体。
     parent[k] 是第 k 个物体的上一级，-1 没有。有的上一级被自己的部分盖满了（一个人 = 脸 + 头发 + 衣服），在标签图上没有露出来，
-    它们排在全部物体之后：parent 比物体数长，多出来的就是这些看不见的整体，编号接着物体往下排。"""
+    它们排在全部物体之后：parent 比物体数长，多出来的就是这些看不见的整体，编号接着物体往下排。
+    rgb：标签图尺寸的照片（可选），给了就按颜色修边（_sharpen）。"""
     width, height = size
     owner = np.full((height, width), -1, np.int32)
     above = []  # 每个掩码的上一级：比它大、装得下它的掩码里最小的
     small = [item["logit"] > 0 for item in chosen]
+    lab = low = None
+    if rgb is not None and chosen:
+        from color_space import srgb_to_oklab
+
+        lab = cv2.GaussianBlur(srgb_to_oklab(np.asarray(rgb, np.float32) / 255.0), (0, 0), 0.8)
+        low = cv2.resize(lab, (small[0].shape[1], small[0].shape[0]), interpolation=cv2.INTER_AREA)
     for k, item in enumerate(chosen):
         holds = [j for j in range(k) if (small[j] & small[k]).sum() >= _INSIDE * small[k].sum()]
         above.append(max(holds) if holds else -1)
-        owner[cv2.resize(item["logit"].astype(np.float32), size, interpolation=cv2.INTER_CUBIC) > 0] = k
+        logit = item["logit"].astype(np.float32)
+        large = cv2.resize(logit, size, interpolation=cv2.INTER_CUBIC)
+        owner[(large if lab is None else _sharpen(logit, large, lab, low)) > 0] = k
     if len(chosen) < 32000:
         owner = cv2.medianBlur(owner.astype(np.int16), 5).astype(np.int32)
     total = float(owner.size)

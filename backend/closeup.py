@@ -20,6 +20,7 @@ import stage3
 from pipeline import get_diagnosis, run_phase1
 from stage2 import vectorize
 from stage3 import focus as focus_layer
+from stage3 import objectmap
 
 # 窗口的色块数上限是全图的多少倍，按放大倍数定：放大不多的窗口（大半张脸、半个人）画的东西不少，与全图同一上限；
 # 放大得多的窗口只有一张小脸，头发、格子布却分得出一丝一缕，照全图的上限留会碎，减到一半五官、手指都还在。（倍数, 比例），中间插值
@@ -33,8 +34,9 @@ _LIMIT = 12
 
 
 def add_focus(scene: dict, rgb: np.ndarray, boxes, params: dict | None = None, *, stage2: dict | None = None,
-              zoom_max: float | None = None) -> dict:
+              zoom_max: float | None = None, objects=None) -> dict:
     """rgb：原图（未去纹理，uint8 RGB，任意尺寸，与全图场景同一张）。params：阶段三参数（与全图提取时相同的那一套）。
+    objects：可选的物体标签图（与 stage3.extract 的同一张）：每个窗口取自己的那一块，局部与全图用同样的墙。
     返回带 scene["focus"] 的新场景。"""
     size = (scene["size"]["width"], scene["size"]["height"])
     extra = {} if zoom_max is None else {"zoom_max": zoom_max}
@@ -44,7 +46,7 @@ def add_focus(scene: dict, rgb: np.ndarray, boxes, params: dict | None = None, *
         image, exact = enlarge(rgb, window["window"], window["zoom"], size)
         if image is None:
             continue
-        local = _scene(image, _window_params(params, window["zoom"]), stage2)
+        local = _scene(image, _window_params(params, window["zoom"]), stage2, None if objects is None else objectmap.crop(objects, exact))
         if local is not None:
             items.append({**window, "window": exact, "scene": local})
     if not items:
@@ -98,14 +100,15 @@ def enlarge(rgb: np.ndarray, window, zoom: float, size: tuple[int, int]):
     return image, (x0 / width, y0 / height, x1 / width, y1 / height)
 
 
-def _scene(image: np.ndarray, params: dict, stage2: dict | None) -> dict | None:
+def _scene(image: np.ndarray, params: dict, stage2: dict | None, objects: dict | None = None) -> dict | None:
     """一张放大图的完整提取。阶段一的参数按这一块自己的诊断来定（亮度、纹理、噪点都和全图不同）。
     各阶段的缓存都按标识认图，标识取自图像内容：不同的窗口不会拿到彼此的结果，同一个窗口重跑能复用。"""
     token = "closeup:" + hashlib.sha1(repr(image.shape).encode() + image.tobytes()).hexdigest()[:20]
     paths_key = hashlib.sha1(json.dumps(stage2 or {}, sort_keys=True, default=str).encode("utf-8")).hexdigest()[:12]
     # 只看提取层的参数（和预设）：换绘制参数不必重新提取，绘制时会把当前的整套绘制参数传进来
     chosen = {name: params[name] for name in sorted(stage3.EXTRACT_KEYS)}
-    key = (token, paths_key, params["preset"] == "faithful", json.dumps(chosen, sort_keys=True, default=str))
+    key = (token, paths_key, params["preset"] == "faithful", json.dumps(chosen, sort_keys=True, default=str),
+           "" if objects is None else objectmap.digest(objects))
     with _LOCK:
         found = _SCENES.get(key)
         if found is not None:
@@ -127,6 +130,7 @@ def _scene(image: np.ndarray, params: dict, stage2: dict | None) -> dict | None:
         w_tex=diagnosis.get("w_tex_256"),
         energy_norm=result.energy_norm,
         source_rgb=image,
+        objects=objects,
     )
     with _LOCK:
         _SCENES[key] = scene

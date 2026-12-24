@@ -230,7 +230,7 @@ def build(
     walls = subject = owner_px = None
     if objects is not None and int(opts["ob_walls"]) > 0:
         # 物体边界当墙：格子先按物体切开（不留细条），之后跨物体的两块不并
-        pieces, owner_of = objectmap.assign(cells, objects["labels"])
+        pieces, owner_of = objectmap.assign(cells, objects["labels"], col)
         cells = _components(pieces, _TINY * height * width)
         subject = objectmap.standing(objects["labels"], saliency, objects["parent"])
         votes = np.zeros((int(cells.max()) + 1, len(subject)), np.int64)
