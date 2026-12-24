@@ -14,6 +14,7 @@ from stage3 import arcs as arc_geometry
 from stage3 import autoselect, surface_gradient
 from stage3 import detail as detail_layer
 from stage3 import focus as focus_layer
+from stage3 import objectmap
 from stage3.edge_routing import dam_polylines, measure, select, stroke_hex
 from stage3.focus import FOCUS_DEFAULTS, FOCUS_INTS, FOCUS_RANGES
 from stage3.material import MT_DEFAULTS
@@ -87,6 +88,9 @@ DEFAULTS = {
     **FOCUS_DEFAULTS,
     # 可选照片细节档：用轻度保边的原图分出较多的真实色面。
     "photo_detail": 0,
+    # 分物体（可选，研究分支）：调用方另给一张物体标签图时才起作用；全部为 0 / 1.0（默认）时与没有这些参数逐位相同。
+    # objects=1 是总开关，把 ob_* 换成 _OBJECTS 的推荐值；参数见 stage3/objectmap.py
+    **objectmap.OB_DEFAULTS,
     # 预设：成套的参数，见 PRESETS；显式给出的参数优先于预设。
     "preset": "faithful",
 }
@@ -127,6 +131,9 @@ _PHOTO_DETAIL = {
     "dust_scale": 0.22, "palette_mode": "off", "line_mode": "strokes", "solid_line_gate": 0.45, "gradients": 0,
     "geo_scale": 3.6, "geo_curved": False, "tidy_scale": 2.0, "tidy_boost": 0.4, "shape_fit_tol": 2.1,
 }
+
+# 分物体总开关（objects=1）的推荐值，只对色调分离分区的两个插画预设起作用
+_OBJECTS = {"ob_walls": 1, "ob_within": 0.85, "ob_budget": 0.0, "ob_lines": 0, "ob_contrast": 0.0}
 
 _MODES = {"material", "tone", "auto", "rd", "legacy"}
 
@@ -207,10 +214,11 @@ _RANGES = {
     **PAL_RANGES,
     **OUTLINE_RANGES,
     **TIDY_RANGES,
+    **objectmap.OB_RANGES,
 }
 
 _INTS = {"photo_detail", "palette_k", "rd_regions", "rd_palette", "rd_seeds", "rd_refine", "rd_min_regions",
-         "shade_levels", "mt_seed_regions", "mt_min_regions", "mt_max_regions", "mt_max_shapes", "mt_refine", *PAL_INTS, *TIDY_INTS, *DT_INTS, *TS_INTS, *FOCUS_INTS, "detail_level", "gradients"}
+         "shade_levels", "mt_seed_regions", "mt_min_regions", "mt_max_regions", "mt_max_shapes", "mt_refine", *PAL_INTS, *TIDY_INTS, *DT_INTS, *TS_INTS, *FOCUS_INTS, *objectmap.OB_INTS, "detail_level", "gradients"}
 
 _LOCK = threading.Lock()
 _SALIENCY: OrderedDict[tuple, np.ndarray] = OrderedDict()
@@ -236,9 +244,16 @@ def parse_params(raw: dict | None) -> dict:
     if photo_detail:
         params.update(_PHOTO_DETAIL)
     params["photo_detail"] = int(photo_detail)
+    # 分物体只用在色调分离分区上：写实预设和照片细节档不受影响
+    use_objects = preset in {"illustration", "flat"} and not photo_detail and _coerce(
+        "objects", raw.get("objects", params["objects"]), params["objects"]
+    )
+    if use_objects:
+        params.update(_OBJECTS)
+    params["objects"] = int(use_objects)
     params["preset"] = preset
     for key, value in raw.items():
-        if key in {"preset", "photo_detail"} or key not in params:
+        if key in {"preset", "photo_detail", "objects"} or key not in params:
             continue
         params[key] = _coerce(key, value, params[key])
     if params["line_color_mode"] not in {"colored", "black", "none"}:
@@ -270,8 +285,9 @@ def illustrate(
     w_tex: np.ndarray | None = None,
     energy_norm: np.ndarray | None = None,
     source_rgb: np.ndarray | None = None,
+    objects: np.ndarray | dict | None = None,
 ) -> dict:
-    """source_rgb：可选的原图（未去纹理，uint8 或 [0,1] 浮点 RGB，任意尺寸）。只有 material 分区用它
+    """objects：可选的物体标签图，见 extract。source_rgb：可选的原图（未去纹理，uint8 或 [0,1] 浮点 RGB，任意尺寸）。只有 material 分区用它
     统计区域颜色（去纹理会把暗部里低对比的结构抹平）；不给时行为不变。
 
     等于 draw(extract(...))：extract 已按完整参数（含预设）解析，scene["params"] 就是解析后的全部参数，
@@ -287,6 +303,7 @@ def illustrate(
         w_tex=w_tex,
         energy_norm=energy_norm,
         source_rgb=source_rgb,
+        objects=objects,
     )
     out = draw(scene)
     elapsed = (time.perf_counter() - started) * 1000.0
@@ -304,6 +321,7 @@ EXTRACT_KEYS = frozenset(
     | set(MT_DEFAULTS)
     | set(TS_DEFAULTS)
     | set(TN_DEFAULTS)
+    | set(objectmap.OB_EXTRACT)
 )
 DRAW_KEYS = frozenset(
     {
@@ -314,6 +332,7 @@ DRAW_KEYS = frozenset(
     | set(PAL_DEFAULTS)
     | set(OUTLINE_DEFAULTS)
     | set(TIDY_DEFAULTS)
+    | set(objectmap.OB_DRAW)
 )
 
 
@@ -328,11 +347,16 @@ def extract(
     w_tex: np.ndarray | None = None,
     energy_norm: np.ndarray | None = None,
     source_rgb: np.ndarray | None = None,
+    objects: np.ndarray | dict | None = None,
 ) -> dict:
     """提取层：显著度、笔画测量、分区（及其提取信息），不依赖任何绘制参数。返回 scene（普通 dict，可 save_scene）。
-    scene["params"] 是解析后的全部参数（含预设展开），其中绘制层的部分是 draw 不带参数时的默认值。"""
+    scene["params"] 是解析后的全部参数（含预设展开），其中绘制层的部分是 draw 不带参数时的默认值。
+    objects：可选的物体标签图（任意尺寸、与图同一构图的二维整数数组，或 backend/objects.py 的输出 {"labels", "parent"}），
+    只在 ob_walls=1（objects=1 时的推荐值）且用色调分离分区时起作用；不给时结果与没有这个参数时逐位相同。"""
     started = time.perf_counter()
     user = parse_params(params)
+    if int(user["ob_walls"]) <= 0:
+        objects = None
     lab_src = np.nan_to_num(np.asarray(oklab, dtype=np.float32), nan=0.0)
     src_h, src_w = lab_src.shape[:2]
     if display_size is None:
@@ -350,6 +374,12 @@ def extract(
         lab = cv2.resize(lab_src, (work_w, work_h), interpolation=cv2.INTER_AREA)
     else:
         lab = lab_src
+    if objects is not None:
+        objects = objectmap.fit(objects, (work_h, work_w))
+        if source_key:
+            # 同一张图配不同的物体标签图，分区和几何都不同：并进缓存标识
+            source_key = f"{source_key}|objects:{objectmap.digest(objects)}"
+            cache_source = source_key
     hits = {"saliency": False, "routing": False, "regions": False}
     t0 = time.perf_counter()
     saliency, hits["saliency"] = _saliency(lab, w_tex, energy_norm, cache_source, (work_w, work_h))
@@ -359,7 +389,7 @@ def extract(
     routing_ms = (time.perf_counter() - t0) * 1000.0
     t0 = time.perf_counter()
     partition, hits["regions"] = _regions(
-        lab, saliency, measured, user, cache_source, paths_key, (work_w, work_h), energy_norm, source_rgb
+        lab, saliency, measured, user, cache_source, paths_key, (work_w, work_h), energy_norm, source_rgb, objects
     )
     region_ms = (time.perf_counter() - t0) * 1000.0
     heat = _heatmap(saliency, (disp_w, disp_h))
@@ -406,7 +436,10 @@ def draw_params(scene: dict, params: dict | None = None) -> dict:
 
 def _styled(scene: dict, user: dict) -> tuple[dict, dict | None]:
     """细节层按层级取舍（叠纸：去掉的细节并回父区域，露出父区域的颜色），再配色。返回 (分区, 配色设计)。"""
-    return design_palette(detail_layer.at_level(scene["partition"], int(user["detail_level"])), user)
+    partition, design = design_palette(detail_layer.at_level(scene["partition"], int(user["detail_level"])), user)
+    if float(user["ob_contrast"]) > 0:
+        partition = objectmap.contrast(partition, float(user["ob_contrast"]))
+    return partition, design
 
 
 def _layers(scene: dict, user: dict, partition: dict, token: str | None = None) -> dict:
@@ -665,7 +698,7 @@ def _partition_key(params: dict) -> tuple:
     extra = tuple(round(float(params[key]), 5) for key in (*MT_DEFAULTS, *TN_DEFAULTS)) if params["partition_mode"] == "material" else ()
     if params["partition_mode"] in ("tone", "auto"):
         extra = (ILLUSTRATION_TONE_VERSION if params["preset"] in {"illustration", "flat"} else 0,
-                 *(round(float(params[key]), 5) for key in (*MT_DEFAULTS, *TN_DEFAULTS, *TS_DEFAULTS)))
+                 *(round(float(params[key]), 5) for key in (*MT_DEFAULTS, *TN_DEFAULTS, *TS_DEFAULTS, *objectmap.OB_EXTRACT)))
     return (
         params["partition_mode"],
         bool(params["photo_detail"]),
@@ -681,7 +714,7 @@ def _partition_key(params: dict) -> tuple:
 
 
 def _regions(lab, saliency, measured, params, source_key: str, paths_key: str, work_size: tuple[int, int], energy_norm,
-             source_rgb=None):
+             source_rgb=None, objects=None):
     key = (source_key, paths_key, work_size, source_rgb is not None, *_partition_key(params))
     if source_key and paths_key:
         with _LOCK:
@@ -714,6 +747,8 @@ def _regions(lab, saliency, measured, params, source_key: str, paths_key: str, w
         if token is not None:
             # 过分割的缓存跟着曲线走（同一张图换强度或斜率上下限，曲线就不同）
             token = (*token, "tone", curve.key())
+    if objects is not None and mode == "tone":
+        extra["objects"] = objects
     partition = build_partition(
         lab if curve is None else curve.apply(lab),
         saliency,
@@ -761,6 +796,7 @@ def _geometry(partition, params, display_size, source_key: str, paths_key: str, 
         bool(params["geo_align"]),
         bool(params["geo_curved"]),
         *tidy_key(params),
+        round(float(params["ob_contrast"]), 5),
     )
     if source_key and paths_key:
         with _LOCK:
@@ -795,7 +831,8 @@ def _geometry(partition, params, display_size, source_key: str, paths_key: str, 
 def _tidy(partition, lab, params, display_size, source_key: str, paths_key: str, work_size: tuple[int, int], raw: bool, measured=None):
     if float(params["tidy_scale"]) <= 0 or int(params["tidy_iters"]) <= 0:
         return partition, None
-    key = (source_key, paths_key, work_size, raw, display_size, *_partition_key(params), *palette_key(params), int(params["detail_level"]), *tidy_key(params))
+    key = (source_key, paths_key, work_size, raw, display_size, *_partition_key(params), *palette_key(params), int(params["detail_level"]), *tidy_key(params),
+           round(float(params["ob_contrast"]), 5))
     if source_key and paths_key:
         with _LOCK:
             found = _TIDY.get(key)

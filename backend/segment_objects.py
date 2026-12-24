@@ -7,7 +7,7 @@
 两个文件：图像编码器（28 MB，每张图跑一次）和多掩码解码器（16.5 MB，每个提示点跑一次）。只用 CPU。
 
 步骤（4 核约 3 秒）：
-- 一：编码。长边缩到 1024，约 0.5 秒。
+- 一：编码。长边缩到 1024，约 0.5 秒。偏暗的照片先按伽马提亮（只给模型看）：黑衣服、暗处的斗篷才认得出来。
 - 二：选提示点。解码是大头（每个点约 60 毫秒单核），所以点要少而准：先用传统的图分割（felzenszwalb，长边 256）
   切出颜色相近的块，每块取最靠里的一点；再加一张稀疏网格，照顾「颜色一样、其实是几样东西」的地方（手臂挨着腿）。
   按块的大小从大到小、分批解码；某个点已经被大小相称的掩码盖住时跳过，不再问。
@@ -47,6 +47,7 @@ _LOOSE_MIN = 0.004  # 没有掩码盖住的连通块至少这么大（占画面�
 _BIT_MIN = 0.0004  # 标签图上小于它的碎屑归最近的物体
 _SMALL = 0.002  # 小掩码（占画面）最多留 _SMALL_MAX 个，再多就是纹理
 _SMALL_MAX = 40
+_BRIGHT, _GAMMA_MIN = 0.4, 0.45  # 亮度中位数低于 _BRIGHT 的照片提亮到它附近，伽马不低于 _GAMMA_MIN
 
 _LOCK = threading.Lock()
 _SESSIONS: dict = {}
@@ -104,7 +105,7 @@ def _sessions():
 
 
 def segment(rgb: np.ndarray, size: tuple[int, int] | None = None, prompts: int = PROMPTS) -> dict:
-    """照片（uint8 RGB）→ {"labels": 物体标签图（int32，从 0 起，铺满画面）, "parent": 每个物体的上一级（-1 无）, "stats": 统计}。
+    """照片（uint8 RGB）→ {"labels": 物体标签图（int32，从 0 起，铺满画面）, "parent": 上一级（见 paint）, "stats": 统计}。
     size=(宽, 高) 是标签图的尺寸，默认长边 896（与阶段三的工作尺寸相同）。用不了时抛 Unavailable。"""
     encoder, decoder, threads = _sessions()
     started = time.perf_counter()
@@ -112,7 +113,7 @@ def segment(rgb: np.ndarray, size: tuple[int, int] | None = None, prompts: int =
     height, width = rgb.shape[:2]
     scale = _SIDE / max(height, width)
     net_w, net_h = max(1, round(width * scale)), max(1, round(height * scale))
-    image = cv2.resize(rgb, (net_w, net_h), interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_CUBIC)
+    image = _lift(cv2.resize(rgb, (net_w, net_h), interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_CUBIC))
     embedding = encoder.run(None, {"input_image": image.astype(np.float32)})[0]
     encoded = time.perf_counter()
     low_w, low_h = max(1, round(net_w / 4)), max(1, round(net_h / 4))
@@ -169,6 +170,16 @@ def segment(rgb: np.ndarray, size: tuple[int, int] | None = None, prompts: int =
                "assemble": round((done - decoded) * 1000.0), "total": round((done - started) * 1000.0)},
     }
     return {"labels": labels, "parent": parent, "stats": stats}
+
+
+def _lift(image: np.ndarray) -> np.ndarray:
+    """偏暗的图按伽马提亮；亮度正常的原样返回。"""
+    middle = float(np.median(cv2.cvtColor(np.ascontiguousarray(image), cv2.COLOR_RGB2GRAY))) / 255.0
+    if middle >= _BRIGHT:
+        return image
+    gamma = max(_GAMMA_MIN, float(np.log(_BRIGHT) / np.log(max(middle, 1e-3))))
+    table = np.round(255.0 * (np.arange(256) / 255.0) ** gamma).astype(np.uint8)
+    return table[image]
 
 
 # ---------- 提示点 ----------
@@ -251,7 +262,9 @@ def select(logits: np.ndarray, scores: np.ndarray) -> list[dict]:
 
 
 def paint(chosen: list[dict], size: tuple[int, int]) -> tuple[np.ndarray, list[int]]:
-    """包含树 → 标签图：大的在下小的在上；每个连通块自成一个物体。parent 是物体所在掩码的上一级掩码露在外面的那个物体。"""
+    """包含树 → 标签图：大的在下小的在上；每个连通块自成一个物体。
+    parent[k] 是第 k 个物体的上一级，-1 没有。有的上一级被自己的部分盖满了（一个人 = 脸 + 头发 + 衣服），在标签图上没有露出来，
+    它们排在全部物体之后：parent 比物体数长，多出来的就是这些看不见的整体，编号接着物体往下排。"""
     width, height = size
     owner = np.full((height, width), -1, np.int32)
     above = []  # 每个掩码的上一级：比它大、装得下它的掩码里最小的
@@ -284,10 +297,15 @@ def paint(chosen: list[dict], size: tuple[int, int]) -> tuple[np.ndarray, list[i
     for index, k in enumerate(mask_of):
         if k not in biggest or sizes[index] > sizes[biggest[k]]:
             biggest[k] = index
-    parent = []
-    for k in mask_of:
-        up = above[k] if k >= 0 else -1
-        while up >= 0 and up not in biggest:
-            up = above[up]
-        parent.append(biggest[up] if up >= 0 else -1)
+    node = dict(biggest)
+    for k in range(len(chosen)):
+        if k not in node:
+            node[k] = len(mask_of) + sum(1 for v in node.values() if v >= len(mask_of))
+    parent = [-1] * (max(node.values()) + 1)
+    for index, k in enumerate(mask_of):
+        # 同一个掩码断成几块：小块的上一级就是最大的那块所在的上一级
+        parent[index] = node[above[k]] if k >= 0 and above[k] >= 0 else -1
+    for k in range(len(chosen)):
+        if node[k] >= len(mask_of) and above[k] >= 0:
+            parent[node[k]] = node[above[k]]
     return labels, parent

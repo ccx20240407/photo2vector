@@ -44,7 +44,7 @@ import numpy as np
 from scipy import ndimage
 from skimage.measure import label as cc_label
 
-from stage3 import detail, diffuse, linecells, region_barrier, texture
+from stage3 import detail, diffuse, linecells, objectmap, region_barrier, texture
 from stage3.edge_routing import raster_dams
 from stage3.material import (
     MT_DEFAULTS,
@@ -161,10 +161,12 @@ def build(
     raw_lab: np.ndarray | None = None,
     paint_lab: np.ndarray | None = None,
     paint_raw: np.ndarray | None = None,
+    objects: dict | None = None,
 ) -> dict:
-    """与 material.build 相同的签名和返回结构。paint_lab / paint_raw 的含义也相同（影调校正时的原图）。"""
+    """与 material.build 相同的签名和返回结构。paint_lab / paint_raw 的含义也相同（影调校正时的原图）。
+    objects：可选的物体标签图（工作尺寸，objectmap.fit 的输出），ob_walls=1 时物体边界在合并中当墙，见 stage3/objectmap.py；不给时与之前逐位相同。"""
     _ = (energy_norm, cache_token)
-    opts = {**RD_DEFAULTS, **MT_DEFAULTS, **TS_DEFAULTS}
+    opts = {**RD_DEFAULTS, **MT_DEFAULTS, **TS_DEFAULTS, **objectmap.OB_EXTRACT}
     opts.update({key: params[key] for key in opts if key in params})
     lab = np.ascontiguousarray(lab, dtype=np.float32)
     height, width = lab.shape[:2]
@@ -225,8 +227,19 @@ def build(
                 refined = np.where(split, scoped + cell_count, cells)
                 cells = _relabel(refined.ravel()).reshape(cells.shape)
             weak_edges = supported if weak_edges is None else tuple(a | b for a, b in zip(weak_edges, supported))
+    walls = subject = owner_px = None
+    if objects is not None and int(opts["ob_walls"]) > 0:
+        # 物体边界当墙：格子先按物体切开（不留细条），之后跨物体的两块不并
+        pieces, owner_of = objectmap.assign(cells, objects["labels"])
+        cells = _components(pieces, _TINY * height * width)
+        subject = objectmap.standing(objects["labels"], saliency, objects["parent"])
+        votes = np.zeros((int(cells.max()) + 1, len(subject)), np.int64)
+        np.add.at(votes, (cells.ravel(), owner_of[pieces].ravel()), 1)
+        owner = votes.argmax(axis=1)
+        owner_px = owner[cells]
+        walls = objectmap.Walls(owner, votes.sum(axis=1), subject, opts)
     cell_n = int(cells.max()) + 1
-    graph = _Graph(cells, plab, col, saliency, tex_field, ink, opts, weak_edges)
+    graph = _Graph(cells, plab, col, saliency, tex_field, ink, opts, weak_edges, walls)
     counts = {"cells": cell_n}
     graph.merge_bands()
     counts["after_bands"] = graph.alive
@@ -257,6 +270,15 @@ def build(
                               (rec[2] >= 4 and graph.edge_ratio(r, s) >= float(opts["ts_shade_edge"]))):
                     a, b = int(np.searchsorted(roots, r)), int(np.searchsorted(roots, s))
                     key = (min(a, b), max(a, b))
+                    if key in pair_dams:
+                        pair_dams[key][1] = pair_dams[key][0]
+    if walls is not None:
+        # 两个物体不会是同一材质的受光 / 背光
+        roots = np.unique(graph.roots())
+        for r in roots.tolist():
+            for s in graph.adj[r]:
+                if r < s and not walls.same(r, s):
+                    key = (int(np.searchsorted(roots, r)), int(np.searchsorted(roots, s)))
                     if key in pair_dams:
                         pair_dams[key][1] = pair_dams[key][0]
     group, evidence = _shadow_groups(fine_n, cross, stats, opts, pair_dams)
@@ -331,6 +353,9 @@ def build(
     mark_support(extraction["boundaries"], final, plab if praw is None else np.asarray(praw, np.float32), ink, weak_edges)
     # 每个区域的纹理强度（与合并时的纹理判据同一取法，归一到 [0, 1]）：绘制层的去无边色块按它放宽纹理区的碎块（pal_tex），提取本身不看
     mark_texture(extraction["regions"], final, tex_field, opts)
+    if walls is not None:
+        objectmap.mark(extraction["regions"], final, owner_px, subject)
+        extraction["objects"] = int(len(subject))
     if texture.enabled(opts):
         tex_hist = texture.histograms(basins, texture.fields(plab if praw is None else np.asarray(praw, np.float32), opts))
         per_region = np.zeros((region_n, tex_hist.shape[1]), np.float64)
@@ -648,8 +673,9 @@ class _Graph:
     """每块记面积、去纹理图颜色和（paint）、原图颜色和（col，比颜色用）、主体度和、纹理和、所含格子平均色的包围盒（lo、hi）；
     每对相邻块记 [共享边界长度, 其中落在线稿上的长度, 近边带样本数, {块: 近边带去纹理图颜色和}, 弱材质边长度]。"""
 
-    def __init__(self, cells, paint, col, sal, tex, ink, opts, weak_edges=None):
+    def __init__(self, cells, paint, col, sal, tex, ink, opts, weak_edges=None, walls=None):
         n = int(cells.max()) + 1
+        self.walls = walls  # 物体边界（objectmap.Walls），None 时不起作用
         self.n = n
         self.opts = opts
         flat = cells.ravel()
@@ -728,7 +754,7 @@ class _Graph:
         de = self.merge_de(r, s)
         if self.material_edge(r, s):
             de += 0.07 * (float(self.opts["ts_ab_weight"]) - 1.0)
-        return de
+        return de if self.walls is None else self.walls.adjust(r, s, de)
 
     def saliency(self, r: int) -> float:
         return self.sal[r] / max(self.area[r], 1.0)
@@ -752,6 +778,8 @@ class _Graph:
     def unite(self, r: int, s: int) -> int:
         if len(self.adj[r]) < len(self.adj[s]):
             r, s = s, r
+        if self.walls is not None:
+            self.walls.unite(r, s, self.area[r], self.area[s])
         self.area[r] += self.area[s]
         self.paint[r] += self.paint[s]
         self.col[r] += self.col[s]
@@ -818,7 +846,7 @@ class _Graph:
 
     def _band_fits(self, r: int, s: int) -> bool:
         """并完之后一块里各格子平均色的跨度不超过 ts_band_span（整块涂平均色仍不失真）。"""
-        if self.material_edge(r, s):
+        if self.material_edge(r, s) or (self.walls is not None and not self.walls.same(r, s)):
             return False
         ext = np.maximum(self.hi[r], self.hi[s]) - np.minimum(self.lo[r], self.lo[s])
         return float(np.sqrt((ext * ext).sum())) <= float(self.opts["ts_band_span"])
@@ -840,7 +868,11 @@ class _Graph:
 
     def need(self, r: int) -> float:
         """碎块门槛：ts_speck × 画布，纹理区按纹理强度放大到至多 1 + ts_texture 倍（织物、毛、岩石不碎成点）。"""
-        return float(self.opts["ts_speck"]) * self.total * (1.0 + float(self.opts["ts_texture"]) * self.texture(r))
+        base = float(self.opts["ts_speck"]) * self.total * (1.0 + float(self.opts["ts_texture"]) * self.texture(r))
+        if self.walls is None:
+            return base
+        # 物体的最后一块不并掉（瞳孔、纽扣）；背景物体里的碎块门槛放大
+        return 0.0 if self.walls.last(r) else base * float(self.walls.speck[self.walls.owner[r]])
 
     def _absorber(self, r: int) -> int | None:
         best, best_cost = None, math.inf
@@ -855,6 +887,8 @@ class _Graph:
         heap = [(self.area[r], r, 0) for r in range(self.n) if self.parent[r] == r]
         heapq.heapify(heap)
         largest = float(self.opts["ts_speck"]) * self.total * (1.0 + float(self.opts["ts_texture"]))
+        if self.walls is not None:
+            largest *= float(self.walls.speck.max())
         while heap:
             area, r, ver = heapq.heappop(heap)
             if self.parent[r] != r or ver != self.version[r]:

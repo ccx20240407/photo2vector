@@ -28,6 +28,7 @@ from skimage.morphology import skeletonize
 from scipy.spatial import cKDTree
 
 from stage3.arcs import _reverse
+from stage3 import objectmap
 from stage3.edge_routing import _bilinear, _bilinear_lab, _normals, _weighted_median, lab_to_hex, solidity_of
 
 OUTLINE_DEFAULTS = {
@@ -138,6 +139,11 @@ def build(
     same = same_hex & ~supported
     material = np.array([kinds[i] == "material" and not same[i] for i in range(len(arcs))], bool)
     # 重点区域的局部分区（见 stage3/focus.py）：两侧都在接缝外面的弧不归这一份画
+    # 按物体取舍（可选，ob_lines=1 且分区记了物体，见 stage3/objectmap.py）：跨物体的弧即使两侧同色也算可描
+    rule = None
+    if int(params.get("ob_lines", 0)) > 0 and objectmap.of_regions(partition.get("extraction"), len(partition["area"])) is not None:
+        rule = objectmap.LineRule(partition)
+        material |= rule.cross(arcs)
     below = partition.get("below")
     if below is not None:
         material &= np.array([any(k >= 0 and not below[k] for k in (arc["left"], arc["right"])) for arc in arcs], bool)
@@ -146,11 +152,17 @@ def build(
     # 同色而有线支持的边（上一条）不在此列
     form_ratio = float(params["line_form"])
     form = np.zeros(len(arcs), bool)
+    valley = _valley(flats, lab, display_size) if form_ratio > 0 or rule is not None else None
     if form_ratio > 0:
-        form = form_shading(arcs, partition, sigma, _valley(flats, lab, display_size), form_ratio,
+        form = form_shading(arcs, partition, sigma, valley, form_ratio,
                             _edge_colors(arcs, flats, lab, partition["labels"], display_size))
     form &= material & ~(same_hex & supported)
     eligible = material & ~form
+    must = np.zeros(len(arcs), bool)
+    if rule is not None:
+        must = material & rule.outline(arcs)
+        eligible = must | (eligible & (rule.cross(arcs) | rule.inner(arcs, valley)))
+        form &= ~must
     # 本身就是线的区域（局部宽度不超过 line_thin 倍线宽、又比另一侧暗的细带，如墨线稿的墨带）旁边不再描线。
     # 按弧上的每一段判断：一条弧整段贴着细带就不描，只有一部分贴着时只描其余部分
     width = float(params["line_width"]) * unit
@@ -165,7 +177,7 @@ def build(
         if below is not None:
             side[below] = np.inf  # 接缝外侧的区域只剩贴着接缝的一条，面积不作数
         eligible &= np.array([min(side[k] for k in (arc["left"], arc["right"]) if k >= 0) >= small_px for arc in arcs], bool)
-    lined = eligible & (score >= gate)
+    lined = eligible & ((score >= gate) | must)
     # 补缺口时形体明暗弧也算可画：物体轮廓上夹在两段线之间的一小段照样接上；
     # 轮廓线停在半路（线头）时，沿最顺的形体明暗弧接到下一段线上，轮廓保持闭合
     lined = _clean(arcs, eligible, lined, lengths, diag, bridge=form & (thin < 1.0) & (score >= gate))
@@ -188,6 +200,10 @@ def build(
 
     # ---- 内部特征线 ----
     inner_kinds = ["same" if same[i] and kinds[i] == "material" else kinds[i] for i in range(len(arcs))]
+    if rule is not None and kept:
+        depth = _valley(stroke_flats, lab, display_size)
+        stay = [k for k in range(len(kept)) if rule.stroke(stroke_flats[k], float(depth[k]), display_size)]
+        kept, stroke_flats = [kept[k] for k in stay], [stroke_flats[k] for k in stay]
     inner, reasons = _interior(kept, stroke_flats, flats, inner_kinds, lined, tol, diag, unit,
                                float(params["line_scribble_dense"]), float(params["line_scribble_turn"]))
     inner_w = width * float(params["line_inner_scale"])

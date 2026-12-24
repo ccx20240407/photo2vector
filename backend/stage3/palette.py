@@ -47,6 +47,7 @@ import numpy as np
 
 from color_space import oklab_to_srgb
 from stage3.edge_routing import lab_to_hex
+from stage3.objectmap import of_regions as object_ids
 
 # palette_mode：off（默认）原样输出分区的颜色；design 按上面的步骤配色。
 # pal_families 最多几个彩色色相组（中性色另算），pal_family_hue、pal_family_sat 两个色系至少差这么多色相（度）或饱和度（C/L 之比）才分开，pal_group_hue 色相相距不到它的色系归入同一色相组（共用明度档）；pal_steps 每个色系最多几档明度（中性色系多一档：黑、白之间两种灰）；
@@ -428,7 +429,7 @@ def design(partition: dict, params: dict) -> tuple[dict, dict | None]:
     # 做了去无边色块、又不描轮廓线（材质边上不画线）时，材质边两侧同色的两块也并：画出来本来看不出边，只是多一个形状
     cross = (float(opts["pal_fuse"]) > 0 and params.get("line_mode") != "outline" and extraction is not None
              and any("support" in item for item in extraction["boundaries"]))
-    groups = _merge_groups(count, pairs, entry_of, alive, cross) if opts["pal_merge"] else np.arange(count)
+    groups = _merge_groups(count, pairs, entry_of, alive, cross, object_ids(extraction, count)) if opts["pal_merge"] else np.arange(count)
     out, remap = _rebuild(partition, fill, groups, extraction)
     design_info = _describe(entries, entry_of, remap, out, fam_hue, fam_group, opts)
     design_info["ms"] = round((time.perf_counter() - started) * 1000.0, 2)
@@ -1768,6 +1769,8 @@ class _Fuser:
         self.tonal_structure = {
             int(item["id"]) for item in extraction["regions"] if item.get("tonal_structure")
         }
+        # 物体（可选，见 stage3/objectmap.py）：跨物体的两块不并；没有记物体时为 None，不起作用
+        self.owner = object_ids(extraction, count)
         self.fill = np.asarray(partition["fill"], np.float64)
         self.root = np.arange(count)
         self.members = {i: [i] for i in np.where(alive)[0].tolist()}
@@ -1836,6 +1839,8 @@ class _Fuser:
         for s, rec in self.adj[r].items():
             # 纹理区（pal_tex > 0 时）：两侧都是纹理时，笔触、绒毛的起伏在边界上处处留下「支持」，
             # 只有几乎整条都有支持的才是轮廓（T-4）
+            if self.owner is not None and self.owner[r] != self.owner[s]:
+                continue
             tex = min(self.texture(r), self.texture(s)) if self.tex_gain > 0 else 0.0
             if r not in self.tonal_structure and s not in self.tonal_structure and self._edgeless(rec, tex):
                 heapq.heappush(heap, (_de(self.colour(r), self.colour(s)), r, s, int(self.version[r]), int(self.version[s])))
@@ -1872,7 +1877,7 @@ class _Fuser:
         lab = self.colour(r)
         best, best_key, best_de = None, math.inf, 0.0
         for s, rec in self.adj[r].items():
-            if s in self.tonal_structure:
+            if s in self.tonal_structure or (self.owner is not None and self.owner[r] != self.owner[s]):
                 continue
             de = _de(lab, self.colour(s))
             key = de / math.sqrt(rec[0] / max(perim, 1.0) + 0.05)
@@ -2057,8 +2062,9 @@ def _pairs(labels: np.ndarray, extraction: dict | None) -> list[tuple[int, int, 
     return [(int(k // count), int(k % count), "none", float(c)) for k, c in zip(uniq.tolist(), num.tolist())]
 
 
-def _merge_groups(count: int, pairs, entry_of, alive, cross: bool = False) -> np.ndarray:
-    """同色相邻的区域并成一组；材质边两侧不并，除非 cross（不描轮廓线、做了去无边色块时：同色的两块画出来本来就看不出边）。"""
+def _merge_groups(count: int, pairs, entry_of, alive, cross: bool = False, owner=None) -> np.ndarray:
+    """同色相邻的区域并成一组；材质边两侧不并，除非 cross（不描轮廓线、做了去无边色块时：同色的两块画出来本来就看不出边）。
+    owner：每个区域的物体编号（可选），跨物体的不并。"""
     root = np.arange(count)
 
     def find(x):
@@ -2070,7 +2076,7 @@ def _merge_groups(count: int, pairs, entry_of, alive, cross: bool = False) -> np
     for a, b, kind, _length in pairs:
         if (kind == "material" and not cross) or not (alive[a] and alive[b]):
             continue
-        if entry_of[a] != entry_of[b] or entry_of[a] < 0:
+        if entry_of[a] != entry_of[b] or entry_of[a] < 0 or (owner is not None and owner[a] != owner[b]):
             continue
         ra, rb = find(a), find(b)
         if ra != rb:
