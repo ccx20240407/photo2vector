@@ -79,7 +79,8 @@ def collect(sample_id: str) -> tuple[str, list]:
     path = next(s["abs_path"] for s in select_samples("all") if s["id"] == sample_id)
     tonesplit._Graph = Watched
     try:
-        run_pipeline(path, sample_id, None, {"preset": "flat"})
+        # 采样时关掉综合线索：合并的过程不随现在的权重变，重跑得到同样的结果
+        run_pipeline(path, sample_id, None, {"preset": "flat", "ts_cue_apart": 0.0})
     finally:
         tonesplit._Graph = plain
     return sample_id, rows

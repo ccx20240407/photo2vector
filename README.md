@@ -84,7 +84,7 @@ npm run build    # 產出 web/dist
 
 階段三分成兩個入口：
 
-- 提取（`stage3.extract`）會測量顯著度與階段二筆畫，取出色塊和邊界。`faithful` 使用率失真分區（`rd`）。兩個平塗預設使用色調分離分區（`tone`），先把平滑後的圖按色階切成細塊，再合併相鄰近色。`material` 可手動啟用固有色分區，`auto` 會在 `material` 與 `tone` 之間選擇。`partition_mode`、`rd_*`、`mt_*`、`ts_*` 等參數都屬於提取層。
+- 提取（`stage3.extract`）會測量顯著度與階段二筆畫，取出色塊和邊界。`faithful` 使用率失真分區（`rd`）。兩個平塗預設使用色調分離分區（`tone`），先把平滑後的圖按色階切成細塊，再合併相鄰近色；判斷相鄰兩塊是不是同一樣東西時，除了顏色還看色相、紋理、線稿和邊界（`backend/stage3/cues.py`）。`material` 可手動啟用固有色分區，`auto` 會在 `material` 與 `tone` 之間選擇。`partition_mode`、`rd_*`、`mt_*`、`ts_*` 等參數都屬於提取層。
 - 繪製（`stage3.draw`）：按風格把畫面信息畫成 SVG，包括配色（`palette_mode`、`pal_*`）、幾何規整（`geometry_mode`、`geo_*`、`shape_fit_tol`）、描線（`line_mode`、`line_*`、`solid_line_gate`、`line_color_mode`）和顯示開關（`show_*`）。
 
 `stage3.illustrate` 仍然可用，等於 `draw(extract(...))`，輸出與拆分前逐位相同。同一個提取結果（scene）可以用不同的繪製參數反復重畫，不必重算提取；重畫約為完整運行的三分之一時間。`stage3.EXTRACT_KEYS` 與 `stage3.DRAW_KEYS` 列出兩層各自的參數；`draw` 收到提取層參數（包括 `preset`）會報錯。
@@ -146,11 +146,12 @@ backend/        後端與算法（flat import，backend/ 需在 sys.path 上）
   run_*benchmark.py  基準腳本
   bench_common.py    基準腳本共用的字體回退與耗時門檻
   run_metrics.py     保真度指標運行腳本
+  fit_cues.py        離線擬合綜合線索的權重（只在開發時用）
   run_draw.py        提取與繪製分開跑（場景文件）
   metrics/           保真度指標模塊
 web/            React 工作台
 tests/          pytest 冒煙測試與指標單元測試
-samples/        新增樣張與樣張清單
+samples/        新增樣張與樣張清單；objects/ 是粘連指標用的物體圖
 docs/           ROADMAP、指標說明與基線快照、其他文檔
 outputs/        基準與上傳的輸出
 PLAN.md         原作者研究日誌
