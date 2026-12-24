@@ -6,13 +6,15 @@
 
 - 階段一（像素線稿）：效果良好，海灘、藍磚的輪廓乾淨連貫，騎士偏密。
 - 階段二（矢量筆畫）：閉合輪廓會被切成許多短線，斷線問題明顯。
-- 階段三（色塊插畫）：色塊還不夠忠實於原圖，例如騎士主體會塌成一大塊深棕。
+- 階段三（色塊插畫）：大關係和主體讀得出來；小臉、手、字標在全圖尺度下會被抹平，可以用下文的「重點區域」框選放大補回。以暗色為主的畫面（例如騎士）仍偏碎。
 
 詳細的實測數字、已知問題與接手後的執行計劃見 [`docs/ROADMAP.md`](docs/ROADMAP.md)。[`PLAN.md`](PLAN.md) 是原作者的研究日誌，保留原樣。
 
 `research/illustration-structure-v1` 以 28 張固定素材檢查平塗插畫對物體邊緣和內部細節的保留程度。兩輪結果、原圖與 SVG 的逐張對照見[研究報告](docs/research/structure/README.md)。
 
 `research/illustration-diffuse-v2` 從該分支的 `3214d78` 接續。此批加入四張彩色照片，完成單張相對固有色、材質邊界、連續光照與照片細節的九輪實驗。[九輪研究與圖集](docs/research/intrinsic/README.md)
+
+兩條研究分支都已併入後續開發，之後的進展（重點區域）見下文與 [`docs/ROADMAP.md`](docs/ROADMAP.md) 第 2h 節。
 
 ## 流程
 
@@ -64,6 +66,20 @@ npm run build    # 產出 web/dist
 
 三者都使用共享邊界弧和幾何規整。已知限制：以暗色為主、靠明暗立形的畫面（如騎士樣張）和人物多、紋理多的複雜場景（如沙發女孩樣張）在 `illustration` 和 `flat` 下主體會塌或讀不出來，原因和計劃見 `docs/ROADMAP.md`。
 
+## 重點區域（框選放大）
+
+分區、細節、規整的參數都按畫面長邊定，所以畫面裡的小臉、手、字標在全圖的尺度下會被抹平；把那一塊裁出來放大，用同一套算法再跑一遍，五官和手指就都在。重點區域把這件事接進流程：你框出想看清的地方（最多 6 個），每個框外擴一圈、放大 1.25–4 倍單獨提取，再沿看不見的接縫併回全圖。
+
+- **工作台**：階段三面板的「重點區域」，點「框選」後在原圖上拖框；內置樣張可以按「用示例框」。
+- **命令行**：`run_draw.py extract 圖片 --out scene.npz --focus x0,y0,x1,y1 [x0,y0,x1,y1 …]`，相對座標 0–1，左上在前；之後照常 `draw`。
+- **程式**：`closeup.add_focus(scene, rgb, boxes, params)`（`backend/closeup.py`），之後照常 `stage3.draw(scene)`。
+
+輸出仍是真正切開的分層色塊，沒有剪裁路徑；每個窗口的色塊自成一組（`fg-focus-1-shapes`、`fg-focus-2-shapes`…），底下由周圍的色塊墊著，挪開也不露底。想看沒放大的版本，用 `focus_level=0` 或工作台的「顯示重點區域」開關。局部沒有比全圖更接近原圖的地方不會換，整個框都沒有好處時不用，介面會說明。
+
+每個框多約 5 秒提取和 1–3 秒繪製（4 核雲端機器），色塊多幾十個。
+
+框要自己給：試過用膚色、細節密度等規則自動找臉，標好的 17 張臉只找到 8 張，另有 8 個框錯了地方，不足以自動套用（見 `docs/ROADMAP.md` 第 2h 節）。
+
 ## 提取與繪製兩層
 
 階段三分成兩個入口：
@@ -80,6 +96,8 @@ scene 可以用 `stage3.save_scene(scene, path)` 存成單個壓縮的 `.npz` �
 ```bash
 # 圖片 → 場景文件（階段一、二、提取；--stage3 可給任何階段三參數，例如 preset）
 .venv/bin/python backend/run_draw.py extract d8f5338163ae2544623ba480c39f80b1.jpg --out scene.npz --stage3 preset=illustration
+# 同上，另框兩處重點區域（臉、杯子）放大提取
+.venv/bin/python backend/run_draw.py extract d8f5338163ae2544623ba480c39f80b1.jpg --out scene.npz --stage3 preset=illustration --focus 0.2,0.09,0.62,0.4 0.08,0.52,0.44,0.8
 # 場景文件 → SVG（只收繪製層參數；--png 用獨立渲染器另出 PNG）
 .venv/bin/python backend/run_draw.py draw scene.npz --out out.svg --stage3 geo_scale=0 line_mode=strokes --png out.png
 # 摘要：尺寸、分區模式、各類區域和邊界的數量、筆畫數
@@ -113,6 +131,7 @@ scene 可以用 `stage3.save_scene(scene, path)` 存成單個壓縮的 `.npz` �
 .venv/bin/python backend/run_metrics.py --set all --overview   # 本分支全部 32 張，並輸出總覽圖
 .venv/bin/python backend/run_metrics.py --set all --compare docs/metrics/current.json   # 與最近一次合入後的結果對比
 .venv/bin/python backend/run_metrics.py --set all --stage3 preset=illustration --overview   # 用插畫預設跑全部樣張
+.venv/bin/python backend/run_metrics.py --set all --stage3 preset=flat --focus --overview   # 用清單裡手標的框做重點區域
 ```
 
 ## 目錄結構
@@ -122,6 +141,7 @@ backend/        後端與算法（flat import，backend/ 需在 sys.path 上）
   pipeline.py   階段一
   stage2.py     階段二
   stage3/       階段三
+  closeup.py    重點區域：框出的幾處放大後單獨提取（併回全圖在 stage3/focus.py）
   server.py     FastAPI 服務
   run_*benchmark.py  基準腳本
   bench_common.py    基準腳本共用的字體回退與耗時門檻
