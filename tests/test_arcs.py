@@ -223,3 +223,21 @@ def test_stack_mode_unchanged_and_arcs_exposed():
     assert stage3.parse_params({"geometry_mode": "bogus"})["geometry_mode"] == "arcs"
     svg = ps.assemble([], [], {"line_color_mode": "none"}, (10, 10), "#ffffff")
     assert re.search(r'id="canvas-ground"', svg)
+
+
+def test_hole_inside_upper_shapes_is_not_painted_when_the_outline_is_tucked():
+    """低层区域的洞整个开在上层里面时，轮廓只在上层底下垫一条边，洞就落在轮廓外面：不许再按奇偶规则填上它的颜色。"""
+    from stage3.tidy import drawn_labels
+
+    labels = np.zeros((160, 220), np.int32)
+    labels[50:110, 20:70] = 1  # 左边一块：圈的上半、下半都挨着它
+    labels[45:80, 70:170] = 2  # 圈的上半、下半，都排在它上面
+    labels[80:115, 70:170] = 3
+    labels[53:107, 78:162] = 4  # 圈里面：比左边一块大，排在它下面
+    part = _partition(labels, ["#ffffff", "#c02020", "#202020", "#404040", "#20a040"])
+    shapes, *_ = A.build_shapes(part, 1.5, (220, 160), {"geo_scale": 0.0})
+    z = {shape["region"]: shape["z"] for shape in shapes}
+    assert z[4] < z[1] < min(z[2], z[3])  # 前提：圈里面的在下，圈在上
+    drawn = drawn_labels(shapes, labels.shape, (220, 160))
+    assert not ((labels == 4) & (drawn == 1)).any()
+    assert (drawn == labels).mean() > 0.98

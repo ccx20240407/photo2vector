@@ -504,16 +504,21 @@ def build_shapes(partition: dict, shape_fit_tol: float, display_size: tuple[int,
             continue
         own = np.zeros(count, bool)
         own[list(core)] = True
-        chosen = [cycle for cycle, _area in sorted(outers, key=lambda item: item[1])] + keep_holes
+        chosen = [cycle for cycle, _area in sorted(outers, key=lambda item: item[1])]
         hidden = None
         if opts["arc_hidden"] == "simplify":
-            hidden = _Hidden(labels, z, comp["z"], own, inside, chosen, pm, scale, opts, set(keepers.get(rid, ())))
+            hidden = _Hidden(labels, z, comp["z"], own, inside, chosen + keep_holes, pm, scale, opts, set(keepers.get(rid, ())))
             hidden.dense_cache = dense_cache
         commands: list[dict] = []
         for cycle in chosen:
+            commands.extend(cycle_commands(cycle, fitted) if hidden is None else hidden.commands(cycle, fitted))
+        # 整个开在上层里面的洞：轮廓改成只垫一条边之后，那片上层已经不在轮廓里了，洞落到轮廓外面，
+        # 按奇偶规则反而会填上本区域的颜色（潮玩格子衫上多出来的圆），这样的洞不要
+        outline = commands if hidden is None else _loops(commands)
+        for cycle in keep_holes:
             if hidden is None:
                 commands.extend(cycle_commands(cycle, fitted))
-            else:
+            elif _borders_own(pm, cycle, own) or _encloses(outline, _dense_of(dense_cache, cycle[0][0], cycle[0][1], fitted[cycle[0][0]])[0][0]):
                 commands.extend(hidden.commands(cycle, fitted))
         anchors = _anchors(commands)
         shapes.append(
@@ -540,6 +545,23 @@ def build_shapes(partition: dict, shape_fit_tol: float, display_size: tuple[int,
     if reg_info is not None:
         arc_data["primitives"] = reg_info
     return shapes, ground, stats, arc_data
+
+
+def _borders_own(pm: dict, cycle, own: np.ndarray) -> bool:
+    """这圈轮廓里有没有一段是本区域（含子孙）自己的边。"""
+    return any(own[pm["arcs"][arc_id]["right" if rev else "left"]] for arc_id, rev in cycle)
+
+
+def _loops(commands: list[dict]) -> list[np.ndarray]:
+    from stage3.paperstack import _polygons
+
+    return [np.asarray(poly, np.float32).reshape(-1, 1, 2) for poly in _polygons(commands, 1.0) if len(poly) >= 3]
+
+
+def _encloses(loops: list[np.ndarray], point) -> bool:
+    """点是否在这几圈轮廓里面（奇偶规则）。"""
+    at = (float(point[0]), float(point[1]))
+    return sum(cv2.pointPolygonTest(loop, at, False) >= 0 for loop in loops) % 2 == 1
 
 
 def _supporters(pm: dict, comps: list[dict], z: np.ndarray) -> dict[int, list[int]]:
