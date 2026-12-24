@@ -8,7 +8,7 @@ backend/segment_objects.py 的小模型、手画的、别的软件导出的；�
   两边都是背景的（一片天的两半、沙发靠背的两格）不设墙，照旧只看颜色。
   物体边界与颜色边界常差几个像素，直接相交会留下一圈细条；assign 只在两边都够深时才切，浅的一边跟着格子的主体走，
   所以有颜色边的地方仍用颜色边，只有颜色分不开的地方（手臂挨着同色的地面）才用物体边界。
-- 轻重（ob_budget）：按主体度给每个物体打分，背景的物体并得更多、碎块门槛更高，省下的块数留给主体。
+- 轻重（ob_budget）：按主体度给每个物体打分，背景的物体并得更多、碎块门槛更高，主体的物体分得更细（试过，默认不用）。
 - 线（ob_lines，outline）：主体物体的边界一定画全；物体内部只留原图上真有一道暗线的地方，毛发、织物里不描。
 - 正色（ob_colors，配色之后）：全图二十来种颜色轮不到小块的肤色，脸的暗面会被配成头发的褐色或衣服的橙色；
   主体上色相配错的块换成调色盘里色相对的颜色，没有就另开一种，最多开 ob_colors 种。
@@ -50,6 +50,8 @@ _ALIEN = 0.20  # 越界的一片与物体自己的平均色差得比这多（OKL
 _DEPTH = 7.0  # 格子越过物体边界不到这么多工作像素（长边 896）：算边界偏了，不切
 _BACK_WITHIN = 0.45  # ob_budget = 1 时，纯背景物体里的色差再乘 1 − 它
 _BACK_SPECK = 4.0  # ob_budget = 1 时，纯背景物体里的碎块门槛乘 1 + 它
+_FRONT_WITHIN = 0.4  # ob_budget = 1 时，主体物体里的色差再乘 1 + 它（分得更细）
+_FRONT_SPECK = 0.5  # ob_budget = 1 时，主体物体里的碎块门槛乘 1 − 它
 
 
 def digest(objects: dict) -> str:
@@ -243,9 +245,10 @@ class Walls:
     def __init__(self, owner: np.ndarray, area: np.ndarray, subject: np.ndarray, opts: dict):
         self.owner = owner.copy()
         self.plain = subject < _PLAIN
-        back = float(opts["ob_budget"]) * (1.0 - subject)
-        self.within = float(opts["ob_within"]) * (1.0 - _BACK_WITHIN * back)
-        self.speck = 1.0 + _BACK_SPECK * back
+        level = float(opts["ob_budget"])
+        back, front = level * (1.0 - subject), level * subject
+        self.within = float(opts["ob_within"]) * (1.0 - _BACK_WITHIN * back) * (1.0 + _FRONT_WITHIN * front)
+        self.speck = (1.0 + _BACK_SPECK * back) * (1.0 - _FRONT_SPECK * front)
         self.members = np.bincount(self.owner, minlength=len(subject))
 
     def same(self, r: int, s: int) -> bool:

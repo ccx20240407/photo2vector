@@ -27,8 +27,8 @@ from scipy.ndimage import gaussian_filter1d
 from skimage.morphology import skeletonize
 from scipy.spatial import cKDTree
 
-from stage3.arcs import _reverse
 from stage3 import objectmap
+from stage3.arcs import _reverse
 from stage3.edge_routing import _bilinear, _bilinear_lab, _normals, _weighted_median, lab_to_hex, solidity_of
 
 OUTLINE_DEFAULTS = {
@@ -138,12 +138,12 @@ def build(
     # 两侧同色、但被线稿隔开的边（线稿闭合分区留下的，如身体前面的手臂）仍按材质弧描线：同色且没有线支持才不描
     same = same_hex & ~supported
     material = np.array([kinds[i] == "material" and not same[i] for i in range(len(arcs))], bool)
-    # 重点区域的局部分区（见 stage3/focus.py）：两侧都在接缝外面的弧不归这一份画
     # 按物体取舍（可选，ob_lines=1 且分区记了物体，见 stage3/objectmap.py）：跨物体的弧即使两侧同色也算可描
     rule = None
     if int(params.get("ob_lines", 0)) > 0 and objectmap.of_regions(partition.get("extraction"), len(partition["area"])) is not None:
         rule = objectmap.LineRule(partition)
         material |= rule.cross(arcs)
+    # 重点区域的局部分区（见 stage3/focus.py）：两侧都在接缝外面的弧不归这一份画
     below = partition.get("below")
     if below is not None:
         material &= np.array([any(k >= 0 and not below[k] for k in (arc["left"], arc["right"])) for arc in arcs], bool)

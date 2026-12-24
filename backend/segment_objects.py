@@ -31,6 +31,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 from scipy import ndimage
+from skimage.measure import label as connected
 
 ROOT = Path(__file__).resolve().parents[1]
 FILES = {"encoder": "mobile_sam_image_encoder.onnx", "decoder": "sam_mask_decoder_multi.onnx"}
@@ -320,12 +321,15 @@ def _sharpen(logit: np.ndarray, large: np.ndarray, lab: np.ndarray, lab_low: np.
     top, left = int(round(y0 * ky)), int(round(x0 * kx))
     bottom, right = min(int(round(y1 * ky)), large.shape[0]), min(int(round(x1 * kx)), large.shape[1])
     box = (right - left, bottom - top)
-    here = lab[top:bottom, left:right]
-    far_in = np.sqrt(((here - cv2.resize(inner, box, interpolation=cv2.INTER_LINEAR)) ** 2).sum(axis=2))
-    far_out = np.sqrt(((here - cv2.resize(outer, box, interpolation=cv2.INTER_LINEAR)) ** 2).sum(axis=2))
-    push = (far_out - far_in) / np.maximum(far_out + far_in, 0.02) * cv2.resize(trust, box, interpolation=cv2.INTER_LINEAR)
     out = large.copy()
-    out[top:bottom, left:right] += _EDGE_PULL * push
+    area = out[top:bottom, left:right]
+    # 颜色最多推 _EDGE_PULL：logit 比这还肯定的地方翻不了，不用算
+    unsure = np.abs(area) < _EDGE_PULL
+    here = lab[top:bottom, left:right][unsure]
+    far_in = np.sqrt(((here - cv2.resize(inner, box, interpolation=cv2.INTER_LINEAR)[unsure]) ** 2).sum(axis=1))
+    far_out = np.sqrt(((here - cv2.resize(outer, box, interpolation=cv2.INTER_LINEAR)[unsure]) ** 2).sum(axis=1))
+    push = (far_out - far_in) / np.maximum(far_out + far_in, 0.02) * cv2.resize(trust, box, interpolation=cv2.INTER_LINEAR)[unsure]
+    area[unsure] += _EDGE_PULL * push
     return out
 
 
@@ -338,6 +342,8 @@ def paint(chosen: list[dict], size: tuple[int, int], rgb: np.ndarray | None = No
     owner = np.full((height, width), -1, np.int32)
     above = []  # 每个掩码的上一级：比它大、装得下它的掩码里最小的
     small = [item["logit"] > 0 for item in chosen]
+    flat = np.stack(small).reshape(len(small), -1).astype(np.float32) if small else np.zeros((0, 1), np.float32)
+    inside = flat @ flat.T >= _INSIDE * flat.sum(axis=1)  # inside[j, k]：第 k 个掩码在第 j 个里面
     lab = low = None
     if rgb is not None and chosen:
         from color_space import srgb_to_oklab
@@ -345,25 +351,26 @@ def paint(chosen: list[dict], size: tuple[int, int], rgb: np.ndarray | None = No
         lab = cv2.GaussianBlur(srgb_to_oklab(np.asarray(rgb, np.float32) / 255.0), (0, 0), 0.8)
         low = cv2.resize(lab, (small[0].shape[1], small[0].shape[0]), interpolation=cv2.INTER_AREA)
     for k, item in enumerate(chosen):
-        holds = [j for j in range(k) if (small[j] & small[k]).sum() >= _INSIDE * small[k].sum()]
-        above.append(max(holds) if holds else -1)
+        holds = np.flatnonzero(inside[:k, k])
+        above.append(int(holds[-1]) if len(holds) else -1)
         logit = item["logit"].astype(np.float32)
         large = cv2.resize(logit, size, interpolation=cv2.INTER_CUBIC)
         owner[(large if lab is None else _sharpen(logit, large, lab, low)) > 0] = k
     if len(chosen) < 32000:
         owner = cv2.medianBlur(owner.astype(np.int16), 5).astype(np.int32)
     total = float(owner.size)
-    labels = np.full(owner.shape, -1, np.int32)
-    mask_of: list[int] = []
-    for k in range(-1, len(chosen)):
-        comp, num = ndimage.label(owner == k)
-        if num == 0:
-            continue
-        sizes = np.bincount(comp.ravel(), minlength=num + 1)
-        least = (_LOOSE_MIN if k < 0 else _BIT_MIN) * total
-        for c in (np.flatnonzero(sizes[1:] >= least) + 1).tolist():
-            labels[comp == c] = len(mask_of)
-            mask_of.append(k)
+    # 每个掩码露出来的每个连通块（四连通）自成一个物体，按掩码、再按从上到下的次序编号
+    comp = connected(owner, background=-2, connectivity=1).astype(np.int64) - 1
+    sizes = np.bincount(comp.ravel())
+    first = np.zeros(len(sizes), np.int64)
+    first[comp.ravel()[::-1]] = np.arange(comp.size)[::-1]
+    mask_at = owner.ravel()[first]
+    keep = np.flatnonzero(sizes >= np.where(mask_at < 0, _LOOSE_MIN, _BIT_MIN) * total)
+    keep = keep[np.lexsort((first[keep], mask_at[keep]))]
+    number = np.full(len(sizes), -1, np.int32)
+    number[keep] = np.arange(len(keep))
+    labels = number[comp]
+    mask_of = mask_at[keep].tolist()
     if not mask_of:
         return np.zeros(owner.shape, np.int32), [-1]
     if (labels < 0).any():
