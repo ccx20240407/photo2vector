@@ -21,6 +21,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import threading
 import time
@@ -57,6 +58,7 @@ _BRIGHT, _GAMMA_MIN = 0.4, 0.45  # 亮度中位数低于 _BRIGHT 的照片提亮
 
 _LOCK = threading.Lock()
 _SESSIONS: dict = {}
+_MAPS: dict = {}
 
 
 def model_dir() -> Path:
@@ -186,6 +188,36 @@ def _lift(image: np.ndarray) -> np.ndarray:
     gamma = max(_GAMMA_MIN, float(np.log(_BRIGHT) / np.log(max(middle, 1e-3))))
     table = np.round(255.0 * (np.arange(256) / 255.0) ** gamma).astype(np.uint8)
     return table[image]
+
+
+def for_params(rgb: np.ndarray, params: dict | None) -> tuple[dict | None, dict]:
+    """按阶段三参数决定要不要分物体。返回 (物体标签图或 None, 说明)；说明的 status：
+    off 没开（objects=0）；used 用上了（另带物体数、耗时）；unavailable 开了但用不了（reason 说明缺什么），按没开继续。
+    同一张图的结果缓存几份，换参数重画、加重点区域时不重跑模型。"""
+    from stage3 import parse_params
+
+    if not int(parse_params(params)["objects"]):
+        return None, {"status": "off"}
+    key = hashlib.sha1(repr(rgb.shape).encode() + np.ascontiguousarray(rgb).tobytes()).hexdigest()
+    with _LOCK:
+        found = _MAPS.get(key)
+    if found is None:
+        try:
+            found = segment(rgb)
+        except Unavailable as error:
+            return None, {"status": "unavailable", "reason": str(error)}
+        with _LOCK:
+            _MAPS[key] = found
+            while len(_MAPS) > 4:
+                _MAPS.pop(next(iter(_MAPS)))
+    return found, {"status": "used", "objects": found["stats"]["objects"], "ms": found["stats"]["ms"]["total"]}
+
+
+def describe(note: dict) -> str:
+    """说明的一句话版本，给命令行打印；没开时为空。"""
+    if note["status"] == "used":
+        return f"分物体：{note['objects']} 个物体，{note['ms'] / 1000.0:.1f} 秒"
+    return f"分物体用不了，按不分物体继续：{note['reason']}" if note["status"] == "unavailable" else ""
 
 
 # ---------- 提示点 ----------

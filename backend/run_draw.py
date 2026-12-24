@@ -6,7 +6,8 @@
 
 extract 与 run_metrics.py 用同一串管线调用（阶段一、阶段二、stage3.extract）；--stage3 可给任何阶段三参数
 （含 preset），其中绘制层的部分成为这份场景的默认绘制参数。--focus 给重点区域的框（相对坐标，可给多个）：
-每个框放大后单独提取，画的时候并回全图，见 backend/closeup.py。
+每个框放大后单独提取，画的时候并回全图，见 backend/closeup.py。--stage3 objects=1 另用小模型分物体
+（可选，要先装 onnxruntime 并下载模型，见 backend/segment_objects.py；缺了会说明，按不分物体继续）。
 draw 只接受绘制层参数（配色、几何、描线、显示开关），给提取层参数会报错；没给的绘制参数沿用场景里存的。
 场景文件格式见 backend/stage3/scene.py。"""
 
@@ -29,6 +30,7 @@ def _kv(items: list[str] | None) -> dict:
 
 def cmd_extract(args) -> int:
     import closeup
+    import segment_objects
     import stage3
     from pipeline import get_diagnosis, load_rgb, run_phase1
     from stage2 import vectorize
@@ -54,6 +56,9 @@ def cmd_extract(args) -> int:
         return 1
     size = (result.stats["width"], result.stats["height"])
     vector = vectorize(result.ink, result.oklab, None, source_key="bench:" + image.stem, display_size=size)
+    objects, note = segment_objects.for_params(rgb, params)
+    if note["status"] != "off":
+        print(segment_objects.describe(note), file=sys.stderr if note["status"] == "unavailable" else sys.stdout)
     scene = stage3.extract(
         result.oklab,
         vector["vector_data"]["paths"],
@@ -64,9 +69,10 @@ def cmd_extract(args) -> int:
         w_tex=diag.get("w_tex_256"),
         energy_norm=result.energy_norm,
         source_rgb=rgb,
+        objects=objects,
     )
     if boxes:
-        scene = closeup.add_focus(scene, rgb, boxes, params or None)
+        scene = closeup.add_focus(scene, rgb, boxes, params or None, objects=objects)
         print(f"重点区域 {len(scene.get('focus') or [])} 个（给了 {len(boxes)} 个框；太大或太小的略去）")
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     stage3.save_scene(scene, args.out)

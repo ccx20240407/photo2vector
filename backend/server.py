@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field
 from pipeline import StageCache, get_diagnosis, load_rgb, public_diagnosis, resize_max, run_phase1
 from presets import ROOT, merge_params, preset_payloads, workbench_samples
 import closeup
+import segment_objects
 import stage3
 from stage2 import parse_params as parse_stage2_params
 from stage2 import vectorize as run_vectorize
@@ -87,6 +88,12 @@ _STAGE3_CONTROLS = [
         "key": "photo_detail", "label": "照片细节档", "kind": "toggle",
         "hint": "保留照片中的更多色面，导出的可编辑色块会更多。勾线平涂使用阶段二笔画，无线平涂仍不描线。",
         "requires": {"preset": ["illustration", "flat"]},
+    },
+    {
+        "key": "objects", "label": "分物体（实验）", "kind": "toggle",
+        "hint": "用一个小模型（MobileSAM，约 45 MB，只用 CPU，每张约 3 秒）认出哪些像素是一样东西：手臂不会和同色的地面并成一块，"
+                "勾线只画物体的轮廓。色块、颜色、线条仍由原来的算法画。默认关闭。",
+        "requires": {"preset": ["illustration", "flat"], "photo_detail": [0]},
     },
     {
         "key": "partition_mode", "label": "分区方式", "kind": "choice",
@@ -244,6 +251,12 @@ _STAGE3_CONTROLS = [
 ]
 
 
+def _objects_hint() -> str:
+    """分物体现在能不能用；不能用时写明缺什么。"""
+    state = segment_objects.status()
+    return "" if state["ready"] else f"现在用不了，打开也不起作用：{state['reason']}"
+
+
 def stage3_meta() -> dict:
     presets = []
     defaults_by_preset = {}
@@ -268,7 +281,7 @@ def stage3_meta() -> dict:
         item = {
             "key": key,
             "label": spec["label"],
-            "hint": spec["hint"],
+            "hint": spec["hint"] + (_objects_hint() if key == "objects" else ""),
             "kind": spec["kind"],
             "layer": layer,
             "advanced": bool(spec.get("advanced")),
@@ -653,7 +666,10 @@ def illustrate_api(body: IllustrateBody):
         paths_key = hashlib.sha1(paths_blob.encode("utf-8")).hexdigest()[:20]
         user3 = parse_stage3_params(body.stage3)
         extract_params = {name: user3[name] for name in EXTRACT_KEYS}
-        scene_blob = json.dumps({"paths": paths_key, "extract": extract_params}, sort_keys=True, default=str)
+        # 分物体（可选）：没开、或缺模型时为 None，说明写进返回值；标签图按图缓存
+        objects, objects_note = segment_objects.for_params(rgb, user3)
+        scene_blob = json.dumps({"paths": paths_key, "extract": extract_params, **({"objects": True} if objects is not None else {})},
+                                sort_keys=True, default=str)
         scene_key = hashlib.sha1(scene_blob.encode("utf-8")).hexdigest()[:20]
         scene = _SCENE_CACHE.get(scene_key)
         stage2_ms = 0.0
@@ -680,6 +696,7 @@ def illustrate_api(body: IllustrateBody):
                 w_tex=found.get("w_tex"),
                 energy_norm=found.get("energy_norm"),
                 source_rgb=rgb,
+                objects=objects,
             )
             extract_ms = (time.perf_counter() - extract_started) * 1000.0
             _SCENE_CACHE[scene_key] = scene
@@ -690,7 +707,7 @@ def illustrate_api(body: IllustrateBody):
         # 重点区域：每个框放大后单独提取（按窗口缓存，挪一个框只重算那一个），挂到全图场景上
         focus_started = time.perf_counter()
         if body.focus:
-            scene = closeup.add_focus(scene, rgb, body.focus, user3, stage2=stage2_params)
+            scene = closeup.add_focus(scene, rgb, body.focus, user3, stage2=stage2_params, objects=objects)
         focus_ms = (time.perf_counter() - focus_started) * 1000.0 if body.focus else 0.0
         # 场景里的绘制层参数是提取时那套预设的默认值，这里把当前的整套绘制参数都传给 draw
         draw_started = time.perf_counter()
@@ -746,6 +763,8 @@ def illustrate_api(body: IllustrateBody):
             "draw": {"ran": True, "ms": round(draw_ms, 2)},
         },
         "params": illustrated["params"],
+        # 分物体：off / used / unavailable（带原因），见 segment_objects.for_params
+        "objects": objects_note,
         # 每个重点框怎么样了，与请求里的 focus 同序，见 closeup.report
         "focus": closeup.report(body.focus, scene, illustrated["illustration_stats"]),
     }
