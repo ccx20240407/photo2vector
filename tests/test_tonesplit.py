@@ -98,9 +98,10 @@ def test_merge_threshold_decides_what_stays_apart():
         return lab
 
     sal = np.zeros((h, w), np.float32)
-    assert build(halves(0.04), sal, [], _params())["region_count"] == 1
-    assert build(halves(0.09), sal, [], _params())["region_count"] == 2
-    assert build(halves(0.09), sal, [], _params(ts_merge=0.1))["region_count"] == 1
+    color = {"ts_cue_apart": 0.0}  # 只测颜色门槛本身，不开综合线索
+    assert build(halves(0.04), sal, [], _params(**color))["region_count"] == 1
+    assert build(halves(0.09), sal, [], _params(**color))["region_count"] == 2
+    assert build(halves(0.09), sal, [], _params(**color, ts_merge=0.1))["region_count"] == 1
 
 
 def test_close_colours_of_different_hue_stay_apart():
@@ -112,8 +113,8 @@ def test_close_colours_of_different_hue_stay_apart():
     rgb[:, w // 2 :] = (0.84, 0.88, 0.95)
     lab = _lab(rgb)
     sal = np.zeros((h, w), np.float32)
-    assert build(lab, sal, [], _params())["region_count"] == 2
-    assert build(lab, sal, [], _params(ts_ab_weight=1.0))["region_count"] == 1
+    assert build(lab, sal, [], _params(ts_cue_apart=0.0))["region_count"] == 2
+    assert build(lab, sal, [], _params(ts_cue_apart=0.0, ts_ab_weight=1.0))["region_count"] == 1
 
 
 def test_weak_material_step_survives_band_and_palette_fusion():
@@ -316,3 +317,45 @@ def test_watershed_leaves_neutral_multiplicative_light_step_to_tone_merge():
     classes, support = overlay(cells, lab, 0.012)
     assert support is None
     assert np.array_equal(classes, cells)
+
+
+# ---- 综合线索（C-1，stage3/cues.py）
+
+
+def _wall_and_arm(seed=0, h=160, w=320):
+    """左半光滑的浅肤色，右半明度接近、色相略不同而粗糙的墙；中间一条线稿。平均色差约 0.05，低于 ts_merge。"""
+    rng = np.random.default_rng(seed)
+    lab = np.empty((h, w, 3), np.float32)
+    lab[:, : w // 2] = (0.86, 0.022, 0.030)
+    lab[:, w // 2 :] = (0.87, 0.004, 0.008)
+    grain = rng.normal(0, 0.03, (h // 8, w // 16)).repeat(8, axis=0).repeat(8, axis=1).astype(np.float32)
+    lab[:, w // 2 :, 0] += grain
+    line = np.stack([np.full(60, w / 2), np.linspace(0, h - 1, 60)], axis=1)
+    return lab, [(line, False)]
+
+
+def test_cues_keep_two_things_of_close_colour_apart():
+    lab, dams = _wall_and_arm()
+    zero = np.zeros(lab.shape[:2], np.float32)
+    common = {"ts_barrier": 0.0, "ts_ab_weight": 1.0}  # 关掉别的保护，只看综合线索
+    plain = build(lab, zero, dams, _params(**common, ts_cue_apart=0.0))
+    clued = build(lab, zero, dams, _params(**common, ts_cue_apart=0.08))
+
+    def owner(part, xs):
+        return int(np.bincount(part["labels"][:, xs].ravel()).argmax())
+
+    left, right = slice(20, 140), slice(180, 300)
+    assert owner(plain, left) == owner(plain, right)
+    assert owner(clued, left) != owner(clued, right)
+    assert clued["region_count"] <= plain["region_count"] + 6  # 分开的是两样东西，不是把墙的颗粒切碎
+
+
+def test_boundaries_carry_the_confidence_only_with_cues():
+    lab, dams = _wall_and_arm(1)
+    zero = np.zeros(lab.shape[:2], np.float32)
+    assert all("apart" not in item for item in build(lab, zero, dams, _params(ts_cue_apart=0.0))["extraction"]["boundaries"])
+    marked = build(lab, zero, dams, _params(ts_cue_apart=0.08))["extraction"]["boundaries"]
+    assert marked and all(0.0 <= item["apart"] <= 1.0 for item in marked)
+    longest = max(marked, key=lambda item: item["edge_px"])
+    assert longest["apart"] > 0.6
+    assert abs(longest["apart_px"] - longest["apart"] * longest["edge_px"]) < 0.01 * longest["edge_px"]
