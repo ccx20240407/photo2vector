@@ -10,6 +10,8 @@
    不是平均），挨着的并成一块。明暗的交界重新理顺：压着线稿的（眼眶、眉毛）、边缘清楚的（窗格投下的光斑）是画面里
    真正的形状，不动；其余的过渡位置本来就没有准确答案，按这样东西的大小大胆概括。外轮廓不动。
 
+不概括（gen_level = 0，无线平涂的底稿）时也整理两样：收碎斑（gen_spots，见 _settle）、理边（gen_neat，见 _calm_tones）。
+
 合并用提取时记下的线索（extraction["cues"]，见 cues.mark），没有记的分区用去纹理图现算。
 之后照常配色（palette.design）、定轮廓（contour.outline）。
 """
@@ -21,16 +23,18 @@ import math
 
 import cv2
 import numpy as np
+from scipy.ndimage import find_objects
 
 from stage3 import cues
 from stage3.regularize import interior_distance
 
-# gen_level 概括程度（0 关闭，1 最概括）；gen_tones 每样东西最多几档明暗；gen_neat 理边（见 neaten，0 关闭、1 打开，只在不概括时起作用）
-GEN_DEFAULTS = {"gen_level": 0.0, "gen_tones": 2, "gen_neat": 0}
-GEN_RANGES = {"gen_level": (0.0, 1.0), "gen_tones": (1, 4), "gen_neat": (0, 1)}
+# gen_level 概括程度（0 关闭，1 最概括）；gen_tones 每样东西最多几档明暗；gen_neat 理边（见 neaten，0 关闭、1 打开，只在不概括时起作用）；
+# gen_spots 收碎斑（见 _settle，0 关闭，1 收得最狠）
+GEN_DEFAULTS = {"gen_level": 0.0, "gen_tones": 2, "gen_neat": 0, "gen_spots": 0.0}
+GEN_RANGES = {"gen_level": (0.0, 1.0), "gen_tones": (1, 4), "gen_neat": (0, 1), "gen_spots": (0.0, 1.0)}
 GEN_INTS = {"gen_tones", "gen_neat"}
 
-FOCUS = 0.35  # 重点区域是特意留细节的地方：窗口里的概括程度只用这么多倍
+FOCUS, FOCUS_SPOTS = 0.35, 0.6  # 重点区域是特意留细节的地方：窗口里的概括程度、收碎斑的程度只用这么多倍（收足了，闭着的眼睛、嘴角会没）
 _REACH = 0.6  # gen_level = 1 时的代价门槛；门槛按 gen_level 的平方走，低处好微调
 _HUE = 1.5  # 色差里 a、b 的权重（同 ts_ab_weight）：换了色相比只差明暗更不能并
 _TRUST = 4.0  # 线索的分量：代价 × exp(_TRUST × (把握 − 0.5))，把握从 0 到 1 差约 55 倍
@@ -54,6 +58,19 @@ _TONE_GAP = 0.09  # 两档明暗至少差这么多（OKLab 明度）
 _TONE_SHARE = 0.06  # 一档至少占这样东西面积的这个比例
 _TONE_MOVE = 0.08  # 归档之后颜色最多挪这么远，再远就不归
 _MAIN = 0.07  # 固有色：成员里相差不到这么多的算同一种颜色，取总面积最大的那一种的平均
+# 收碎斑（gen_spots，见 _settle）
+_SPOTS = 0.225  # gen_spots = 1 时的代价门槛（同 _REACH，按平方走）
+_PATCH, _SOLID = 0.004, 2.0  # 碎块最大占画面这么多。两边都有比它大的整块（手和球棒），中间多半是画面的结构，代价翻这么多倍；许多小块收拢成的一团不算整块
+_VAGUE, _SHARP = 1.2, 2.4  # 边缘证据（同 _CRISP）不到前者的分界算纹理里的，过了后者是清楚的边（牙、眼镜框、栏杆），中间按比例
+_ALIKE, _ALIKE_HUE = 0.5, 0.06  # 只看同一样东西里的明暗分界：是两样东西的把握不过前者，且 a、b 相差不过后者；
+_ALIKE_TINT = 0.10  # a、b 除以明度之后也相差不过它。光照强弱只让 L、a、b 同比例变，除过之后不变；暗处的绿叶和灰布 a、b 只差 0.05，除过就分得清
+_CROWD, _CROWD_NEAR = 14.0, 2.0  # 看多大一片算「挤」：高斯的 σ（长边 1024 时的像素）；分界两侧各看这么多个 σ 宽的一圈
+_CROWD_FROM, _CROWD_FULL = 1.1, 1.9  # 分界的密度（1 = 正好压着一条直的、不清楚的分界）：到前者开始算碎斑，到后者全算
+_MOST = 0.75  # 收好的一块里，某种配好的颜色占到这么多，就还用它
+_LIT, _LIT_CHROMA = 0.5, 0.8  # 收好的一块用受光面的颜色：亮的那种至少有主导的这么多分量、这么多彩度（淡的是反光、落灰，不算）
+_BESIDE, _TELL = 0.04, 0.05  # 不和旁边撞色：挨着的长度占周长这么多才算旁边；原来差得比后者多的，至少留这么多色差
+_SMALLER = 0.5  # 同一样东西、又不到它这么大的一小块，撞了也不要紧：正好并进来
+_ELSE = 0.1  # 为了不撞色改用别的颜色，最多离它自己的颜色这么远
 
 
 def key(params: dict) -> tuple:
@@ -125,9 +142,9 @@ class _Canvas:
         rec = self.adj[r][s]
         return self.cues.odds(r, s, rec[0], rec[1], rec[2], rec[3] / max(rec[0], 1e-9))
 
-    def paint(self, r: int) -> np.ndarray:
+    def paint(self, r: int, lit: bool = False) -> np.ndarray:
         """这一块的固有色（_main_color）。"""
-        return _main_color(np.array([c for _n, c in self.parts[r]]), np.array([n for n, _c in self.parts[r]]))
+        return _main_color(np.array([c for _n, c in self.parts[r]]), np.array([n for n, _c in self.parts[r]]), lit)
 
     def drawn(self, r: int, s: int) -> bool:
         """交界是不是画出来的边：大部分长度上有线稿。"""
@@ -173,16 +190,27 @@ class _Canvas:
             r = self.root[r]
         return r
 
+    def roots(self) -> np.ndarray:
+        """每个原编号现在归哪一块。"""
+        return np.array([self.find(r) for r in range(len(self.root))], np.int64)
+
     def living(self) -> list[int]:
         return [r for r in self.alive if self.root[r] == r]
 
 
-def _main_color(color: np.ndarray, weight: np.ndarray) -> np.ndarray:
+def _main_color(color: np.ndarray, weight: np.ndarray, lit: bool = False) -> np.ndarray:
     """几块颜色里占主导的那一种：相差不到 _MAIN 的算同一种，取总面积最大的那种的平均。
-    全部平均会发灰（绿车顶上有火焰贴花、白圈，平均出来是灰蓝）。"""
+    全部平均会发灰（绿车顶上有火焰贴花、白圈，平均出来是灰蓝）。
+    lit：分量差不多的几种里取最亮的——插画的底色是受光面的颜色，不是半阴影的。"""
     near = np.linalg.norm(color[:, None] - color[None], axis=2) <= _MAIN
-    best = near[int((near * weight[None]).sum(axis=1).argmax())]
-    return np.average(color[best], axis=0, weights=weight[best])
+    mass = (near * weight[None]).sum(axis=1)
+    best = int(mass.argmax())
+    if lit:
+        mean = (near * weight[None]) @ color / mass[:, None]
+        chroma = np.hypot(mean[:, 1], mean[:, 2])
+        fit = (mass >= _LIT * mass[best]) & (chroma >= _LIT_CHROMA * chroma[best])
+        best = int(np.where(fit, mean[:, 0], -np.inf).argmax())
+    return np.average(color[near[best]], axis=0, weights=weight[near[best]])
 
 
 def _drop_slivers(canvas: _Canvas, width: float) -> None:
@@ -300,8 +328,8 @@ def _tones(light: np.ndarray, weight: np.ndarray, most: int) -> np.ndarray:
     return out
 
 
-def _crisp_edges(labels: np.ndarray, lab: np.ndarray, least: float) -> np.ndarray:
-    """边界上边缘证据够强（least）的像素。"""
+def _edge_map(labels: np.ndarray, lab: np.ndarray, grade) -> np.ndarray:
+    """边界上的边缘证据（tidy.arc_evidence）经 grade 换算之后，落到边界两侧的像素上。"""
     from stage3.arcs import planar_map
     from stage3.tidy import arc_evidence, edge_fields, region_busyness, support_map
 
@@ -311,7 +339,12 @@ def _crisp_edges(labels: np.ndarray, lab: np.ndarray, least: float) -> np.ndarra
     pm = planar_map(labels)
     blur, busy, mag = edge_fields(lab)
     found = arc_evidence(pm, blur, busy, region_busyness(labels, mag))
-    return support_map(pm, [(item >= least).astype(np.float32) for item in found], labels.shape) >= 0.5
+    return support_map(pm, [grade(item).astype(np.float32) for item in found], labels.shape)
+
+
+def _crisp_edges(labels: np.ndarray, lab: np.ndarray, least: float) -> np.ndarray:
+    """边界上边缘证据够强（least）的像素。"""
+    return _edge_map(labels, lab, lambda item: item >= least) >= 0.5
 
 
 def _calm_tones(labels: np.ndarray, groups: list[list[int]], drawn: set[tuple[int, int]], lab: np.ndarray, thin: bool = False) -> np.ndarray:
@@ -383,28 +416,162 @@ def _calm_tones(labels: np.ndarray, groups: list[list[int]], drawn: set[tuple[in
     return out
 
 
-def neaten(designed: dict, partition: dict, base: dict, lab: np.ndarray, params: dict) -> dict:
-    """理边（S-5，gen_neat）：不并块、不换颜色，只挪边界。designed：配好色的分区；其余同 generalise。
+def _beside(labels: np.ndarray, value: np.ndarray, count: int, reach: float) -> np.ndarray:
+    """[r, s]：s 里离 r 不超过 reach 像素的那一圈上，value 的平均（不挨着的是 0）。"""
+    out = np.zeros((count, count))
+    pad = int(math.ceil(reach)) + 1
+    for r, box in enumerate(find_objects(labels + 1, max_label=count)):
+        if box is None:
+            continue
+        view = tuple(slice(max(0, side.start - pad), side.stop + pad) for side in box)
+        around = labels[view]
+        ring = cv2.distanceTransform((around != r).astype(np.uint8), cv2.DIST_L2, 5) <= reach
+        ids = around[ring]
+        size = np.bincount(ids, minlength=count)
+        out[r] = np.bincount(ids, weights=value[view][ring], minlength=count) / np.maximum(size, 1)
+    return out
 
+
+def _settle(canvas: _Canvas, labels: np.ndarray, lab: np.ndarray, amount: float) -> list[int]:
+    """收碎斑（S-6，gen_spots = amount）：卷发、格子布、石头、毛毡被纹理切成一片迷彩似的碎块，收成大块；别处一块不动。
+    返回收过的那些块（大的在前）。
+
+    碎斑不看块的大小（眼睛、扣子也小），看分界：同一样东西里、只差明暗、又没有清楚边缘的分界，在一片地方挤成一团。
+    所以每条分界先按不清楚的程度计权（清楚的边不计），再看它两侧附近的分界有多挤，取不挤的一侧；越挤、边越不清楚的，
+    按 _simplify 的代价并起来越便宜。牙齿、眼镜、插画里画出来的明暗边是清楚的，不算挤，也不并；单独一个影子、
+    脸上的一只眼睛，外面一侧只有它自己那一圈，不算挤。"""
+    limit = _SPOTS * amount * amount * max(labels.shape) / 896.0
+    count = len(canvas.area)
+    whole = list(canvas.area)  # 每块里原来最大的那一块有多大
+
+    def alike(r: int, s: int) -> bool:
+        p, q = canvas.mean(r), canvas.mean(s)
+        if math.hypot(p[1] - q[1], p[2] - q[2]) > _ALIKE_HUE:
+            return False
+        m, n = max(p[0], 0.05), max(q[0], 0.05)
+        return math.hypot(p[1] / m - q[1] / n, p[2] / m - q[2] / n) <= _ALIKE_TINT and canvas.apart(r, s) <= _ALIKE
+
+    vague = 1.0 - _edge_map(labels, lab, lambda item: np.clip((np.minimum(item, _SHARP) - _VAGUE) / (_SHARP - _VAGUE), 0.0, 1.0))
+    inner = np.zeros((count, count), bool)
+    for r in canvas.living():
+        for s in canvas.adj[r]:
+            if r < s:
+                inner[r, s] = inner[s, r] = alike(r, s)
+    line = np.zeros(labels.shape, np.float32)
+    blurred, total = np.zeros(count * count), np.zeros(count * count)
+    for a, b in ((np.s_[:, :-1], np.s_[:, 1:]), (np.s_[:-1], np.s_[1:])):
+        p, q = labels[a], labels[b]
+        here = np.minimum(vague[a], vague[b])
+        at = p != q
+        pair = (np.minimum(p, q).astype(np.int64) * count + np.maximum(p, q))[at]
+        blurred += np.bincount(pair, weights=here[at], minlength=count * count)
+        total += np.bincount(pair, minlength=count * count)
+        half = 0.5 * here * inner[p, q]
+        line[a] += half
+        line[b] += half
+    # 像素边长 → 线长（斜线的台阶多算四分之一），折成「旁边有几条直线」
+    sigma = _CROWD * max(labels.shape) / 1024.0
+    dense = cv2.GaussianBlur(line / 1.27, (0, 0), sigma, borderType=cv2.BORDER_REFLECT) * math.sqrt(2.0 * math.pi) * sigma
+    near = _beside(labels, dense, count, _CROWD_NEAR * sigma)
+    crowd = np.clip((np.minimum(near, near.T) - _CROWD_FROM) / (_CROWD_FULL - _CROWD_FROM), 0.0, 1.0)
+    for r in canvas.living():
+        for s, rec in canvas.adj[r].items():
+            if r < s:  # 边界记录加一列：又挤又不清楚的长度，并块时和别的几列一起累加
+                k = r * count + s
+                rec.append(rec[0] * float(crowd[r, s] * blurred[k] / max(total[k], 1.0)))
+
+    heap: list = []
+
+    def push(r: int, s: int) -> None:
+        rec = canvas.adj[r][s]
+        ease = rec[4] / max(rec[0], 1e-9)
+        if ease > 0.0 and alike(r, s):
+            price = _price(canvas, r, s) / ease * (_SOLID if min(whole[r], whole[s]) > _PATCH * labels.size else 1.0)
+            if price <= limit:
+                heapq.heappush(heap, (price, r, s, canvas.version[r], canvas.version[s]))
+
+    for r in canvas.living():
+        for s in canvas.adj[r]:
+            if r < s:
+                push(r, s)
+    grown = set()
+    while heap:
+        _cost, r, s, vr, vs = heapq.heappop(heap)
+        if vr != canvas.version[r] or vs != canvas.version[s] or canvas.root[r] != r or canvas.root[s] != s:
+            continue
+        most = max(whole[r], whole[s])
+        keep = canvas.unite(r, s)
+        whole[keep] = most
+        grown.add(keep)
+        for other in canvas.adj[keep]:
+            push(keep, other)
+    return sorted((r for r in grown if canvas.root[r] == r), key=lambda r: (-canvas.area[r], r))
+
+
+def _repaint(canvas: _Canvas, grown: list[int], after: np.ndarray, root: np.ndarray, fill: np.ndarray, area: np.ndarray) -> None:
+    """收过的块（grown）用哪种颜色：从它那几块配好的颜色里挑，结果写进 after（块 → 配色后的编号）；没收过的块颜色一点不变。
+    有一种颜色已经占了大头（_MOST，一大片水面吸收了几小块波纹），就还是它。不然先看受光面的那种，再从占主导的那种由近到远；
+    和旁边本来分得清的块撞色的不要，都撞就用占主导的。area：原来每块的面积。"""
+    parts: dict[int, list[int]] = {r: [] for r in grown}
+    for r in canvas.alive:
+        if int(root[r]) in parts:
+            parts[int(root[r])].append(r)
+    own = {r: canvas.paint(r) for r in set(grown) | {s for r in grown for s in canvas.adj[r]}}
+    choice = {}
+    for r in grown:
+        pick, which = np.unique(after[parts[r]], return_inverse=True)
+        share = np.bincount(which, weights=area[parts[r]])
+        same = np.linalg.norm(fill[pick][:, None] - fill[pick][None], axis=2) < 1e-6  # 不挨着的几块可能同色、编号不同
+        most = int((same @ share).argmax())
+        if (same @ share)[most] >= _MOST * share.sum():
+            after[r] = pick[int(np.where(same[most], share, 0.0).argmax())]
+            continue
+        far = np.linalg.norm(fill[pick] - own[r], axis=1)
+        order = np.argsort(far, kind="stable")
+        lit = int(np.linalg.norm(fill[pick] - canvas.paint(r, True), axis=1).argmin())
+        choice[r] = pick[[lit] + [k for k in order.tolist() if k == order[0] or far[k] <= _ELSE]].tolist()
+        after[r] = pick[order[0]]
+    for r in choice:
+        beside = [(fill[after[s]], min(_TELL, float(np.linalg.norm(own[r] - own[s])))) for s, rec in canvas.adj[r].items()
+                  if rec[0] >= _BESIDE * canvas.perimeter(r)
+                  and (canvas.area[s] >= _SMALLER * canvas.area[r] or canvas.apart(r, s) > _ALIKE)]
+        for item in choice[r]:
+            if all(float(np.linalg.norm(fill[item] - other)) >= need - 1e-9 for other, need in beside):
+                after[r] = item
+                break
+
+
+def neaten(designed: dict, partition: dict, base: dict, lab: np.ndarray, params: dict) -> dict:
+    """不概括时对底稿的整理。designed：配好色的分区；其余同 generalise。
+
+    理边（S-5，gen_neat）不并块、不换颜色，只挪边界：
     1. 去夹层：边缘过渡像素形成的一两个像素宽的碎条，并给颜色更近的一侧——它们会和旁边画得规整的线打架。
     2. 抹顺明暗交界：同一样东西里，没有真实边缘的那种（手指状的高光、锯齿状的影子）理成一道顺的边。
-    概括（gen_level > 0）自己就做这两步，这里不重复。"""
+    收碎斑（S-6，gen_spots）夹在两步之间：纹理切出来的碎块收成大块（见 _settle），颜色从原来那几块里挑（见 _repaint）。
+    概括（gen_level > 0）自己就做这几步，这里不重复。"""
     extraction = partition.get("extraction")
-    if float(params.get("gen_neat", 0.0)) <= 0 or extraction is None or not any(int(item["b"]) >= 0 for item in extraction["boundaries"]):
+    neat, spots = float(params.get("gen_neat", 0.0)) > 0, float(params.get("gen_spots", 0.0))
+    if not (neat or spots > 0) or extraction is None or not any(int(item["b"]) >= 0 for item in extraction["boundaries"]):
         return designed
     from stage3.focus import palette_shares
 
     labels = np.asarray(partition["labels"])
     canvas = _Canvas(partition, _cue_table(partition, base, lab))
-    _drop_slivers(canvas, max(_SLIVER_THIN * max(labels.shape) / 1024.0, 1.2))
     count = len(canvas.area)
-    root = np.array([canvas.find(r) for r in range(count)], np.int64)
-    drawn = {(r, s) for r in canvas.living() for s in canvas.adj[r] if r < s and canvas.drawn(r, s)}
-    smooth = _calm_tones(root[labels], _things(canvas), drawn, lab, True)
+    if neat:
+        _drop_slivers(canvas, max(_SLIVER_THIN * max(labels.shape) / 1024.0, 1.2))
+    grown = _settle(canvas, canvas.roots()[labels], lab, spots) if spots > 0 else []
+    root = canvas.roots()
+    smooth = root[labels]
+    if neat:
+        drawn = {(r, s) for r in canvas.living() for s in canvas.adj[r] if r < s and canvas.drawn(r, s)}
+        smooth = _calm_tones(smooth, _things(canvas), drawn, lab, True)
     # 配色时同色的相邻块已经并过：原来的编号 → 配色后的编号
     after = np.zeros(count, np.int64)
     seen, first = np.unique(labels, return_index=True)
     after[seen] = np.asarray(designed["labels"]).ravel()[first]
+    if grown:
+        _repaint(canvas, grown, after, root, np.asarray(designed["fill"], np.float64), np.asarray(partition["area"], np.float64))
     out = dict(designed)
     out["labels"] = after[smooth].astype(np.asarray(designed["labels"]).dtype)
     area = np.bincount(out["labels"].ravel(), minlength=len(designed["area"]))
@@ -426,6 +593,9 @@ def generalise(partition: dict, base: dict, lab: np.ndarray, params: dict) -> di
     canvas = _Canvas(partition, _cue_table(partition, base, lab))
     long_side = max(partition["labels"].shape)
     _drop_slivers(canvas, (_SLIVER + _SLIVER_MORE * level) * long_side / 1024.0)
+    spots = float(params.get("gen_spots", 0.0))
+    if spots > 0:  # 概括程度很低时，碎斑照样先收
+        _settle(canvas, canvas.roots()[np.asarray(partition["labels"])], lab, spots)
     _simplify(canvas, _REACH * level * level * long_side / 896.0)
     count = len(canvas.area)
     paint: dict[int, np.ndarray] = {}

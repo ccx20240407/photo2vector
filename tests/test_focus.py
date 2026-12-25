@@ -10,7 +10,7 @@ import pytest
 
 import closeup
 import stage3
-from stage3 import focus
+from stage3 import focus, redraw
 
 GREY = (0.70, 0.0, 0.0)
 DARK = (0.25, 0.0, 0.0)
@@ -406,6 +406,18 @@ def test_outlines_loosen_with_the_zoom(portrait, monkeypatch):
     (zoom, first), (_zoom, second) = asked
     assert first == pytest.approx(0.8 * min(zoom, focus.EASE)) and first > 0.8
     assert second == 2.0
+
+
+def test_windows_gather_patches_more_gently(portrait, monkeypatch):
+    """重点框里是特意留细节的地方：收碎斑的力度打折，全图照给的来；关掉时窗口里也关。"""
+    asked = []
+    real = redraw._settle
+    monkeypatch.setattr(redraw, "_settle", lambda canvas, labels, lab, amount: asked.append(amount) or real(canvas, labels, lab, amount))
+    stage3.draw(portrait["focus"], {"gen_spots": 0.8, "palette_mode": "design"})
+    assert sorted(set(asked)) == pytest.approx([0.8 * redraw.FOCUS_SPOTS, 0.8])
+    asked.clear()
+    stage3.draw(portrait["focus"], {"gen_spots": 0.0, "palette_mode": "design"})
+    assert not asked
 
 
 def test_focus_output_is_clean_vector_structure(portrait):

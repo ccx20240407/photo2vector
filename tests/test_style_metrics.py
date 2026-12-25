@@ -115,6 +115,26 @@ def test_ink_supports_boundary():
     assert fc["unsupported_share"] < 0.05 and fc["ink_used"]
 
 
+# ---------- 碎斑 ----------
+
+
+def test_patches_count_crowded_tones_of_one_hue_only():
+    """深浅不一的绿挤成一片算碎斑；同样挤、颜色不同的方格不算；一大块影子、几乎看不出的色差也不算。"""
+    def grid(step, one, two):
+        labels = (np.add.outer(np.arange(300) // step, np.arange(400) // step) % 2).astype(np.int64)
+        return style.patches(labels, np.array([one, two], float))
+
+    green, dark, pink, same = (0.70, -0.08, 0.10), (0.55, -0.07, 0.08), (0.65, 0.16, 0.0), (0.705, -0.08, 0.10)
+    camouflage = grid(8, green, dark)
+    assert camouflage["area"] > 0.95 and camouflage["dense_area"] > 0.85
+    assert grid(8, green, pink) == {"area": 0.0, "dense_area": 0.0}
+    assert grid(8, green, same)["area"] == 0.0
+    assert grid(100, green, dark)["area"] < 0.1  # 只在十字交叉处略挤
+    shadow = np.zeros((300, 400), np.int64)
+    shadow[:, 200:] = 1
+    assert style.patches(shadow, np.array([green, dark], float))["area"] == 0.0
+
+
 # ---------- 几何 ----------
 
 

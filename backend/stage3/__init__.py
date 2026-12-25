@@ -134,7 +134,9 @@ _ILLUSTRATION = {"partition_mode": "tone", "palette_mode": "design", "line_mode"
                  "grade_vivid": 0.7,
                  # 形状整理（S-5）：不并块，只整理边——圆的画圆、直的画直、尖角留住（contour.py、ovals.py），
                  # 去夹层、抹顺没有真实边缘的明暗交界（redraw.neaten）
-                 "geo_fit": 1, "geo_ease": 0.85, "gen_neat": 1}
+                 "geo_fit": 1, "geo_ease": 0.85, "gen_neat": 1,
+                 # 收碎斑（S-6）：卷发、格子布、石头被纹理切成的迷彩似的碎块收成大块，别处不动（redraw._settle）
+                 "gen_spots": 0.8}
 _FLAT = {**_ILLUSTRATION, "line_mode": "strokes", "line_color_mode": "none"}
 PRESETS = {
     "faithful": {},
@@ -151,7 +153,7 @@ _PHOTO_DETAIL = {
     "rd_edge": 2.0, "rd_edge_light": 1.65, "rd_light": 1.3, "rd_sal_floor": 0.35,
     "dust_scale": 0.22, "palette_mode": "off", "line_mode": "strokes", "solid_line_gate": 0.45, "gradients": 0,
     "geo_scale": 3.6, "geo_curved": False, "tidy_scale": 2.0, "tidy_boost": 0.4, "shape_fit_tol": 2.1,
-    "geo_fit": 0, "gen_neat": 0,
+    "geo_fit": 0, "gen_neat": 0, "gen_spots": 0.0,
 }
 
 _MODES = {"material", "tone", "auto", "rd", "legacy"}
@@ -435,7 +437,7 @@ def draw_params(scene: dict, params: dict | None = None) -> dict:
     if bad:
         raise ValueError("draw 只接受绘制层参数，这些是提取层参数（要改请重新 extract）：" + ", ".join(bad))
     return parse_params({"photo_detail": 0, "geo_curved": False, "gradients": 0, "geo_fit": 0, "gen_level": 0.0,
-                         "gen_neat": 0, "grade_vivid": 0.0, **scene["params"], **given})
+                         "gen_neat": 0, "gen_spots": 0.0, "grade_vivid": 0.0, **scene["params"], **given})
 
 
 def _styled(scene: dict, user: dict) -> tuple[dict, dict | None]:
@@ -447,7 +449,7 @@ def _styled(scene: dict, user: dict) -> tuple[dict, dict | None]:
         user = {**user, "pal_fuse": min(float(user["pal_fuse"]), 1e-6)}
         return design_palette(partition, user)
     designed, info = design_palette(partition, user)
-    # 理边（S-5）：去夹层、抹顺没有真实边缘的明暗交界；不并块、不换颜色
+    # 理边（S-5）：去夹层、抹顺没有真实边缘的明暗交界；收碎斑（S-6）：纹理切出来的碎块收成大块。没动过的块颜色不变
     return redraw.neaten(designed, partition, scene["partition"], scene["lab"], user), info
 
 
@@ -500,7 +502,7 @@ def _focus_layers(scene: dict, user: dict, partition: dict, windows: list[dict])
         width = focus_layer.line_width(float(user["line_width"]), item, size)
         params.update({"line_width": min(OUTLINE_RANGES["line_width"][1], width), "geometry_mode": "arcs", "gradients": 0,
                        "line_small": max(float(user["line_small"]), focus_layer.LINE_SMALL),
-                       "gen_level": redraw.FOCUS * float(user["gen_level"]),
+                       "gen_level": redraw.FOCUS * float(user["gen_level"]), "gen_spots": redraw.FOCUS_SPOTS * float(user["gen_spots"]),
                        "geo_ease": min(_RANGES["geo_ease"][1], float(user["geo_ease"]) * min(float(item["zoom"]), focus_layer.EASE))})
         params = draw_params(item["scene"], params)
         parts.append((params, _styled(item["scene"], params)[0]))

@@ -93,6 +93,7 @@ STYLE_HEADLINE = [
     ("明度檔", "style.palette.steps_mean"),
     ("假輪廓", "style.false_contour.unsupported_share"),
     ("假輪廓長", "style.false_contour.unsupported_per_diag"),
+    ("碎斑", "style.patches.area"),
     ("直線", "style.geometry.shapes.straight_share"),
     ("圓弧", "style.geometry.shapes.arc_share"),
     ("拐點/100px", "style.geometry.shapes.inflections_per_100px"),

@@ -113,6 +113,12 @@ _STAGE3_CONTROLS = [
         "requires": {"palette_mode": ["design"]},
     },
     {
+        "key": "gen_spots", "label": "收碎斑", "kind": "range", "step": 0.05,
+        "hint": "卷发、格子布、石头、毛绒这类有纹理的地方，常被切成一片迷彩似的碎块。越大，收成的块越大；0 关闭。"
+                "边缘清楚的（牙、眼镜、栏杆）和不碎的地方不动，颜色从原来那几块里挑。",
+        "requires": {"palette_mode": ["design"]},
+    },
+    {
         "key": "grade_vivid", "label": "提纯", "kind": "range", "step": 0.1,
         "hint": "发闷的颜色提一点彩，暗部偏冷、亮部偏暖，压得太黑的彩色抬亮一点；本来就鲜艳的、灰的不动。"
                 "只换颜色，形状和分块不变。0 就是照片原来的颜色。",
