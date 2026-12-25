@@ -389,6 +389,25 @@ def test_focus_brings_back_small_features(portrait):
     assert np.abs(before[far] - after[far]).max() <= 2
 
 
+def test_outlines_loosen_with_the_zoom(portrait, monkeypatch):
+    """窗口里的容差跟着放大倍数走（最多 EASE 倍）：缩回全图时轮廓不比别处碎；提得再高也不超过参数的上限。"""
+    asked = []
+    real = stage3.draw_params
+    inner = {id(item["scene"]): float(item["zoom"]) for item in portrait["focus"]["focus"]}
+
+    def spy(scene, params=None):
+        if id(scene) in inner:
+            asked.append((inner[id(scene)], params["geo_ease"]))
+        return real(scene, params)
+
+    monkeypatch.setattr(stage3, "draw_params", spy)
+    stage3.draw(portrait["focus"], {"geo_ease": 0.8})
+    stage3.draw(portrait["focus"], {"geo_ease": 1.9})
+    (zoom, first), (_zoom, second) = asked
+    assert first == pytest.approx(0.8 * min(zoom, focus.EASE)) and first > 0.8
+    assert second == 2.0
+
+
 def test_focus_output_is_clean_vector_structure(portrait):
     out = stage3.draw(portrait["focus"])
     root = ET.fromstring(out["svg_text"])
