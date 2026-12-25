@@ -77,7 +77,7 @@ _DIM = 0.87  # 平光的脸上，鼻子背光的一侧、眼皮的明度是皮�
 _HOLLOW = 0.09  # 鼻孔比鼻子底下整块的中位明度至少暗这么多
 _BROW_SEEN = 0.045  # 眉毛比两边的皮肤暗这么多（OKLab 明度）才算看得清，再淡就画得淡
 _LIP_SEEN, _LIP_SHOWN = 0.030, 0.06  # 唇色与皮肤差到前者才画唇；画的时候至少拉开到后者
-_LIP_GREENER, _LIP_LIGHTER = 0.015, 0.06  # 嘴唇总比皮肤红、不比皮肤亮；差过这么多就不是嘴唇（量过 74 张人脸：至多 0.010、0.038）
+_LIP_GREENER, _LIP_LIGHTER = 0.015, 0.06  # 嘴唇总比皮肤红、不比受光的皮肤亮；差过这么多就不是嘴唇（量过 74 张人脸：至多 0.010、0.038）
 _BRIGHTEST = 0.87  # 受光的皮肤最亮到这里
 _GAP = 0.045  # 嘴张开的高 ÷ 宽低于它，画一条嘴缝
 _ALL_TEETH = 0.62  # 牙占到嘴里的这么深，就整个画成牙
@@ -683,7 +683,7 @@ def _mouth(look: _Look, q: np.ndarray, skin: dict) -> tuple[list, list]:
     whole, inner = np.concatenate([up, low[::-1]]), np.concatenate([gap_up, gap_low[::-1]])
     ring = look.mask(whole) & ~look.mask(inner)
     lips = look.color(ring)
-    if lips is None or lips[1] < skin["middle"][1] - _LIP_GREENER or lips[0] > skin["middle"][0] + _LIP_LIGHTER:
+    if lips is None or lips[1] < skin["middle"][1] - _LIP_GREENER or lips[0] > skin["lit"][0] + _LIP_LIGHTER:
         return [], []  # 不是嘴唇：整张嘴被口罩、杯子挡住，或者是狗的黑嘴
     things = _in_front(look, whole, ring, look.mask(q[_OVAL]), np.array(skin["middle"]), width)
     hidden = look.mask(*things) if things else np.zeros_like(ring)

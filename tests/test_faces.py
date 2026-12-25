@@ -65,7 +65,7 @@ def _points() -> np.ndarray:
 
 def _photo(**what) -> np.ndarray:
     """一张画出来的正面照：左边三分之一背光。what：glasses 墨镜、frames 透明镜片的眼镜、mask 口罩、stick 嘴里叼着白棒、
-    fist 拳头挡住嘴、moustache 小胡子。"""
+    fist 拳头挡住嘴、moustache 小胡子、dusk 只有嘴那一侧受光，大半张脸在很深的影子里。"""
     big = 4
     rgb = np.zeros((H * big, W * big, 3), np.uint8)
     rgb[:] = WALL
@@ -84,6 +84,11 @@ def _photo(**what) -> np.ndarray:
     cv2.ellipse(dark, (CX * big, CY * big), (92 * big, 122 * big), 0, 0, 360, 1, -1)
     dark[:, round((CX - 34) * big) :] = 0
     rgb[dark > 0] = SHADE
+    if what.get("dusk"):
+        cv2.ellipse(dark, (CX * big, CY * big), (92 * big, 122 * big), 0, 0, 360, 1, -1)
+        rgb[dark > 0] = (104, 68, 52)
+        dark[: (CY + 26) * big], dark[:, : (CX - 40) * big] = 0, 0
+        rgb[dark > 0] = (182, 136, 110)
     own = _points() - [CX, CY]
     for eye, (upper, lower) in zip(faces._EYES, faces._BROWS):
         shape(np.concatenate([own[eye["up"]], own[eye["low"]][::-1]]), WHITE)
@@ -171,6 +176,12 @@ def test_what_cannot_be_seen_is_not_drawn():
     masked = _study(mask=True)
     assert "white" in _names(masked) and not {"lip", "mouth", "nose", "nose-side"} & set(_names(masked))
     assert abs(masked["skin"]["middle"][0] - srgb_to_oklab(np.array([[SKIN]], np.uint8))[0, 0, 0]) < 0.12  # 皮肤没有认成口罩的黑
+
+
+def test_lit_lips_on_a_face_in_shadow_are_still_lips():
+    face = _study(dusk=True)
+    lips = next(part for part in face["parts"] if part["name"] == "lip")
+    assert face["skin"]["middle"][0] + 0.06 < lips["color"][0] < face["skin"]["lit"][0]  # 比大半张脸亮，不比受光的皮肤亮
 
 
 def test_the_mouth_makes_room_for_what_is_in_front_of_it():
