@@ -1,6 +1,6 @@
 # Photo2Vector
 
-把一張照片轉成分層的矢量插畫（SVG）。全程只用傳統計算機視覺、非真實感渲染（NPR）和計算幾何，**不使用任何神經網絡**（包括深度估計、分割模型）。本研究分支另有一個默認關閉的可選項用到小模型，見下文[「分物體」](#分物體可選研究分支)。
+把一張照片轉成分層的矢量插畫（SVG）。全程只用傳統計算機視覺、非真實感渲染（NPR）和計算幾何，**不使用任何神經網絡**（包括深度估計、分割模型）。本研究分支另有兩個默認關閉的可選項用到小模型，見下文[「分物體」](#分物體可選研究分支)與[「自動畫臉」](#自動畫臉可選研究分支)。
 
 ## 現狀
 
@@ -86,7 +86,7 @@ npm run build    # 產出 web/dist
 
 每個框多約 5 秒提取和 1–3 秒繪製（4 核雲端機器），色塊多幾十個。
 
-框要自己給：試過用膚色、細節密度等規則自動找臉，標好的 17 張臉只找到 8 張，另有 8 個框錯了地方，不足以自動套用（見 `docs/ROADMAP.md` 第 2h 節）。
+框要自己給：試過用膚色、細節密度等規則自動找臉，標好的 17 張臉只找到 8 張，另有 8 個框錯了地方，不足以自動套用（見 `docs/ROADMAP.md` 第 2h 節）。只有打開下文的[「自動畫臉」](#自動畫臉可選研究分支)時，臉不用框。
 
 ## 分物體（可選，研究分支）
 
@@ -104,6 +104,24 @@ npm run build    # 產出 web/dist
 工作台的階段三面板也有「分物體（實驗）」開關。只對 `illustration`、`flat`、`poster` 起作用。沒裝 onnxruntime 或沒下載模型時會說明缺什麼，並按不分物體繼續。各單項（`ob_walls`、`ob_lines`、`ob_colors`、`ob_contrast` 等）可以分別開關，見 `backend/stage3/objectmap.py`。
 
 物體標籤圖不一定要來自這些模型：`stage3.extract(..., objects=標籤圖)` 收任何二維整數數組。
+
+## 自動畫臉（可選，研究分支）
+
+自動找到畫面裡的臉、放大，把皮膚理成一塊底色加至多一塊陰影，再用幾塊乾淨的形狀畫出眉、眼、鼻、唇（還有鬍子和透明鏡片的眼鏡）。兩個小模型只回答「臉在哪裡、五官在哪幾個點上」，怎麼畫、畫不畫都是傳統算法。默認關閉，不開時輸出與主線逐字節相同。做法、數字和對照圖見[研究報告](docs/research/faces.md)。
+
+```bash
+.venv/bin/python backend/fetch_models.py --model faces    # 兩個模型共 3 MB，下載到 models/faces/（不進倉庫），核對 SHA-256
+.venv/bin/python backend/run_draw.py extract 圖片 --out scene.npz --stage3 preset=flat faces=1
+.venv/bin/python backend/run_draw.py draw scene.npz --out out.svg
+.venv/bin/python backend/run_draw.py draw scene.npz --out plain.svg --stage3 faces=0    # 同一份場景，不畫臉的版本
+```
+
+不用裝新的依賴：兩個模型都由 OpenCV 運行。工作台的階段三面板也有「自動畫臉（實驗）」開關；只對 `illustration`、`flat`、`poster` 起作用。沒下載模型時會說明缺什麼，並按不畫臉繼續。
+
+- **五官是普通的可編輯路徑**：疊在最上面，每張臉一組（`fg-face-1-shapes`…），刪掉就露出底下的皮膚。顏色優先用畫面裡已有的，連五官在內仍不超過 23 種，也一樣經過「提純」和「跟參考圖的用色」。
+- **看不清的不畫**：墨鏡後面的眼睛、口罩後面的嘴；棒棒糖之類伸到嘴上的東西，嘴會讓開。全側臉只放大、不畫五官；太小（畫面長邊 1024 時不到 36 像素寬）、失焦的臉不動。
+- **你框過的臉不再自動加框**，五官照畫。自動框和手畫框合計最多 6 個，從大的臉排起。
+- 每張臉多約 5 秒提取和 2–3 秒繪製，色塊多十到四十個。
 
 ## 提取與繪製兩層
 
@@ -169,6 +187,7 @@ backend/        後端與算法（flat import，backend/ 需在 sys.path 上）
   stage3/       階段三
   closeup.py    重點區域：框出的幾處放大後單獨提取（併回全圖在 stage3/focus.py）
   segment_objects.py、fetch_models.py、convert_fastsam.py  分物體（可選）：小模型、下載、FastSAM 權重的轉換（用法在 stage3/objectmap.py）
+  find_faces.py      自動畫臉（可選）：找臉和關鍵點的小模型（怎麼畫在 stage3/faces.py）
   server.py     FastAPI 服務
   run_*benchmark.py  基準腳本
   bench_common.py    基準腳本共用的字體回退與耗時門檻

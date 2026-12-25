@@ -614,7 +614,9 @@ def _focus_layers(scene: dict, user: dict, partition: dict, windows: list[dict],
         placed = focus_layer.place_shapes(layer["shapes"], item, size, f"focus-{index + 1}", len(shapes))
         # 跨过接缝的面在全图里是渐变的，局部这一半用同一个渐变
         shapes += [{**shape, **ramps.get(faced.get(source["region"]), {})} for source, shape in zip(layer["shapes"], placed)]
-        strokes += focus_layer.place_strokes(layer["strokes"], item, size, masks[index + 1 :])
+        # 自动放大的脸只要轮廓线：放大之后，头发、衣领的内部线是一丝一缕的乱线
+        lines = [stroke for stroke in layer["strokes"] if stroke["paint_tier"] == "primary"] if item.get("face") else layer["strokes"]
+        strokes += focus_layer.place_strokes(lines, item, size, masks[index + 1 :])
         canvas.put(item, cut)
         for key, value in layer["ms"].items():
             out["ms"][key] += value
