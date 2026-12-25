@@ -131,7 +131,7 @@ scene 可以用 `stage3.save_scene(scene, path)` 存成單個壓縮的 `.npz` �
 
 ```bash
 .venv/bin/python backend/run_metrics.py                      # 原有 4 張
-.venv/bin/python backend/run_metrics.py --set all --overview   # 本分支全部 32 張，並輸出總覽圖
+.venv/bin/python backend/run_metrics.py --set all --overview   # 本分支全部 35 張，並輸出總覽圖
 .venv/bin/python backend/run_metrics.py --set all --compare docs/metrics/current.json   # 與最近一次合入後的結果對比
 .venv/bin/python backend/run_metrics.py --set all --stage3 preset=illustration --overview   # 用插畫預設跑全部樣張
 .venv/bin/python backend/run_metrics.py --set all --stage3 preset=flat --focus --overview   # 用清單裡手標的框做重點區域
@@ -161,7 +161,7 @@ outputs/        基準與上傳的輸出
 PLAN.md         原作者研究日誌
 ```
 
-根目錄有 4 張原始基準樣張，`samples/` 收錄後續加入的 28 張。共 32 張，其中 22 張調參、10 張留出驗收。既有測試輸入含生成圖像。上一批加入 11 張攝影與 2 張三維渲染，本批再加入 4 張彩色攝影。樣張的用途見[素材清單](samples/manifest.json)。
+根目錄有 4 張原始基準樣張，`samples/` 收錄後續加入的 31 張。共 35 張，其中 22 張調參、13 張留出驗收。既有測試輸入含生成圖像。上一批加入 11 張攝影與 2 張三維渲染，本批再加入 4 張彩色攝影。樣張的用途見[素材清單](samples/manifest.json)。
 
 ## 授權
 
