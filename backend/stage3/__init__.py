@@ -528,9 +528,9 @@ def _sketched(scene: dict, partition: dict, user: dict) -> tuple[dict, dict, dic
         tidied = redraw.neaten(design_palette(partition, plain)[0], partition, scene["partition"], scene["lab"], plain)
         partition = {**partition, "labels": tidied.get("pieces", partition["labels"])}
     source = sketch.partition(scene, partition, user)
-    designed, info = design_palette(source, user)
+    designed, info = design_palette(source, {**user, "pal_colors": max(2, int(user["pal_colors"]) - sketch.SPARE)})
     if user["palette_mode"] == "design":
-        designed = sketch.set_apart(designed, source, int(user["pal_colors"]) + sketch.EXTRA)
+        designed = sketch.set_apart(designed, source, int(user["pal_colors"]) + int(user["pal_detail_colors"]))
     return source, designed, info
 
 

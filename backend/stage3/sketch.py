@@ -43,7 +43,7 @@ ADAPT = {"faces": 0, "focus_level": 0, "gen_level": 0.0, "gen_neat": 0, "gen_spo
 # 边缘清楚的地方、花样里面照原来的分区来：那份分区照这样整理（同无线平涂）
 UNDER = {"gen_neat": 1, "gen_spots": 0.8, "gen_shade": 0.8}
 
-EXTRA = 3  # 分色在 pal_colors 之上最多再加几种颜色
+SPARE = 1  # 配色先少用这么多种颜色，留给分色：用在分不开的、并错了色味的地方。总数不变（pal_colors + pal_detail_colors）
 
 FILLS = ("flat", "shade", "pattern", "auto")
 KINDS = ("smooth", "straight", "ellipse", "line", "fixed")
@@ -85,7 +85,8 @@ _APART = 0.055  # 分色：挨着的两样东西的颜色至少差这么多（OK
 _LIFTS = (0.03, -0.03, 0.05, -0.05, 0.07, -0.07, 0.09, -0.09, 0.12, -0.12)  # 可以调亮、调暗这么多
 _MEET, _STRAY = 1.0, 6.0  # 没分开的代价（按共有的边占自己周长的比例算）；调一点的代价（每一份明度）
 _ORDER = 0.03  # 同一样东西的亮面和暗面至少差这么多，不许颠倒
-_FAR, _SAME_TINT, _TINTED = 0.14, 0.025, 4.0  # 借用现成的颜色：离配好的颜色不过这么远，色味更要相近（藏青的袖子不能借沙发的墨绿）；色味的分量
+_TURNED = 0.02  # 配色之后色味差了这么多：并错了，重新挑一种
+_FAR, _SAME_TINT, _TINTED = 0.14, 0.02, 4.0  # 借用现成的颜色：离配好的颜色不过这么远，色味更要相近（藏青的袖子不能借沙发的墨绿）；色味的分量
 _WORTH = 0.12  # 另调一种颜色至少要省下这么多代价
 
 
@@ -674,6 +675,9 @@ def set_apart(designed: dict, source: dict, most: int) -> dict:
     now = np.zeros(len(area), np.int64)
     now[alive] = [names.index(designed["hex"][r]) for r in alive]
     base = np.array([colors[k] for k in now])
+    # 配色凑种数时会把小块并到色味不同的颜色上（灰的头发并成粉的）：这样的不认，照它自己的颜色来
+    turned = np.hypot(*(base - own)[:, 1:].T) > _TURNED
+    base[turned] = own[turned]
     near: dict[int, list[tuple[int, float]]] = {r: [] for r in alive}
     around = np.zeros(len(area))
     for item in source["extraction"]["boundaries"]:
@@ -701,8 +705,8 @@ def set_apart(designed: dict, source: dict, most: int) -> dict:
         for _ in range(4):
             moved = False
             for r in alive:
-                able = [k for k in range(len(colors)) if any(np.linalg.norm(colors[k] - want) <= _FAR and np.hypot(*(colors[k] - want)[1:]) <= _SAME_TINT
-                                                             for want in (base[r], own[r]))]
+                able = [k for k in range(len(colors)) if k == now[r] or turned[r] or any(np.linalg.norm(colors[k] - want) <= _FAR and np.hypot(*(colors[k] - want)[1:]) <= _SAME_TINT
+                                                                                         for want in (base[r], own[r]))]
                 k = min(able, key=lambda k: (cost(r, colors[k]), k))
                 if cost(r, colors[k]) < cost(r, colors[now[r]]) - 1e-9:
                     now[r], moved = k, True

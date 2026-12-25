@@ -185,7 +185,8 @@ def test_things_become_named_layers_in_order(scene):
     assert layers == ["天空", "红球", "人-外套", "人-头发"]  # 从最远到最近
     r, g, b = _at(out, 130, 130)
     assert r > 150 and g < 110 and b < 110
-    assert len(out["palette"]) <= int(parse_params({"preset": "flat"})["pal_colors"]) + K.EXTRA
+    full = parse_params({"preset": "flat"})
+    assert len(out["palette"]) <= int(full["pal_colors"]) + int(full["pal_detail_colors"]) < 24
 
 
 def test_black_hair_is_told_from_the_black_coat(scene):
@@ -266,3 +267,17 @@ def test_fixed_shapes_are_drawn_as_given():
     plan["things"].append({"name": "眼睛", "kind": "fixed", "polys": [ring]})
     shapes = K._trace(K.check(plan), (W, H))
     assert np.array_equal(K._fit(shapes, lab, 1.0)[-1]["curve"], shapes[-1]["curve"])
+
+
+def test_a_colour_merged_across_hues_goes_back():
+    """配色把一小块灰的并成了粉的：分色时要回到灰的，旁边真是粉的那块不动。"""
+    labels = np.repeat(np.arange(3)[None], 40, axis=0).repeat(30, axis=1)
+    own = np.array([[0.75, 0.06, 0.0], [0.72, 0.0, 0.01], [0.45, -0.04, -0.09]], np.float32)
+    source = {"fill": own, "thing": np.arange(3), "extraction": {"boundaries": K._boundaries(labels, np.arange(3))}}
+    given = own.copy()
+    given[1] = given[0]
+    designed = {"fill": given, "area": np.full(3, 1200.0), "hex": ["#d9a0b0", "#d9a0b0", "#2f6fa0"]}
+    out = K.set_apart(designed, source, 4)
+    assert np.hypot(*out["fill"][1, 1:]) < 0.02 and out["hex"][0] == "#d9a0b0" and out["hex"][2] == "#2f6fa0"
+    tight = K.set_apart(designed, source, 2)  # 一种都不许加：从现成的里挑，不报错
+    assert len({*tight["hex"]}) <= 2

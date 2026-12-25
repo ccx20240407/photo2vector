@@ -138,7 +138,7 @@ def cmd_draw(args) -> int:
         params.setdefault("sketch", 1)
         print(f"草稿 {len(scene['sketch']['things'])} 样东西")
     elif stage3.draw_params(scene, params)["sketch"] and not scene.get("sketch"):
-        print("这份场景里没有草稿（用 --sketch 给一份）：照常画", file=sys.stderr)
+        print("这份场景里没有草稿（提取时没给 sketch=1，也没有用 --sketch 给一份）：照常画", file=sys.stderr)
     started = time.perf_counter()
     out = stage3.draw(scene, params or None)
     elapsed = time.perf_counter() - started
