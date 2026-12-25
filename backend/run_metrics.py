@@ -131,7 +131,8 @@ def canvas_for(image_rgb: np.ndarray, max_side: int = MAX_SIDE) -> tuple[int, in
     return max(1, int(round(width * scale))), max(1, int(round(height * scale)))
 
 
-def run_pipeline(path: Path, sample_id: str, stage2: dict | None = None, stage3: dict | None = None, focus: list | None = None) -> dict:
+def run_pipeline(path: Path, sample_id: str, stage2: dict | None = None, stage3: dict | None = None, focus: list | None = None,
+                 sketches: Path | None = None) -> dict:
     """与 run_stage3_benchmark.py 相同的自动管线调用顺序。focus：重点区域的框（相对坐标），见 backend/closeup.py。"""
     import closeup
     import find_faces
@@ -165,8 +166,10 @@ def run_pipeline(path: Path, sample_id: str, stage2: dict | None = None, stage3:
         options["objects"] = objects
     # 自动画脸（可选，--stage3 faces=1）：同上
     faces, note = find_faces.for_params(rgb, stage3)
-    # 照草稿画（可选，--stage3 sketch=1）：样张的草稿在 samples/sketches/，没有的照常画
-    plan = _sketch(sample_id, stage3)
+    # 先认东西再画（可选，--stage3 sketch=1）：给了 --sketches 就用那个文件夹里现成的草稿，否则用小模型在本地写
+    plan, sketch_note = _sketch(rgb, sample_id, stage3, sketches)
+    if sketch_note:
+        print("  " + sketch_note, flush=True)
     scene = {}
     if focus or faces or plan:
         scene = extract(*inputs, **options)
@@ -180,17 +183,14 @@ def run_pipeline(path: Path, sample_id: str, stage2: dict | None = None, stage3:
     return {"rgb": rgb, "size": size, "ink": result.ink, "paths": vector["vector_data"]["paths"], "illustration": out}
 
 
-def _sketch(sample_id: str, stage3: dict | None) -> dict | None:
-    """样张的草稿；没开、没有草稿时为 None。"""
-    from stage3 import parse_params, sketch
+def _sketch(rgb: np.ndarray, sample_id: str, stage3: dict | None, folder: Path | None) -> tuple[dict | None, str]:
+    """这张图的草稿和一句话说明；没开时为 (None, "")。"""
+    import local_sketch
 
-    path = ROOT / "samples" / "sketches" / f"{sample_id}.json"
-    if not parse_params(stage3 or None)["sketch"]:
-        return None
-    if not path.is_file():
-        print("  没有草稿，照常画", flush=True)
-        return None
-    return sketch.check(path.read_text(encoding="utf-8"))
+    path = None if folder is None else Path(folder) / f"{sample_id}.json"
+    given = path.read_text(encoding="utf-8") if path is not None and path.is_file() else None
+    plan, note = local_sketch.for_params(rgb, stage3, given)
+    return plan, local_sketch.describe(note)
 
 
 def stage1_ink(rgb: np.ndarray, token: str) -> np.ndarray:
@@ -201,8 +201,9 @@ def stage1_ink(rgb: np.ndarray, token: str) -> np.ndarray:
 
 
 def score_pipeline(name: str, path: Path, sample_id: str, out_dir: Path, stage2: dict | None = None,
-                   stage3: dict | None = None, panels: list | None = None, focus: list | None = None) -> dict:
-    run = run_pipeline(path, sample_id, stage2, stage3, focus) if focus else run_pipeline(path, sample_id, stage2, stage3)
+                   stage3: dict | None = None, panels: list | None = None, focus: list | None = None, sketches: Path | None = None) -> dict:
+    extra = {name: value for name, value in (("focus", focus), ("sketches", sketches)) if value}
+    run = run_pipeline(path, sample_id, stage2, stage3, **extra)
     out = run["illustration"]
     record, art = metrics.score(
         run["rgb"],
@@ -546,6 +547,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--stage2", nargs="+", metavar="KEY=VALUE", help="覆盖阶段二参数（值按 JSON 解析，否则当字符串）")
     parser.add_argument("--stage3", nargs="+", metavar="KEY=VALUE", help="覆盖阶段三参数")
     parser.add_argument("--focus", action="store_true", help="用样张清单里手标的重点框（focus 字段）做重点区域；只对 --set 起作用")
+    parser.add_argument("--sketches", type=Path, metavar="文件夹", help="--stage3 sketch=1 时用这里现成的草稿（如 samples/sketches），没有的才用小模型写")
     parser.add_argument("--overview", action="store_true", help="另写总览联系表（原图 | 独立渲染）")
     parser.add_argument("--out", type=Path, default=OUT_DIR, help="输出目录（默认 outputs/metrics）")
     parser.add_argument("--tag", default="latest", help="输出文件名前缀（默认 latest）")
@@ -593,7 +595,7 @@ def main(argv: list[str] | None = None) -> int:
         for path in args.images:
             name = path.stem
             print(f"[{name}] {path}", flush=True)
-            samples[name] = score_pipeline(name, path, path.name, args.out, stage2, stage3, panels)
+            samples[name] = score_pipeline(name, path, path.name, args.out, stage2, stage3, panels, sketches=args.sketches)
     else:
         which = args.sample_set or "builtin"
         mode = "set:" + which
@@ -601,7 +603,7 @@ def main(argv: list[str] | None = None) -> int:
             name = sample["id"]
             print(f"[{name}] {sample['short']} ({sample['split']})", flush=True)
             samples[name] = score_pipeline(name, sample["abs_path"], name, args.out, stage2, stage3, panels,
-                                           sample.get("focus") if args.focus else None)
+                                           sample.get("focus") if args.focus else None, args.sketches)
             meta[name] = {"short": sample["short"], "split": sample["split"], "kind": sample["kind"], "file": sample["file"]}
 
     report = {

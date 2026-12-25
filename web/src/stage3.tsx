@@ -205,7 +205,7 @@ export function Stage3Panel({
   palette,
   stats,
   focus,
-  faces,
+  notes,
   onPreset,
   onOverride,
   onReset,
@@ -219,8 +219,8 @@ export function Stage3Panel({
   palette: { hex: string; ratio: number }[]
   stats: IllustrationStats | null
   focus: FocusSectionProps
-  /** 自动画脸的结果，一句话；没开时为空。 */
-  faces: string
+  /** 靠模型的开关（先认东西再画、自动画脸）这次怎么样，各一句话；没开的不在里面。 */
+  notes: string[]
   onPreset: (id: string) => void
   onOverride: (key: string, value: Stage3Value | undefined) => void
   onReset: () => void
@@ -281,7 +281,7 @@ export function Stage3Panel({
         <p className={pending ? "s3-status busy" : "s3-status"} aria-live="polite">
           {layersLine(layers, pending)}
         </p>
-        {faces && !pending && <p className="hint">{faces}</p>}
+        {!pending && notes.map((note) => <p className="hint" key={note}>{note}</p>)}
         <div className="palette-row" title="当前插画调色盘">
           {palette.length === 0 && <span className="hint">色卡会在成稿完成后出现</span>}
           {palette.map((swatch) => (

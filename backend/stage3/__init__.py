@@ -522,7 +522,7 @@ def _styled(scene: dict, user: dict, faces=(), others=None) -> tuple[dict, dict,
 
 def _sketched(scene: dict, partition: dict, user: dict) -> tuple[dict, dict, dict | None]:
     """照草稿画（S-9）：分区换成草稿里的一样样东西。返回值同 _styled。"""
-    if float(user["sk_follow"]) > 0 or any(item["fill"] == "pattern" for item in scene["sketch"]["things"]):
+    if float(user["sk_follow"]) > 0 or any(item["fill"] in ("pattern", "auto") for item in scene["sketch"]["things"]):
         # 边缘清楚的地方、花样里面照原来的分区来：先照常理边、收碎斑
         plain = {**user, **sketch.UNDER}
         tidied = redraw.neaten(design_palette(partition, plain)[0], partition, scene["partition"], scene["lab"], plain)

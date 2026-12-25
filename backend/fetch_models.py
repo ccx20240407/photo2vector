@@ -1,8 +1,9 @@
-"""下载可选功能用的模型文件：分物体（backend/segment_objects.py）、自动画脸（backend/find_faces.py）。
+"""下载可选功能用的模型文件：分物体（backend/segment_objects.py）、自动画脸（backend/find_faces.py）、本地写草稿（backend/find_things.py）。
 文件不进仓库，存到 models/ 下（已在 .gitignore）。
 
   python backend/fetch_models.py                     # MobileSAM：依次试各个来源，核对 SHA-256
   python backend/fetch_models.py --model faces       # 自动画脸的两个小模型（下载 4 MB，留下 3 MB），核对 SHA-256
+  python backend/fetch_models.py --model things      # 本地写草稿的两个小模型（下载 44 MB，留下 60 MB），要先 pip install onnx
   python backend/fetch_models.py --source npm        # 只用某个来源
   python backend/fetch_models.py --model fastsam-x   # FastSAM：下载官方权重，核对 SHA-256，在本机转成 ONNX（要先 pip install onnx）
   python backend/fetch_models.py --check             # 只检查现有文件
@@ -17,6 +18,11 @@ MobileSAM 的来源（几处的文件必须逐字节相同，以下面的 SHA-25
 FastSAM 的来源：Ultralytics 在 GitHub 上的正式发布（.pt，s 版 24 MB、x 版 145 MB）。转换用 backend/convert_fastsam.py，不需要 torch，
 也不运行权重文件里带的任何代码。许可证是 AGPL-3.0，与本项目的 MIT 不相容，不能随本项目分发，只供自己试用；
 详见 docs/research/objects/README.md。
+
+本地写草稿的来源（都是官方的）：
+- YOLOE-11s-seg-pf：Ultralytics 在 GitHub 上的正式发布（.pt，28 MB），核对后用 convert_fastsam.py 在本机转成 ONNX 和一份词表。
+  许可证同 FastSAM，是 AGPL-3.0：只供自己试用，不能随本项目分发。
+- 人像分割：Google 放模型的存储桶里的 MediaPipe Selfie Multiclass（.tflite，16 MB，Apache-2.0）。
 
 自动画脸的来源（都是官方的，版本固定）：
 - YuNet：GitHub 仓库 ShiqiYu/libfacedetection.train 里的 onnx/yunet_n_dynamic.onnx，BSD-3-Clause。
@@ -65,6 +71,11 @@ FACES = {  # 自动画脸：文件 → 它的 SHA-256
 _YUNET = "https://raw.githubusercontent.com/ShiqiYu/libfacedetection.train/3e238d4f3653cfcc0e17ec8f744146a845967a00/onnx/yunet_n_dynamic.onnx"
 _LANDMARKER = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task"
 _LANDMARKER_SHA = "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff"
+
+
+THINGS = ("yoloe-11s-seg-pf", "292bdf157a9ec7315f34b567cb93467c5043cd1889a1cc18abbfdeb88d7a948d")  # 官方文件名、.pt 的 SHA-256
+_PERSON = "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite"
+_PERSON_SHA = "c6748b1253a99067ef71f7e26ca71096cd449baefa8f101900ea23016507e0e0"
 
 
 def digest(path: Path) -> str:
@@ -169,11 +180,49 @@ def _main_faces(folder: Path, check: bool) -> int:
     return 0
 
 
+def fetch_things(folder: Path) -> None:
+    """本地写草稿的三个文件；失败抛异常。"""
+    from find_things import NETWORK, PERSON, WORDS
+
+    if not (folder / PERSON).is_file() or digest(folder / PERSON) != _PERSON_SHA:
+        _store(folder, PERSON, _download(_PERSON), _PERSON_SHA)
+    if not (folder / NETWORK).is_file() or not (folder / WORDS).is_file():
+        _converted(folder, *THINGS, folder / WORDS)
+
+
+def _main_things(folder: Path, check: bool) -> int:
+    from find_things import FILES
+
+    lacking = [name for name in FILES if not (folder / name).is_file()]
+    if not lacking:
+        print(f"模型文件齐全：{folder}")
+        return 0
+    if check:
+        print(f"{folder} 还缺：{', '.join(lacking)}")
+        return 1
+    print("YOLOE 的权重是 AGPL-3.0：可以自己试用，不能随本项目（MIT）分发。从 GitHub 和 storage.googleapis.com 的官方发布下载……", flush=True)
+    try:
+        import onnx  # noqa: F401
+
+        fetch_things(folder)
+    except ImportError:
+        print("转换需要 onnx：pip install onnx", file=sys.stderr)
+        return 1
+    except (OSError, ValueError, KeyError, StopIteration, AttributeError) as error:
+        print(f"没成功：{error}", file=sys.stderr)
+        return 1
+    print(f"完成，SHA-256 已核对，已转成 ONNX：{folder}\n运行还要 onnxruntime 和 ai-edge-litert：pip install onnxruntime ai-edge-litert")
+    return 0
+
+
 def fetch_fastsam(folder: Path, model: str) -> None:
     """官方权重 → 核对 → 在本机转成 ONNX；失败抛异常。中间的 .pt 不留。"""
+    _converted(folder, *FASTSAM[model])
+
+
+def _converted(folder: Path, name: str, want: str, words: Path | None = None) -> None:
     from convert_fastsam import convert
 
-    name, want = FASTSAM[model]
     data = _download(_RELEASE.format(name=name))
     if hashlib.sha256(data).hexdigest() != want:
         raise ValueError(f"{name}.pt 的 SHA-256 对不上，已丢弃")
@@ -181,7 +230,7 @@ def fetch_fastsam(folder: Path, model: str) -> None:
     source, part = folder / f"{name}.pt", folder / f"{name}.onnx.part"
     try:
         source.write_bytes(data)
-        convert(source, part)
+        convert(source, part, words)
         os.replace(part, folder / f"{name}.onnx")
     finally:
         source.unlink(missing_ok=True)
@@ -190,18 +239,21 @@ def fetch_fastsam(folder: Path, model: str) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     import find_faces
+    import find_things
     from segment_objects import FILES, model_dir
 
     parser = argparse.ArgumentParser(description="下载分物体、自动画脸用的模型文件")
-    parser.add_argument("--model", choices=[*FILES, "faces"], default="mobilesam",
-                        help="哪个模型，默认 mobilesam（分物体，45 MB）；faces 是自动画脸的两个小模型（3 MB）")
+    parser.add_argument("--model", choices=[*FILES, "faces", "things"], default="mobilesam",
+                        help="哪个模型，默认 mobilesam（分物体，45 MB）；faces 是自动画脸的两个小模型（3 MB）；things 是本地写草稿的两个（60 MB）")
     parser.add_argument("--dir", type=Path, default=None,
-                        help="存放目录，默认 models/ 下各自的文件夹，或环境变量 P2V_MODEL_DIR（分物体）、P2V_FACE_DIR（自动画脸）")
+                        help="存放目录，默认 models/ 下各自的文件夹，或环境变量 P2V_MODEL_DIR（分物体）、P2V_FACE_DIR（自动画脸）、P2V_THINGS_DIR（本地写草稿）")
     parser.add_argument("--source", choices=[*SOURCES], action="append", help="只用这个来源（可重复）；默认依次试全部")
     parser.add_argument("--check", action="store_true", help="只检查现有文件，不下载")
     args = parser.parse_args(argv)
     if args.model == "faces":
         return _main_faces(args.dir or find_faces.model_dir(), args.check)
+    if args.model == "things":
+        return _main_things(args.dir or find_things.model_dir(), args.check)
     folder = args.dir or model_dir(args.model)
     if args.model != "mobilesam":
         return _main_fastsam(folder, args.model, args.check)

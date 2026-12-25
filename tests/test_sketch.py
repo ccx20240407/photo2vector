@@ -221,3 +221,48 @@ def test_sketch_survives_the_scene_file(scene, tmp_path):
     stage3.save_scene(whole, tmp_path / "s.npz")
     again = stage3.load_scene(tmp_path / "s.npz")
     assert again["sketch"] == whole["sketch"]
+
+
+# ---------- 里面怎么分、颜色 ----------
+
+
+def test_auto_keeps_clear_inner_shapes_and_joins_vague_ones():
+    """草稿没写到的东西不丢：外套上的白口袋边缘清楚，留着；从亮到暗慢慢过渡的几块并起来重切。"""
+    lab = np.zeros((200, 200, 3), np.float32)
+    lab[..., 0] = np.linspace(0.62, 0.34, 200)[None]
+    lab[..., 1:] = (-0.05, 0.04)
+    cells = np.repeat(np.arange(200)[None] // 40, 200, axis=0).astype(np.int64)
+    lab[40:80, 120:160], cells[40:80, 120:160] = (0.92, 0.0, 0.01), 9
+    lab += np.random.default_rng(0).normal(0, 0.004, lab.shape).astype(np.float32)
+    mask = np.ones(cells.shape, bool)
+    parts, spots = K._sorted_out(mask, lab, cells, K._clearness(cells, lab), 200, 0.0)
+    pocket = np.unique(parts[45:75, 125:155])
+    assert len(pocket) == 1 and (parts == pocket[0]).sum() == pytest.approx(1600, abs=80)
+    assert 2 <= len(np.unique(parts)) <= 4  # 口袋，加上重切出来的两三片
+    others = [int(k) for k in np.unique(parts) if k != pocket[0]]
+    assert len({int(spots[k]) for k in others}) == 1 and spots[pocket[0]] != spots[others[0]]  # 几片明暗是同一处，口袋是另一处
+    kin = np.array([0, *spots[1:]])
+    kinds = {(b["a"] == pocket[0]) | (b["b"] == pocket[0]): b["type"] for b in K._boundaries(parts, np.zeros(len(spots), int), kin)}
+    assert kinds == {True: "material", False: "shadow"}
+
+
+def test_a_few_new_colours_and_never_too_many():
+    """十块一样的灰排成一排：分色之后挨着的都分得开，总数不超过上限，不挨着的可以同色。"""
+    count = 10
+    labels = np.repeat(np.arange(count)[None] , 40, axis=0).repeat(30, axis=1)
+    fill = np.tile([0.5, 0.0, 0.0], (count, 1)).astype(np.float32)
+    source = {"fill": fill, "thing": np.arange(count), "extraction": {"boundaries": K._boundaries(labels, np.arange(count))}}
+    designed = {"fill": fill, "area": np.full(count, 1200.0), "hex": ["#777777"] * count}
+    out = K.set_apart(designed, source, 4)
+    light = out["fill"][:, 0]
+    assert np.abs(np.diff(light)).min() > 0.02 and len({*out["hex"]}) <= 4
+    assert np.abs(out["fill"][:, 1:]).max() < 0.01
+
+
+def test_fixed_shapes_are_drawn_as_given():
+    lab = cv2.GaussianBlur(_lab(_photo()), (0, 0), 1.0)
+    plan = _plan()
+    ring = [[130 + 40 * np.cos(t), 130 + 40 * np.sin(t)] for t in np.linspace(0, 2 * np.pi, 40, endpoint=False)]
+    plan["things"].append({"name": "眼睛", "kind": "fixed", "polys": [ring]})
+    shapes = K._trace(K.check(plan), (W, H))
+    assert np.array_equal(K._fit(shapes, lab, 1.0)[-1]["curve"], shapes[-1]["curve"])

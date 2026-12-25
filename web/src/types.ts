@@ -310,6 +310,8 @@ export interface IllustrationResult {
   /** 与请求里的 focus 同序。 */
   focus: FocusReport[]
   faces: FacesReport
+  /** 先认东西再画：off / used / unavailable；said 是一句话版本，没开时为空。 */
+  sketch?: { status: string; said: string; things?: number; reason?: string }
 }
 
 export interface ExtractResult {

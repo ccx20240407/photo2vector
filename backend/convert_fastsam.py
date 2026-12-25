@@ -1,13 +1,16 @@
-"""把 FastSAM 的官方权重（.pt）转成 ONNX，给 segment_objects.py 用。由 fetch_models.py 调用，只需要 onnx 和 numpy。
+"""把 Ultralytics 的官方权重（.pt）转成 ONNX：FastSAM 给 segment_objects.py 用，YOLOE（无提示词版）给 find_things.py 用。
+由 fetch_models.py 调用，只需要 onnx 和 numpy。
 
 不用 torch、也不用 ultralytics（后者是 AGPL-3.0，见 docs/research/objects/README.md 的许可证一节）：
 - .pt 是一个 zip，里面一份 pickle 加一堆张量。这里只把 pickle 当数据读：里面提到的类一律换成空壳，不加载、不执行任何
   文件里指定的代码；张量直接从 zip 里取。
-- 网络就是 YOLOv8 的分割结构（卷积、C2f、SPPF、上采样、拼接、分割头），按空壳里记着的参数逐层搭成 ONNX 图。
-  卷积后面的批归一化并进卷积的权重。
+- FastSAM 就是 YOLOv8 的分割结构（卷积、C2f、SPPF、上采样、拼接、分割头），YOLOE 是 YOLO11 的（另有 C3k2、带注意力的 C2PSA、
+  深度可分离卷积），按空壳里记着的参数逐层搭成 ONNX 图。卷积后面的批归一化并进卷积的权重。
 
 输出不解码，留给 segment_objects 用 numpy 做：三个尺度各一组 box（每边 16 档的距离分布）、score（一类）、coef（32 个掩码系数），
-外加一张 proto（32 个原型掩码，边长是输入的 1/4）。与 ultralytics 自己导出的结果逐项核对过，见 tests 与研究报告。"""
+外加一张 proto（32 个原型掩码，边长是输入的 1/4）。与 ultralytics 自己导出的结果逐项核对过，见 tests 与研究报告。
+YOLOE 不是一类而是 4585 个词：score 换成 seen（这里有没有东西）和 feat（128 维特征），词表另存成 .npz——每个尺度一个矩阵，
+只给有东西的那几百处乘一遍，不必放进网络里给每个位置都算。"""
 
 from __future__ import annotations
 
@@ -114,9 +117,34 @@ class _Graph:
                         group=int(layer.groups))
 
     def block(self, x: str, layer) -> str:
-        """卷积 + 批归一化 + SiLU。"""
+        """卷积 + 批归一化 + SiLU（有的地方没有激活）。"""
         y = self.conv(x, layer.conv, layer.bn)
-        return self.add("Mul", [y, self.add("Sigmoid", [y])])
+        return y if layer.act.kind() == "Identity" else self.add("Mul", [y, self.add("Sigmoid", [y])])
+
+    def bottleneck(self, x: str, piece) -> str:
+        """C2f、C3k2 里的一节：两个卷积块，或者自己也是分两路的 C3k。"""
+        if piece.kind() == "C3k":
+            y = self.block(x, piece.cv1)
+            for item in piece.m._modules.values():
+                y = self.bottleneck(y, item)
+            return self.block(self.concat([y, self.block(x, piece.cv2)]), piece.cv3)
+        y = self.block(self.block(x, piece.cv1), piece.cv2)
+        return self.add("Add", [x, y]) if piece.add else y
+
+    def attention(self, x: str, layer) -> str:
+        """多头自注意力，位置信息由一个深度卷积给。"""
+        heads, key, head = int(layer.num_heads), int(layer.key_dim), int(layer.head_dim)
+        flat = self.add("Reshape", [self.block(x, layer.qkv), self.constant(np.array([1, heads, 2 * key + head, -1], np.int64))])
+        q, k, v = self.add("Split", [flat, self.constant(np.array([key, key, head], np.int64))], 3, axis=2)
+        match = self.add("Mul", [self.add("MatMul", [self.add("Transpose", [q], perm=[0, 1, 3, 2]), k]), self.constant(np.array(layer.scale, np.float32))])
+        match = self.add("Transpose", [self.add("Softmax", [match], axis=-1)], perm=[0, 1, 3, 2])
+        shape = self.add("Shape", [x])
+        mixed = self.add("Reshape", [self.add("MatMul", [v, match]), shape])
+        return self.block(self.add("Add", [mixed, self.block(self.add("Reshape", [v, shape]), layer.pe)]), layer.proj)
+
+    def halves(self, x: str, layer) -> list[str]:
+        half = int(layer.c)
+        return self.add("Split", [self.block(x, layer.cv1), self.constant(np.array([half, half], np.int64))], 2, axis=1)
 
     def concat(self, parts: list[str]) -> str:
         return self.add("Concat", parts, axis=1)
@@ -125,13 +153,18 @@ class _Graph:
         kind = layer.kind()
         if kind == "Conv":
             return self.block(x, layer)
-        if kind == "C2f":
-            half = int(layer.c)
-            parts = self.add("Split", [self.block(x, layer.cv1), self.constant(np.array([half, half], np.int64))], 2, axis=1)
+        if kind in ("C2f", "C3k2"):
+            parts = self.halves(x, layer)
             for piece in layer.m._modules.values():
-                y = self.block(self.block(parts[-1], piece.cv1), piece.cv2)
-                parts.append(self.add("Add", [parts[-1], y]) if piece.add else y)
+                parts.append(self.bottleneck(parts[-1], piece))
             return self.block(self.concat(parts), layer.cv2)
+        if kind == "C2PSA":
+            left, y = self.halves(x, layer)
+            for piece in layer.m._modules.values():
+                y = self.add("Add", [y, self.attention(y, piece.attn)])
+                feed = piece.ffn._modules
+                y = self.add("Add", [y, self.block(self.block(y, feed["0"]), feed["1"])])
+            return self.block(self.concat([left, y]), layer.cv2)
         if kind == "SPPF":
             size = layer.m.kernel_size
             size = int(size[0] if isinstance(size, tuple) else size)
@@ -150,30 +183,52 @@ class _Graph:
     def branch(self, x: str, layers) -> str:
         """分割头里的一支：若干个卷积块，最后一层是普通卷积。"""
         for item in layers._modules.values():
-            x = self.block(x, item) if item.kind() == "Conv" else self.conv(x, item)
+            kind = item.kind()
+            x = self.branch(x, item) if kind == "Sequential" else self.block(x, item) if kind in ("Conv", "DWConv") else self.conv(x, item)
         return x
 
 
-def convert(source: Path, target: Path) -> None:
-    """官方 .pt → ONNX（单精度，输入边长是 32 的倍数即可）。"""
+def _words(found, head) -> dict[str, np.ndarray]:
+    """YOLOE 的词表：names 4585 个词；每个尺度一组 weight、bias，特征乘上去就是每个词的分数。"""
+    names = found.names
+    out = {"names": np.array([str(names[k]) for k in range(len(names))])}
+    for k, level in enumerate(head.lrpc._modules.values()):
+        out[f"weight{k}"] = np.asarray(level.vocab.weight, np.float16).reshape(len(names), -1)
+        out[f"bias{k}"] = np.asarray(level.vocab.bias, np.float32)
+    return out
+
+
+def convert(source: Path, target: Path, words: Path | None = None) -> None:
+    """官方 .pt → ONNX（单精度，输入边长是 32 的倍数即可）。words：YOLOE 的词表存到哪里（.npz）。"""
     from onnx import TensorProto, checker, helper, save
 
-    layers = list(read(source).model._modules.values())
+    found = read(source)
+    layers = list(found.model._modules.values())
     graph = _Graph()
     outputs: list[str] = []
     x = "images"
     for number, layer in enumerate(layers):
         origin = layer.f
         x = [x if k == -1 else outputs[k] for k in origin] if isinstance(origin, list) else (x if origin == -1 else outputs[origin])
-        if layer.kind() != "Segment":
+        if layer.kind() not in ("Segment", "YOLOESegment"):
             x = graph.layer(x, layer)
             outputs.append(x)
             continue
         named = {}
         for k, level in enumerate(x):
-            named[f"box{k}"] = graph.branch(level, layer.cv2._modules[str(k)])
-            named[f"score{k}"] = graph.branch(level, layer.cv3._modules[str(k)])
-            named[f"coef{k}"] = graph.branch(level, layer.cv4._modules[str(k)])
+            place, what = (graph.branch(level, branch._modules[str(k)]) for branch in (layer.cv2, layer.cv3))
+            if layer.kind() == "Segment":
+                named[f"box{k}"], named[f"score{k}"] = place, what
+                named[f"coef{k}"] = graph.branch(level, layer.cv4._modules[str(k)])
+                continue
+            open_ended = layer.lrpc._modules[str(k)]  # 不给提示词时用的头：先看有没有东西，再去词表里找名字
+            named[f"box{k}"] = graph.conv(place, open_ended.loc)
+            named[f"feat{k}"] = what
+            if open_ended.enabled:
+                named[f"seen{k}"] = graph.conv(what, open_ended.pf)
+            named[f"coef{k}"] = graph.branch(level, layer.cv5._modules[str(k)])
+        if words is not None:
+            np.savez_compressed(words, **_words(found, layer))
         proto = layer.proto
         named["proto"] = graph.block(graph.block(graph.conv(graph.block(x[0], proto.cv1), proto.upsample), proto.cv2), proto.cv3)
         if number != len(layers) - 1:
@@ -182,7 +237,7 @@ def convert(source: Path, target: Path) -> None:
             graph.nodes.append(helper.make_node("Identity", [value], [name]))
         shape = [1, None, None, None]
         model = helper.make_model(
-            helper.make_graph(graph.nodes, "fastsam", [helper.make_tensor_value_info("images", TensorProto.FLOAT, [1, 3, "height", "width"])],
+            helper.make_graph(graph.nodes, "yolo-seg", [helper.make_tensor_value_info("images", TensorProto.FLOAT, [1, 3, "height", "width"])],
                               [helper.make_tensor_value_info(name, TensorProto.FLOAT, shape) for name in named], graph.constants),
             opset_imports=[helper.make_opsetid("", 17)], producer_name="photo2vector")
         model.ir_version = 8

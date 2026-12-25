@@ -13,7 +13,8 @@ extract 与 run_metrics.py 用同一串管线调用（阶段一、阶段二、st
 draw 只接受绘制层参数（配色、几何、描线、显示开关），给提取层参数会报错；没给的绘制参数沿用场景里存的。
 --ref 给一张喜欢的插画：取出它主要的几种颜色，画面里的颜色往这几种上靠（只换颜色，见 backend/stage3/grade.py）。
 --like 给一张喜欢的插画：照它的画法重画——只用它那几种颜色，按它的配比、反差、刀法和描线（见 backend/stage3/inks.py）。
---sketch 照一份草稿画（可选，研究分支）：草稿是一小段文字，从远到近写着画面里有什么、在哪、什么形状，格式见 backend/stage3/sketch.py 的 check；
+--stage3 sketch=1 先认东西再画：用两个小模型在本地写一份草稿（可选，要先下载模型，见 backend/find_things.py；缺了会说明，照常画），存进场景。
+--sketch 改用别处来的草稿（云端模型写的、手写的）：一小段文字，从远到近写着画面里有什么、在哪、什么形状，格式见 backend/stage3/sketch.py 的 check；
 可以和 --ref、--like 一起用。
 场景文件格式见 backend/stage3/scene.py。"""
 
@@ -37,6 +38,7 @@ def _kv(items: list[str] | None) -> dict:
 def cmd_extract(args) -> int:
     import closeup
     import find_faces
+    import local_sketch
     import segment_objects
     import stage3
     from pipeline import get_diagnosis, load_rgb, run_phase1
@@ -86,6 +88,11 @@ def cmd_extract(args) -> int:
         print(f"重点区域 {count} 个（给了 {len(boxes)} 个框；太大或太小的略去）")
     if note["status"] != "off":
         print(closeup.describe_faces(closeup.report_faces(note, scene)), file=sys.stderr if note["status"] == "unavailable" else sys.stdout)
+    plan, note = local_sketch.for_params(rgb, params)
+    if plan is not None:
+        scene = {**scene, "sketch": plan}
+    if note["status"] != "off":
+        print(local_sketch.describe(note), file=sys.stderr if note["status"] == "unavailable" else sys.stdout)
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     stage3.save_scene(scene, args.out)
     print(f"场景已存 {args.out}（{Path(args.out).stat().st_size / 1e6:.1f} MB），全程 {time.perf_counter() - started:.1f} 秒，"

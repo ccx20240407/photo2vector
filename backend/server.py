@@ -22,6 +22,7 @@ from pipeline import StageCache, get_diagnosis, load_rgb, public_diagnosis, resi
 from presets import ROOT, merge_params, preset_payloads, workbench_samples
 import closeup
 import find_faces
+import local_sketch
 import segment_objects
 import stage3
 from stage2 import parse_params as parse_stage2_params
@@ -94,6 +95,13 @@ _STAGE3_CONTROLS = [
         "requires": {"palette_mode": ["design"]},
     },
     {
+        "key": "sketch", "label": "先认东西再画（实验）", "kind": "toggle",
+        "hint": "先用两个很小的模型（共 60 MB，只用 CPU，每张约半秒）认出画面里有什么，写成一份草稿，再由原来的算法照着画：碎块并成大块，"
+                "挨着的两样黑的分得开，脸上画简单的眉、眼、嘴，导出的 SVG 一样东西一个图层。照片不会发出去。"
+                "打开后，重点区域、概括、理边这些不再起作用。默认关闭。",
+        "requires": {"preset": ["illustration", "flat", "poster"], "photo_detail": [0]},
+    },
+    {
         "key": "photo_detail", "label": "照片细节档", "kind": "toggle",
         "hint": "保留照片中的更多色面，导出的可编辑色块会更多。勾线平涂使用阶段二笔画，无线平涂仍不描线。",
         "requires": {"preset": ["illustration", "flat"]},
@@ -102,12 +110,12 @@ _STAGE3_CONTROLS = [
         "key": "gen_level", "label": "概括程度", "kind": "range", "step": 0.05,
         "hint": "在分好的色块上再画一遍，并成更大的块。越大，块越少、轮廓越简单；0 关闭，就是无线平涂的底稿。"
                 "压着线稿的边、分得清的两样东西最后才并，没有线稿的明暗过渡先并。",
-        "requires": {"palette_mode": ["design"]},
+        "requires": {"sketch": [0], "palette_mode": ["design"]},
     },
     {
         "key": "gen_tones", "label": "明暗档数", "kind": "range", "step": 1, "max": 3,
         "hint": "概括时每样东西最多用几档明暗：1 只有一个底色，2 是底色加阴影。概括程度为 0 时不起作用。",
-        "requires": {"palette_mode": ["design"]},
+        "requires": {"sketch": [0], "palette_mode": ["design"]},
     },
     {
         "key": "geo_fit", "label": "规整轮廓", "kind": "toggle",
@@ -118,19 +126,19 @@ _STAGE3_CONTROLS = [
         "key": "gen_neat", "label": "理边", "kind": "toggle",
         "hint": "去掉边缘上一两个像素宽的碎条，把没有真实边缘的明暗交界抹顺。不并块，颜色不变。"
                 "概括程度大于 0 时自带这一步。",
-        "requires": {"palette_mode": ["design"]},
+        "requires": {"sketch": [0], "palette_mode": ["design"]},
     },
     {
         "key": "gen_spots", "label": "收碎斑", "kind": "range", "step": 0.05,
         "hint": "卷发、格子布、石头、毛绒这类有纹理的地方，常被切成一片迷彩似的碎块。越大，收成的块越大；0 关闭。"
                 "边缘清楚的（牙、眼镜、栏杆）和不碎的地方不动，颜色从原来那几块里挑。",
-        "requires": {"palette_mode": ["design"]},
+        "requires": {"sketch": [0], "palette_mode": ["design"]},
     },
     {
         "key": "gen_shade", "label": "重切明暗", "kind": "range", "step": 0.05,
         "hint": "每样东西只留一个底色加干脆的一两刀影子：里面没有清楚边缘的明暗块全部丢掉，按大的受光面重切。越大，丢掉的越多；0 关闭。"
                 "胡子、牙齿、眼睛这种有清楚边的，和脸上零星几处高光不动。概括程度大于 0 时不起作用。",
-        "requires": {"palette_mode": ["design"]},
+        "requires": {"sketch": [0], "palette_mode": ["design"]},
     },
     {
         "key": "gen_blade", "label": "直刀", "kind": "range", "step": 0.1,
@@ -148,7 +156,7 @@ _STAGE3_CONTROLS = [
         "hint": "用两个小模型（共 3 MB，只用 CPU）找到画面里的脸和眉、眼、唇的位置，不用手画框：每张脸自动放大，皮肤理成一块底色加至多一块阴影，"
                 "眉、眼、鼻、唇用几块干净的形状画出来，自成一组，照样能编辑。看不清的不画：墨镜后面的眼睛、口罩后面的嘴、全侧脸、太小的脸。"
                 "第一次打开每张脸多算约五秒。默认关闭。",
-        "requires": {"preset": ["illustration", "flat", "poster"], "photo_detail": [0]},
+        "requires": {"sketch": [0], "preset": ["illustration", "flat", "poster"], "photo_detail": [0]},
     },
     {
         "key": "grade_vivid", "label": "提纯", "kind": "range", "step": 0.1,
@@ -203,7 +211,7 @@ _STAGE3_CONTROLS = [
         "hint": "天空、墙面、桌面这类缓渐变上没有真实边缘的色带并成一块，小而与周围差不多的杂斑也并掉；"
                 "数值是并后的颜色最多偏离原来几块的颜色多少（OKLab 色差）。调大更平、色块更少，颜色更概括；0 关闭。"
                 "只改绘制，不必重新提取。",
-        "requires": {"partition_mode": ["tone", "auto"]},
+        "requires": {"sketch": [0], "partition_mode": ["tone", "auto"]},
     },
     {
         "key": "gradients", "label": "连续光照渐变组数", "kind": "range", "step": 1, "advanced": True,
@@ -245,10 +253,12 @@ _STAGE3_CONTROLS = [
     {
         "key": "tidy_scale", "label": "轮廓光滑度", "kind": "range", "step": 0.5, "max": 12,
         "hint": "抹平锯齿状轮廓的力度。越大越光滑，形状离原图也越远；0 不处理。",
+        "requires": {"sketch": [0]},
     },
     {
         "key": "geo_scale", "label": "轮廓概括度", "kind": "range", "step": 0.1,
         "hint": "色块边界的概括尺度（长边 1024 时的像素）。越大，轮廓越规整、越几何；0 保持原样。",
+        "requires": {"sketch": [0]},
     },
     {
         "key": "palette_mode", "label": "配色", "kind": "choice",
@@ -324,8 +334,8 @@ _STAGE3_CONTROLS = [
 
 
 def _missing(key: str) -> str:
-    """靠模型的开关（分物体、自动画脸）现在能不能用；不能用时写明缺什么。"""
-    checks = {"objects": segment_objects.status, "faces": find_faces.status}
+    """靠模型的开关（分物体、自动画脸、先认东西再画）现在能不能用；不能用时写明缺什么。"""
+    checks = {"objects": segment_objects.status, "faces": find_faces.status, "sketch": local_sketch.status}
     state = checks[key]() if key in checks else {"ready": True}
     return "" if state["ready"] else f"现在用不了，打开也不起作用：{state['reason']}"
 
@@ -812,12 +822,18 @@ def illustrate_api(body: IllustrateBody):
         if body.focus or faces:
             scene = closeup.add_focus(scene, rgb, body.focus, user3, stage2=stage2_params, objects=objects, faces=faces)
         focus_ms = (time.perf_counter() - focus_started) * 1000.0 if body.focus or faces else 0.0
+        # 先认东西再画（可选）：本地写一份草稿挂到场景上；没开、或缺模型时为 None，说明写进返回值
+        sketch_started = time.perf_counter()
+        plan, sketch_note = local_sketch.for_params(rgb, user3)
+        if plan is not None:
+            scene = {**scene, "sketch": plan}
+        sketch_ms = (time.perf_counter() - sketch_started) * 1000.0 if plan is not None else 0.0
         # 场景里的绘制层参数是提取时那套预设的默认值，这里把当前的整套绘制参数都传给 draw
         draw_started = time.perf_counter()
         illustrated = run_draw(scene, {name: user3[name] for name in DRAW_KEYS})
         draw_ms = (time.perf_counter() - draw_started) * 1000.0
         illustrated["params"] = user3
-        illustrated["illustration_stats"]["stage3_ms"] = round(extract_ms + focus_ms + draw_ms, 2)
+        illustrated["illustration_stats"]["stage3_ms"] = round(extract_ms + focus_ms + sketch_ms + draw_ms, 2)
         filename = _illustration_filename(body.image_id)
         svg_blob = json.dumps(
             {"src": key, "paths": paths_key, "stage3": user3, "focus": body.focus},
@@ -851,11 +867,12 @@ def illustrate_api(body: IllustrateBody):
         "size": illustrated["size"],
         "timings_ms": {
             **illustrated["timings_ms"],
-            "stage3": round(extract_ms + focus_ms + draw_ms, 2),
+            "stage3": round(extract_ms + focus_ms + sketch_ms + draw_ms, 2),
             "stage2": round(stage2_ms, 2),
             "phase1": round(phase_ms, 2),
             "extract": round(extract_ms, 2),
             "focus": round(focus_ms, 2),
+            "sketch": round(sketch_ms, 2),
             "draw": round(draw_ms, 2),
         },
         "cache": {"phase1": phase_ms == 0.0, **illustrated["cache"], "scene": extract_ms == 0.0},
@@ -870,6 +887,8 @@ def illustrate_api(body: IllustrateBody):
         "objects": objects_note,
         # 自动画脸：off / used（找到几张、画了几张）/ unavailable（带原因），见 closeup.report_faces；said 是一句话版本
         "faces": {**(faces_report := closeup.report_faces(faces_note, scene)), "said": closeup.describe_faces(faces_report)},
+        # 先认东西再画：off / used（几样东西、几张脸、耗时）/ unavailable（带原因），见 local_sketch.for_params
+        "sketch": {**sketch_note, "said": local_sketch.describe(sketch_note)},
         # 每个重点框怎么样了，与请求里的 focus 同序，见 closeup.report
         "focus": closeup.report(body.focus, scene, illustrated["illustration_stats"]),
     }

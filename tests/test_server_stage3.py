@@ -175,3 +175,29 @@ def test_flat_preset_redraws_from_the_illustration_scene(runs):
     assert flat["layers"]["extract"]["ran"] is False
     assert flat["illustration_stats"]["stroke_paths"] == 0
     assert flat["svg_text"] != runs[0]["svg_text"]
+
+
+def test_sketch_switch_is_reported_and_falls_back(monkeypatch):
+    import find_things
+    import local_sketch
+
+    plain = _illustrate({"preset": "flat"})
+    assert plain["sketch"] == {"status": "off", "said": ""}
+
+    def absent(_rgb):
+        raise find_things.Unavailable("没有模型文件")
+
+    monkeypatch.setattr(local_sketch, "write", absent)
+    missing = _illustrate({"preset": "flat", "sketch": 1})
+    assert missing["sketch"]["status"] == "unavailable" and "没有模型文件" in missing["sketch"]["said"]
+    assert missing["svg_text"] == plain["svg_text"]  # 用不了就照常画
+
+    plan = {"w": 100, "h": 100, "things": [
+        {"name": "底", "color": "#40d0c8", "fill": "auto", "kind": "straight", "polys": [[[0, 0], [100, 0], [100, 100], [0, 100]]]},
+        {"name": "球", "color": "#cc3333", "fill": "flat", "kind": "ellipse", "polys": [[[50, 30], [70, 50], [50, 70], [30, 50]]]}]}
+    monkeypatch.setattr(local_sketch, "write", lambda _rgb: (plan, {"things": 2, "found": 1, "faces": None, "ms": 5}))
+    drawn = _illustrate({"preset": "flat", "sketch": 1})
+    assert drawn["sketch"]["status"] == "used" and "2 样东西" in drawn["sketch"]["said"]
+    assert '<g id="底">' in drawn["svg_text"] and '<g id="球">' in drawn["svg_text"]
+    controls = {item["key"]: item for item in server.stage3_meta()["params"]}
+    assert controls["sketch"]["kind"] == "toggle" and controls["gen_shade"]["requires"]["sketch"] == [0]

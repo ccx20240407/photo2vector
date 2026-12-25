@@ -4,14 +4,14 @@
 看得更细，是不知道看到的是什么：暗处的头盔、手臂、披风粘成一块，边缘上根本没有线索。草稿补的就是这一样。
 
 草稿只是一小段文字（check 说明格式）：从最远到最近，每样东西一个名字、一种主色、几个点的轮廓。它从哪里来都行——
-backend/write_sketch.py 请多模态模型写的、手写的、别的软件导出的；这里不碰模型，全部是传统的图像处理：
+backend/local_sketch.py 用小模型在本地写的、云端模型写的、手写的；这里不碰模型，全部是传统的图像处理：
 
 1. 连线（_trace）：把点连成顺滑的曲线，明显的转角留尖；直边的、椭圆的、细线各按各的画。
 2. 对准（_fit）：草稿的坐标是目测的，会偏几个像素到十几个像素。每条轮廓沿法线方向找照片上真正的分界（里外颜色分得开、
    那里又有边），整条一起定（动态规划），只许整段缓缓地挪，不许跟着毛边拐；直边仍是直边，椭圆仍是椭圆。看不出分界的
    地方（暗处、同色的两样东西）不动，听草稿的。
 3. 叠放（_stack）：后面的盖住前面的，每个像素归最上面的那样东西；挤剩下的细条归旁边。
-4. 上色（_colors）：shade 的按照片的受光切成亮暗两档（shading.cut），pattern 的里面照原来的分区来；颜色从照片里取，
+4. 上色（_pieces、_colors）：shade 的按照片的受光切成亮暗两档（shading.cut），pattern 的里面照原来的分区来，auto 的只留边缘清楚的；颜色从照片里取，
    草稿写的主色只用来认是哪一种（免得取到背景、影子、反光）。
 
 出来的是一份普通的分区，之后照常配色、照参考图派墨、定轮廓。"""
@@ -45,8 +45,8 @@ UNDER = {"gen_neat": 1, "gen_spots": 0.8, "gen_shade": 0.8}
 
 EXTRA = 3  # 分色在 pal_colors 之上最多再加几种颜色
 
-FILLS = ("flat", "shade", "pattern")
-KINDS = ("smooth", "straight", "ellipse", "line")
+FILLS = ("flat", "shade", "pattern", "auto")
+KINDS = ("smooth", "straight", "ellipse", "line", "fixed")
 
 _MOST_THINGS, _MOST_POINTS = 120, 8000  # 草稿再大就不是草稿了
 _NAME = 24  # 名字最多几个字
@@ -78,6 +78,9 @@ _NEAR = 0.07  # 同一种颜色：差不到这么多
 _HINT_TINT, _HINT_LIGHT = 0.07, 0.30  # 离草稿写的主色多远还算：色味、明度（照片里有明暗，明度放得宽）
 _TRUST = 0.16  # 照片里找不到这么近的颜色：就用草稿写的
 _PATTERN = 0.0004  # 花样里的一块至少占画面这么多
+_INNER, _INNER_TINT = 1.0, 0.08  # auto：同一样东西里，强度（边缘证据 × 明度差的影响，同 shading.py）不到前者、色味差不到后者的分界不算数
+_INSIDE = 0.6  # auto：一样东西里边缘清楚的两处，是两样东西的把握
+_BIT, _LOUD = 0.0004, 0.16  # auto：不到画面这么多的一块，和旁边差不到后者的归旁边
 _APART = 0.055  # 分色：挨着的两样东西的颜色至少差这么多（OKLab）
 _LIFTS = (0.03, -0.03, 0.05, -0.05, 0.07, -0.07, 0.09, -0.09, 0.12, -0.12)  # 可以调亮、调暗这么多
 _MEET, _STRAY = 1.0, 6.0  # 没分开的代价（按共有的边占自己周长的比例算）；调一点的代价（每一份明度）
@@ -97,8 +100,9 @@ def check(given) -> dict:
     """外面来的草稿 → 规整好的草稿；认不出来的抛 ValueError，说明哪里不对。
 
     {"w": 宽, "h": 高, "things": [{"name", "color", "fill", "kind", "width", "polys"}, …]}，从最远到最近：
-    name 名字；color 主色 #rrggbb（可以没有）；fill：flat 一个颜色、shade 分亮暗两档、pattern 里面照原来的分区；
-    kind：smooth 弯的、straight 直边的、ellipse 椭圆（两条轴的四个端点，绕一圈）、line 细线（中线上的点，width 是线宽）；
+    name 名字；color 主色 #rrggbb（可以没有）；fill：flat 一个颜色、shade 分亮暗两档、pattern 里面照原来的分区、
+    auto 里面边缘清楚的块留着，含糊的并起来再分亮暗（不知道里面还有什么的时候用，草稿没写到的东西不会丢）；
+    kind：smooth 弯的、straight 直边的、ellipse 椭圆（两条轴的四个端点，绕一圈）、line 细线（中线上的点，width 是线宽）、fixed 已经量准的（点很密，原样画，不对准也不跟边）；
     polys 一个或几个形状，每个是一串 [x, y]，坐标是 w × h 的像素。given 可以是解析好的 JSON，也可以是一段文字
     （模型常在前后加几句话或 ``` 围栏，取其中的 JSON）。当成不可信的数据：名字只留可见的字，数字只要有限的，太大的不收。"""
     if isinstance(given, (bytes, bytearray)):
@@ -204,6 +208,8 @@ def _trace(plan: dict, size: tuple[int, int]) -> list[dict]:
                 curve = _ellipse(p)
             elif kind == "line":
                 curve = _ribbon(_through(p, False), thing["width"] * float(scale.mean()))
+            elif kind == "fixed":
+                curve = _straight(p)[0]
             elif kind == "straight" or len(p) == 3:
                 kind = "straight"
                 curve, corners = _straight(p)
@@ -323,7 +329,7 @@ def _read(image: np.ndarray, points: np.ndarray, nearest: bool = False) -> np.nd
 def _fit_one(shape: dict, me: int, rank: np.ndarray, thing: np.ndarray, look: np.ndarray, reach: int) -> dict:
     curve = shape["curve"]
     height, width = rank.shape
-    if len(curve) < 8:
+    if len(curve) < 8 or shape["kind"] == "fixed":
         return shape
     normal = _normals(curve)
     inside, outside = (_read(rank.astype(np.float32), curve + side * normal, True).astype(np.int64) for side in (-2.5, 2.5))
@@ -507,15 +513,20 @@ def _swept(owner: np.ndarray) -> np.ndarray:
     return owner
 
 
-def _follow(owner: np.ndarray, cells: np.ndarray, lab: np.ndarray, plan: dict, amount: float) -> np.ndarray:
+def _clearness(cells: np.ndarray, lab: np.ndarray) -> np.ndarray:
+    """原来那些块的边界清不清楚（tidy.arc_evidence），落在边界两侧的像素上。"""
+    from stage3.redraw import _edge_map
+
+    return np.minimum(_edge_map(cells, lab, lambda item: item), 6.0)
+
+
+def _follow(owner: np.ndarray, cells: np.ndarray, lab: np.ndarray, plan: dict, amount: float, evidence: np.ndarray | None = None) -> np.ndarray:
     """跟边：边缘清楚的地方听照片的，看不清的地方才听草稿的。
 
     cells 是原来从照片上切出来的块：一块里面颜色是匀的，没有边；块与块之间才有边。草稿的轮廓从一块中间穿过去，这一刀照片上
     没有依据。这一块颜色明明是甲的，却有一截划给了乙，而且这一截和乙的其余部分之间照片上有清楚的边——那就是草稿画偏了
     （白色的爆炸星少画了几个尖），整截还给甲。边不清楚的（同色的头发和脸、暗处粘在一起的手臂和披风）照旧听草稿的。"""
     from skimage.measure import label as label_parts
-
-    from stage3.redraw import _edge_map
 
     if amount <= 0:
         return owner
@@ -539,7 +550,7 @@ def _follow(owner: np.ndarray, cells: np.ndarray, lab: np.ndarray, plan: dict, a
     if not astray.any():
         return owner
     # 这一截和同一样东西里别的块之间的边清不清楚
-    evidence = np.minimum(_edge_map(cells, lab, lambda item: item), 6.0)
+    evidence = _clearness(cells, lab) if evidence is None else evidence
     length, strength = np.zeros(total), np.zeros(total)
     for at, to in ((np.s_[:, :-1], np.s_[:, 1:]), (np.s_[:-1], np.s_[1:])):
         edge = (cells[at] != cells[to]) & (owner[at] == owner[to])
@@ -559,7 +570,7 @@ def _follow(owner: np.ndarray, cells: np.ndarray, lab: np.ndarray, plan: dict, a
     gain = off[row, whose] - off[row, main]
     # 形状说得很明白的，对准过就比照片的毛边准：椭圆、细线、小的直边形状（十字、口袋）不改，大的直边形状只改画偏了的一整截
     exact = np.array([thing["kind"] != "smooth" for thing in plan["things"]])
-    firm = np.array([thing["kind"] in ("ellipse", "line") for thing in plan["things"]]) | exact & (np.bincount(whose, area, count) < _SMALL * owner.size)
+    firm = np.array([thing["kind"] in ("ellipse", "line", "fixed") for thing in plan["things"]]) | exact & (np.bincount(whose, area, count) < _SMALL * owner.size)
     motley = np.array([thing["fill"] == "pattern" for thing in plan["things"]])  # 花的东西里什么颜色都有：颜色不像它，不说明不是它的
     wrong = (gain > _BETTER) & (clear * amount >= _VISIBLE) & (length >= 0.5 * np.sqrt(area)) & ~motley[whose] & ~firm[whose] & ~firm[main]
     loose = (gain > -_BETTER) & (deep <= _SKIN * max(owner.shape) / 1024.0) & ~exact[whose] & ~exact[main]
@@ -614,20 +625,24 @@ def partition(scene: dict, source: dict, params: dict) -> dict:
     if lab.shape[:2] != (height, width):
         lab = cv2.resize(lab, (width, height), interpolation=cv2.INTER_AREA)
     shapes = _fit(_trace(plan, (width, height)), lab, float(params.get("sk_fit", 1.0)))
-    owner = _follow(_stack(shapes, (height, width)), np.asarray(source["labels"]), lab, plan, float(params.get("sk_follow", 1.0)))
+    cells, follow = np.asarray(source["labels"]), float(params.get("sk_follow", 1.0))
+    evidence = _clearness(cells, lab) if follow > 0 or any(thing["fill"] == "auto" for thing in plan["things"]) else None
+    owner = _follow(_stack(shapes, (height, width)), cells, lab, plan, follow, evidence)
     labels = np.full((height, width), -1, np.int64)
     fill: list[np.ndarray] = []
     whose: list[int] = []
+    kin: list[tuple[int, int]] = []  # (哪样东西, 里面的哪一处)：同一处的几片只差明暗
     for k, box in enumerate(find_objects(owner + 1)):
         if box is None:
             continue
         mask = owner[box] == k
         thing = plan["things"][k]
-        pieces = _pieces(thing, mask, lab[box], np.asarray(source["labels"])[box], max(height, width), float(params.get("gen_blade", 0.0)))
-        for where, color in _colors(thing, mask, pieces, lab, box):
+        pieces, groups = _pieces(thing, mask, lab[box], cells[box], None if evidence is None else evidence[box], max(height, width), float(params.get("gen_blade", 0.0)))
+        for part, where, color in _colors(thing, mask, pieces, lab, box):
             labels[box][where] = len(fill)
             fill.append(color)
             whose.append(k)
+            kin.append((k, int(groups[part])))
     count = len(fill)
     area = np.bincount(labels.ravel(), minlength=count).astype(np.float64)
     colors = np.array(fill)
@@ -635,7 +650,7 @@ def partition(scene: dict, source: dict, params: dict) -> dict:
     hexes = [lab_to_hex(color) for color in colors]
     regions = [{"id": i, "kind": "material", "material": i, "shade_level": 0, "layer": "base", "parent": -1, "detail_level": 0,
                 "area": float(area[i]), "lab": [round(float(v), 4) for v in colors[i]], "hex": hexes[i]} for i in range(count)]
-    extraction = {**(source.get("extraction") or {}), "regions": regions, "boundaries": _boundaries(labels, np.array(whose)),
+    extraction = {**(source.get("extraction") or {}), "regions": regions, "boundaries": _boundaries(labels, np.array(whose), [sorted(set(kin)).index(item) for item in kin]),
                   "materials": len(set(whose)), "shade_parts": count - len(set(whose)), "details": 0}
     extraction.pop("cues", None)
     return {**source, "labels": labels.astype(np.int32), "fill": colors.astype(np.float32), "mean": colors.astype(np.float32), "area": area,
@@ -667,9 +682,8 @@ def set_apart(designed: dict, source: dict, most: int) -> dict:
             near[r].append((s, item["length"]))
 
     def cost(r: int, color: np.ndarray) -> float:
-        """这一片用这种颜色：没分开的、明暗颠倒的，加上离配好的颜色多远。"""
-        off = color - base[r]
-        total = _STRAY * math.hypot(off[0], _TINTED * float(np.hypot(off[1], off[2])))
+        """这一片用这种颜色：没分开的、明暗颠倒的，加上离它该有的颜色（配好的，或者照片上的）多远。"""
+        total = _STRAY * min(math.hypot(off[0], _TINTED * float(np.hypot(off[1], off[2]))) for off in (color - base[r], color - own[r]))
         for s, length in near[r]:
             other, step = colors[now[s]], own[r, 0] - own[s, 0]
             if thing[s] == thing[r]:
@@ -687,7 +701,8 @@ def set_apart(designed: dict, source: dict, most: int) -> dict:
         for _ in range(4):
             moved = False
             for r in alive:
-                able = [k for k in range(len(colors)) if np.linalg.norm(colors[k] - base[r]) <= _FAR and np.hypot(*(colors[k] - base[r])[1:]) <= _SAME_TINT]
+                able = [k for k in range(len(colors)) if any(np.linalg.norm(colors[k] - want) <= _FAR and np.hypot(*(colors[k] - want)[1:]) <= _SAME_TINT
+                                                             for want in (base[r], own[r]))]
                 k = min(able, key=lambda k: (cost(r, colors[k]), k))
                 if cost(r, colors[k]) < cost(r, colors[now[r]]) - 1e-9:
                     now[r], moved = k, True
@@ -702,9 +717,10 @@ def set_apart(designed: dict, source: dict, most: int) -> dict:
             before = cost(r, colors[now[r]])
             if before < best[0]:
                 continue
-            for lift in _LIFTS:
-                light = float(np.clip(base[r, 0] + lift, 0.08, 0.985))
-                fresh = np.array([light, *(base[r, 1:] * (light / max(base[r, 0], 0.05)) ** 0.5)])
+            # 先试照片上自己的颜色：小小的嘴唇配色时常被并成肤色，用回原来的就分开了
+            for start, lift in ((own[r], 0.0), *((base[r], lift) for lift in _LIFTS)):
+                light = float(np.clip(start[0] + lift, 0.08, 0.985))
+                fresh = np.array([light, *(start[1:] * (light / max(start[0], 0.05)) ** 0.5)])
                 gain = before - cost(r, fresh)
                 if gain > best[0] + 1e-9:
                     best = (gain, r, fresh)
@@ -728,13 +744,16 @@ def layered(shapes: list[dict], partition: dict, plan: dict) -> list[dict]:
     return [{**shape, "layer": names[int(thing[shape["region"]])]} for shape in shapes]
 
 
-def _pieces(thing: dict, mask: np.ndarray, lab: np.ndarray, source: np.ndarray, long_side: int, blade: float) -> np.ndarray:
-    """这样东西里面怎么分：从 1 起编号，外面是 0。"""
+def _pieces(thing: dict, mask: np.ndarray, lab: np.ndarray, source: np.ndarray, evidence: np.ndarray | None, long_side: int, blade: float) -> tuple[np.ndarray, np.ndarray]:
+    """这样东西里面怎么分：(从 1 起编号，外面是 0；每一片属于里面的哪一处，同一处的几片只差明暗)。"""
     from skimage.measure import label as label_parts
 
     if thing["fill"] == "shade":
         islands = int(label_parts(mask, connectivity=1).max())
-        return shading.cut(lab[..., 0], mask, long_side, blade, islands + _TONES - 1)
+        tones = shading.cut(lab[..., 0], mask, long_side, blade, islands + _TONES - 1)
+        return tones, np.zeros(int(tones.max()) + 1, np.int64)
+    if thing["fill"] == "auto":
+        return _sorted_out(mask, lab, source, evidence, long_side, blade)
     if thing["fill"] == "pattern":
         inner = np.where(mask, source, -1)
         parts = label_parts(inner, connectivity=1, background=-1)
@@ -746,12 +765,84 @@ def _pieces(thing: dict, mask: np.ndarray, lab: np.ndarray, source: np.ndarray, 
             if lost.any():
                 at = distance_transform_edt(~(mask & ~lost), return_distances=False, return_indices=True)
                 parts = np.where(mask, parts[tuple(at)], 0)
-            return parts
-    return label_parts(mask, connectivity=1)
+            return parts, np.arange(int(parts.max()) + 1)
+    parts = label_parts(mask, connectivity=1)
+    return parts, np.zeros(int(parts.max()) + 1, np.int64)
 
 
-def _colors(thing: dict, mask: np.ndarray, pieces: np.ndarray, lab: np.ndarray, box) -> list[tuple[np.ndarray, np.ndarray]]:
-    """每一片用什么颜色。贴着轮廓的一圈掺了旁边的颜色，不算。"""
+def _sorted_out(mask: np.ndarray, lab: np.ndarray, source: np.ndarray, evidence: np.ndarray, long_side: int, blade: float) -> tuple[np.ndarray, np.ndarray]:
+    """auto（返回值同 _pieces）：已经知道这一片是同一样东西，里面含糊的分界（光影、布纹）都不算数，从最弱的并起，每并一次按两组整体重算；
+    边缘清楚的（眼睛、扣子、草稿没写到的东西）留着。并起来的一组按大的受光面重切一两刀；零碎归给挨得最多的邻居。"""
+    from skimage.measure import label as label_parts
+
+    parts = label_parts(np.where(mask, source, -1), connectivity=1, background=-1)
+    count = int(parts.max()) + 1
+    flat = parts.ravel()
+    area = np.bincount(flat, minlength=count).astype(np.float64)
+    color = np.stack([np.bincount(flat, lab[..., k].ravel(), count) for k in range(3)], axis=1)
+    near: dict[int, dict[int, np.ndarray]] = {r: {} for r in range(1, count)}
+    keys, sharp = [], []
+    for at, to in ((np.s_[:, :-1], np.s_[:, 1:]), (np.s_[:-1], np.s_[1:])):
+        a, b = parts[at], parts[to]
+        edge = (a != b) & (a > 0) & (b > 0)
+        keys.append(np.minimum(a[edge], b[edge]).astype(np.int64) * count + np.maximum(a[edge], b[edge]))
+        sharp.append(np.maximum(evidence[at][edge], evidence[to][edge]))
+    pairs, index, length = np.unique(np.concatenate(keys), return_inverse=True, return_counts=True)
+    for key, n, total in zip(pairs.tolist(), length.tolist(), np.bincount(index.ravel(), np.concatenate(sharp), len(pairs)).tolist()):
+        a, b = divmod(key, count)
+        near[a][b] = near[b][a] = np.array([n, total])
+    root = np.arange(count)
+    least = _BIT * 0.75 * long_side * long_side
+
+    def step(r: int, s: int) -> tuple[float, float]:
+        p, q = color[r] / area[r], color[s] / area[s]
+        tint = np.hypot(*(p[1:] / max(p[0], 0.12) - q[1:] / max(q[0], 0.12)))
+        return near[r][s][1] / near[r][s][0] * math.sqrt(max(abs(p[0] - q[0]), 0.05) / 0.2), float(tint)
+
+    def unite(keep: int, gone: int) -> None:
+        area[keep] += area[gone]
+        color[keep] += color[gone]
+        root[root == gone] = keep
+        for other, item in near.pop(gone).items():
+            near[other].pop(gone, None)
+            if other != keep:
+                near[keep][other] = near[other][keep] = near[keep].get(other, 0.0) + item
+
+    while True:
+        best = None
+        for r, around in near.items():
+            for s in around:
+                if r < s:
+                    strength, tint = step(r, s)
+                    if tint < _INNER_TINT and strength < _INNER and (best is None or strength < best[0]):
+                        best = (strength, r, s)
+        if best is None:
+            break
+        unite(*best[1:])
+    for r in sorted(near, key=lambda r: area[r]):  # 零碎：太小、又不扎眼的
+        if r not in near or not near[r]:
+            continue
+        s = max(near[r], key=lambda s: near[r][s][0])
+        loud = float(np.linalg.norm((color[r] / area[r] - color[s] / area[s]) * [1.0, 1.5, 1.5]))
+        if area[r] < least and (loud < _LOUD or area[r] < 0.2 * least):
+            unite(s, r)
+    group = root[parts]
+    out = np.zeros(mask.shape, np.int32)
+    spots = [0]
+    for r in np.unique(group[mask]).tolist():
+        where = group == r
+        members = np.flatnonzero(root[1:] == r) + 1
+        size = np.bincount(flat, minlength=count)[members]
+        # 一整块底色加零星几处的，本来就是插画的样子，不切；几块势均力敌的才按受光面重切（同 shading.py）
+        cut = shading.cut(lab[..., 0], where, long_side, blade, int(label_parts(where, connectivity=1).max()) + _TONES - 1) \
+            if len(members) > 1 and size.max() < 0.8 * size.sum() else label_parts(where, connectivity=1)
+        out[where] = (cut + len(spots) - 1)[where]
+        spots += [r] * int(cut.max())
+    return out, np.array(spots)
+
+
+def _colors(thing: dict, mask: np.ndarray, pieces: np.ndarray, lab: np.ndarray, box) -> list[tuple[int, np.ndarray, np.ndarray]]:
+    """每一片（编号、在哪）用什么颜色。贴着轮廓的一圈掺了旁边的颜色，不算。"""
     inner = cv2.distanceTransform(np.pad(mask.astype(np.uint8), 1), cv2.DIST_L2, 5)[1:-1, 1:-1]
     solid = inner > min(2.5, 0.5 * float(inner.max()))
     hint, view = _hint(thing["color"]), lab[box]
@@ -762,19 +853,21 @@ def _colors(thing: dict, mask: np.ndarray, pieces: np.ndarray, lab: np.ndarray, 
         if not where.any():
             continue
         use = where & solid if np.count_nonzero(where & solid) >= 12 else where
-        if thing["fill"] == "pattern" and many:
-            out.append((where, np.median(view[use], axis=0).astype(np.float64)))
+        if thing["fill"] in ("pattern", "auto") and many:
+            out.append((part, where, np.median(view[use], axis=0).astype(np.float64)))
             continue
         color, far = _pick(view[use].astype(np.float64), hint, thing["fill"] == "shade")
         if hint is not None and far > _TRUST:
             color = hint.copy()
-        out.append((where, color))
+        out.append((part, where, color))
     return out
 
 
-def _boundaries(labels: np.ndarray, whose: np.ndarray) -> list[dict]:
-    """相邻的每对片：同一样东西里的是明暗，两样东西之间是轮廓。"""
+def _boundaries(labels: np.ndarray, whose: np.ndarray, kin=None) -> list[dict]:
+    """相邻的每对片。同一处的几片（kin 相同；不给就是同一样东西）之间是明暗；两样东西之间是轮廓；一样东西里边缘清楚的两处
+    （衣服上的口袋、背景里草稿没写到的星星）也是轮廓，只是没那么肯定。"""
     count = len(whose)
+    kin = whose if kin is None else np.asarray(kin)
     keys = []
     for at, to in ((np.s_[:, :-1], np.s_[:, 1:]), (np.s_[:-1], np.s_[1:])):
         a, b = labels[at], labels[to]
@@ -784,8 +877,7 @@ def _boundaries(labels: np.ndarray, whose: np.ndarray) -> list[dict]:
     out = []
     for key, n in zip(pairs.tolist(), pixels.tolist()):
         a, b = divmod(key, count)
-        same = bool(whose[a] == whose[b])
-        apart = 0.05 if same else 0.95
-        out.append({"a": a, "b": b, "type": "shadow" if same else "material", "length": float(n), "lined": False, "edge_px": float(n),
+        apart = 0.95 if whose[a] != whose[b] else 0.05 if kin[a] == kin[b] else _INSIDE
+        out.append({"a": a, "b": b, "type": "shadow" if apart == 0.05 else "material", "length": float(n), "lined": False, "edge_px": float(n),
                     "supported_px": float(n), "support": 1.0, "apart": apart, "apart_px": apart * n})
     return out
