@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from html import escape
 
 import cv2
 import numpy as np
@@ -71,7 +72,8 @@ def build_shapes(partition: dict, shape_fit_tol: float, display_size: tuple[int,
 def layer_plan(partition: dict):
     """区域的父子树、分组和 z 序；叠纸与共享弧两种几何共用。
     partition["below"]（可选，重点区域的局部分区才有，见 stage3/focus.py）：标出接缝外侧的区域，它们整体排在最底层，
-    与内侧区域之间不建父子关系——外侧不输出，内侧的轮廓不许垫到它们底下去。"""
+    与内侧区域之间不建父子关系——外侧不输出，内侧的轮廓不许垫到它们底下去。
+    partition["thing"]（可选，照草稿画时才有，见 stage3/sketch.py）：每个区域属于第几样东西，从最远到最近，叠放的次序照它来。"""
     labels = partition["labels"]
     height, width = labels.shape
     area = partition["area"]
@@ -82,6 +84,11 @@ def layer_plan(partition: dict):
     if below is not None:
         for index in range(len(parent)):
             if parent[index] >= 0 and bool(below[parent[index]]) != bool(below[index]):
+                parent[index] = -1
+    thing = partition.get("thing")
+    if thing is not None:  # 从近处的东西中间露出来的远处的东西，不是它的一部分：近处的那块在这里留洞
+        for index in range(len(parent)):
+            if parent[index] >= 0 and thing[parent[index]] > thing[index]:
                 parent[index] = -1
     depth = _depths(parent)
     comps = []
@@ -106,6 +113,8 @@ def layer_plan(partition: dict):
     ordered = sorted(comps, key=lambda item: (_band(item), item["depth"], -item["area"], item["chroma"], item["id"]))
     if below is not None:
         ordered.sort(key=lambda item: not below[item["id"]])
+    if thing is not None:
+        ordered.sort(key=lambda item: (int(thing[item["id"]]), item["depth"], -item["area"], item["id"]))
     for z, comp in enumerate(ordered, start=1):
         comp["z"] = z
     by_id = {comp["id"]: comp for comp in comps}
@@ -123,7 +132,11 @@ def assemble(shapes: list[dict], strokes: list[dict], params: dict, size: tuple[
     buckets = {key: [] for key in GROUPS}
     # 重点区域的色块各成一组（group = "focus-1"…），叠在全图的色块之上；画出来的五官（"face-1"…）再叠在上面
     extra: dict[str, list] = {}
+    layers: dict[str, list] = {}  # 照草稿画的：一样东西一个图层，从最远到最近
     for shape in shapes:
+        if "layer" in shape:
+            layers.setdefault(shape["layer"], []).append(shape)
+            continue
         if str(shape["group"]).startswith(("focus-", "face-")):
             extra.setdefault(shape["group"], []).append(shape)
             continue
@@ -160,6 +173,10 @@ def assemble(shapes: list[dict], strokes: list[dict], params: dict, size: tuple[
     for shape in buckets["detail"]:
         lines.append(_fill_path(shape))
     lines.append("</g>")
+    for name, items in layers.items():
+        lines.append(f'<g id="{escape(name)}">')
+        lines.extend(_fill_path(shape) for shape in items if (show_bg if shape["group"] == "bg" else show_fg))
+        lines.append("</g>")
     for name, items in extra.items():
         lines.append(f'<g id="fg-{name}-shapes" display="{_display(show_fg)}">')
         lines.extend(_fill_path(shape) for shape in items)

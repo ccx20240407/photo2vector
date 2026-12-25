@@ -165,15 +165,32 @@ def run_pipeline(path: Path, sample_id: str, stage2: dict | None = None, stage3:
         options["objects"] = objects
     # 自动画脸（可选，--stage3 faces=1）：同上
     faces, note = find_faces.for_params(rgb, stage3)
+    # 照草稿画（可选，--stage3 sketch=1）：样张的草稿在 samples/sketches/，没有的照常画
+    plan = _sketch(sample_id, stage3)
     scene = {}
-    if focus or faces:
-        scene = closeup.add_focus(extract(*inputs, **options), rgb, focus, stage3 or None, stage2=stage2, objects=objects, faces=faces)
-        out = draw(scene)
+    if focus or faces or plan:
+        scene = extract(*inputs, **options)
+        if focus or faces:
+            scene = closeup.add_focus(scene, rgb, focus, stage3 or None, stage2=stage2, objects=objects, faces=faces)
+        out = draw({**scene, "sketch": plan} if plan else scene)
     else:
         out = illustrate(*inputs, **options)
     if note["status"] != "off":
         print("  " + closeup.describe_faces(closeup.report_faces(note, scene)), flush=True)
     return {"rgb": rgb, "size": size, "ink": result.ink, "paths": vector["vector_data"]["paths"], "illustration": out}
+
+
+def _sketch(sample_id: str, stage3: dict | None) -> dict | None:
+    """样张的草稿；没开、没有草稿时为 None。"""
+    from stage3 import parse_params, sketch
+
+    path = ROOT / "samples" / "sketches" / f"{sample_id}.json"
+    if not parse_params(stage3 or None)["sketch"]:
+        return None
+    if not path.is_file():
+        print("  没有草稿，照常画", flush=True)
+        return None
+    return sketch.check(path.read_text(encoding="utf-8"))
 
 
 def stage1_ink(rgb: np.ndarray, token: str) -> np.ndarray:

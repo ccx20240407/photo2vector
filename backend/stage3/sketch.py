@@ -1,0 +1,791 @@
+"""照草稿画（S-9，绘制层，研究分支，默认关闭）：倒过来画——先有一份草稿说清楚画里有什么、在哪、什么形状，再由算法画。
+
+原来的路是从像素往上猜：先切块，再猜哪几块是一样东西。照片缩到 128 像素再放大，画出来的大形几乎不变，可见缺的不是
+看得更细，是不知道看到的是什么：暗处的头盔、手臂、披风粘成一块，边缘上根本没有线索。草稿补的就是这一样。
+
+草稿只是一小段文字（check 说明格式）：从最远到最近，每样东西一个名字、一种主色、几个点的轮廓。它从哪里来都行——
+backend/write_sketch.py 请多模态模型写的、手写的、别的软件导出的；这里不碰模型，全部是传统的图像处理：
+
+1. 连线（_trace）：把点连成顺滑的曲线，明显的转角留尖；直边的、椭圆的、细线各按各的画。
+2. 对准（_fit）：草稿的坐标是目测的，会偏几个像素到十几个像素。每条轮廓沿法线方向找照片上真正的分界（里外颜色分得开、
+   那里又有边），整条一起定（动态规划），只许整段缓缓地挪，不许跟着毛边拐；直边仍是直边，椭圆仍是椭圆。看不出分界的
+   地方（暗处、同色的两样东西）不动，听草稿的。
+3. 叠放（_stack）：后面的盖住前面的，每个像素归最上面的那样东西；挤剩下的细条归旁边。
+4. 上色（_colors）：shade 的按照片的受光切成亮暗两档（shading.cut），pattern 的里面照原来的分区来；颜色从照片里取，
+   草稿写的主色只用来认是哪一种（免得取到背景、影子、反光）。
+
+出来的是一份普通的分区，之后照常配色、照参考图派墨、定轮廓。"""
+
+from __future__ import annotations
+
+import json
+import math
+import re
+
+import cv2
+import numpy as np
+from scipy.ndimage import distance_transform_edt, find_objects, gaussian_filter1d
+
+from color_space import srgb_to_oklab
+from stage3 import shading
+
+# sketch 照场景里带的草稿画（scene["sketch"]；没带就照常画）；sk_fit 轮廓往照片的分界上对准的力度（0 不挪，1 全力）；
+# sk_follow 跟边：照片上边缘清楚的地方用照片的边（0 全听草稿的）
+SKETCH_DEFAULTS = {"sketch": 0, "sk_fit": 1.0, "sk_follow": 1.0}
+SKETCH_RANGES = {"sketch": (0, 1), "sk_fit": (0.0, 1.0), "sk_follow": (0.0, 1.0)}
+SKETCH_INTS = {"sketch"}
+
+# 照草稿画时别的绘制参数跟着改：草稿的形状已经概括好了，不再概括；同色的两样东西也不并；块大、颜色少，色味一偏就很显眼（同概括平涂）
+ADAPT = {"faces": 0, "focus_level": 0, "gen_level": 0.0, "gen_neat": 0, "gen_spots": 0.0, "gen_shade": 0.0,
+         "pal_fuse": 0.0, "pal_merge": False, "pal_tint": 0.03, "pal_chroma_floor": 0.02, "gradients": 0,
+         # 草稿的曲线本来就顺，只要抹掉跟着照片走的那几段的毛刺：抹得和无线平涂一样重，方口袋、细胡须就磨没了
+         "tidy_scale": 2.0, "geo_scale": 4.0, "line_gate": 0.0, "line_form": 0.0, "line_thin": 0.0, "line_thin_light": 0.0}
+# 边缘清楚的地方、花样里面照原来的分区来：那份分区照这样整理（同无线平涂）
+UNDER = {"gen_neat": 1, "gen_spots": 0.8, "gen_shade": 0.8}
+
+EXTRA = 3  # 分色在 pal_colors 之上最多再加几种颜色
+
+FILLS = ("flat", "shade", "pattern")
+KINDS = ("smooth", "straight", "ellipse", "line")
+
+_MOST_THINGS, _MOST_POINTS = 120, 8000  # 草稿再大就不是草稿了
+_NAME = 24  # 名字最多几个字
+_STEP = 2.0  # 轮廓的取样间隔（工作像素）
+_CORNER, _CORNER_EVEN = 62.0, 1.3  # 转折过这么多度的点留尖角；点少的形状每个点本来就转得多，要超过平均转折的这么多倍
+_BRUSH = 14.0  # 短于线宽这么多倍的线两头收细，像一笔画的；更长的（绳子、树枝）一样粗
+
+# ---- 对准 ----
+_REACH = 0.024  # 最多挪多远（长边的倍数）；第二遍减半
+_HALF = 0.45  # 也不超过这样东西在这里的半宽的这么多倍
+_AREA, _EDGE, _STAY = 1.0, 0.55, 0.22  # 三样的分量：里外颜色分得开、压在边上、留在原处
+_SLOPE = 0.22  # 相邻两点挪的距离差：每走一个像素差这么多像素时，代价和 _STAY 一样大
+_CLEAR = 0.05  # 里外的色差有这么多，才信「里外分得开」
+_SHARP = 0.06  # 边的反差有这么多，才信「这里有边」
+
+# ---- 叠放、上色 ----
+_THREAD = 1.6  # 挤剩下的细条：最宽处的半宽不到这么多（长边 1024 时的像素）
+_CRUMB = 0.02  # 露出来的零碎：不到这样东西露出来的最大一块的这么多
+# ---- 跟边 ----
+_UNLIKE = np.array([0.5, 1.3, 1.3])  # 比颜色像不像：同一样东西有明有暗，明度放得宽；色味要紧
+_KIND = 0.12  # 一块主要是谁的：按面积数，颜色差到这么多的打折
+_BETTER = 0.03  # 颜色更像另一样东西，像得多这么多才算
+_VISIBLE = 2.0  # 边缘证据（tidy.arc_evidence）到这么多，就是清楚的边
+_SKIN = 2.5  # 偏出去的一截薄得不到这么多（长边 1024 时的像素）：只是没对齐，颜色不冲突就还回去
+_SMALL = 0.015  # 占画面不到这么多的算小形状
+_KEEP = 0.5  # 露出来的一片最多让出去这么多，再多就一点也不让
+_TONES = 3  # 一样东西最多切成几片明暗
+_NEAR = 0.07  # 同一种颜色：差不到这么多
+_HINT_TINT, _HINT_LIGHT = 0.07, 0.30  # 离草稿写的主色多远还算：色味、明度（照片里有明暗，明度放得宽）
+_TRUST = 0.16  # 照片里找不到这么近的颜色：就用草稿写的
+_PATTERN = 0.0004  # 花样里的一块至少占画面这么多
+_APART = 0.055  # 分色：挨着的两样东西的颜色至少差这么多（OKLab）
+_LIFTS = (0.03, -0.03, 0.05, -0.05, 0.07, -0.07, 0.09, -0.09, 0.12, -0.12)  # 可以调亮、调暗这么多
+_MEET, _STRAY = 1.0, 6.0  # 没分开的代价（按共有的边占自己周长的比例算）；调一点的代价（每一份明度）
+_ORDER = 0.03  # 同一样东西的亮面和暗面至少差这么多，不许颠倒
+_FAR, _SAME_TINT, _TINTED = 0.14, 0.025, 4.0  # 借用现成的颜色：离配好的颜色不过这么远，色味更要相近（藏青的袖子不能借沙发的墨绿）；色味的分量
+_WORTH = 0.12  # 另调一种颜色至少要省下这么多代价
+
+
+def active(scene: dict, params: dict) -> bool:
+    return int(params.get("sketch", 0)) > 0 and bool(scene.get("sketch"))
+
+
+# ====================== 草稿的格式 ======================
+
+
+def check(given) -> dict:
+    """外面来的草稿 → 规整好的草稿；认不出来的抛 ValueError，说明哪里不对。
+
+    {"w": 宽, "h": 高, "things": [{"name", "color", "fill", "kind", "width", "polys"}, …]}，从最远到最近：
+    name 名字；color 主色 #rrggbb（可以没有）；fill：flat 一个颜色、shade 分亮暗两档、pattern 里面照原来的分区；
+    kind：smooth 弯的、straight 直边的、ellipse 椭圆（两条轴的四个端点，绕一圈）、line 细线（中线上的点，width 是线宽）；
+    polys 一个或几个形状，每个是一串 [x, y]，坐标是 w × h 的像素。given 可以是解析好的 JSON，也可以是一段文字
+    （模型常在前后加几句话或 ``` 围栏，取其中的 JSON）。当成不可信的数据：名字只留可见的字，数字只要有限的，太大的不收。"""
+    if isinstance(given, (bytes, bytearray)):
+        given = given.decode("utf-8", "replace")
+    if isinstance(given, str):
+        given = _parse(given)
+    if not isinstance(given, dict) or not isinstance(given.get("things"), list):
+        raise ValueError('草稿要有 "w"、"h" 和 "things"（一串东西，从最远到最近）')
+    width, height = _number(given.get("w")), _number(given.get("h"))
+    if width is None or height is None or not (8 <= width <= 20000 and 8 <= height <= 20000):
+        raise ValueError('草稿的 "w"、"h" 要写图的宽和高（像素）')
+    if len(given["things"]) > _MOST_THINGS:
+        raise ValueError(f"草稿里有 {len(given['things'])} 样东西，最多 {_MOST_THINGS} 样")
+    things, total = [], 0
+    for index, item in enumerate(given["things"], start=1):
+        if not isinstance(item, dict):
+            continue
+        kind = item.get("kind") if item.get("kind") in KINDS else "smooth"
+        shapes = [points for points in map(lambda raw: _points(raw, width, height), _shapes(item.get("polys", item.get("poly"))))
+                  if len(points) >= (2 if kind == "line" else 3)]
+        if not shapes:
+            continue
+        total += sum(len(points) for points in shapes)
+        if total > _MOST_POINTS:
+            raise ValueError(f"草稿里的点太多（超过 {_MOST_POINTS} 个）")
+        name = "".join(ch for ch in str(item.get("name") or "") if ch.isprintable()).strip()[:_NAME]
+        color = re.fullmatch(r"#?([0-9a-fA-F]{6})", str(item.get("color") or "").strip())
+        thing = {"name": name or f"东西 {index}", "color": "#" + color[1].lower() if color else None,
+                 "fill": item.get("fill") if item.get("fill") in FILLS else "flat", "kind": kind, "polys": shapes}
+        if kind == "line":
+            wide = _number(item.get("width"))
+            thing["width"] = float(np.clip(wide if wide is not None else 0.004 * max(width, height), 0.5, 0.2 * max(width, height)))
+        things.append(thing)
+    if not things:
+        raise ValueError("草稿里没有认得出的形状")
+    return {"w": width, "h": height, "things": things}
+
+
+def _parse(text: str) -> dict:
+    start, end = text.find("{"), text.rfind("}")
+    if start < 0 or end <= start:
+        raise ValueError("这段文字里没有 JSON")
+    try:
+        return json.loads(text[start : end + 1])
+    except json.JSONDecodeError as error:
+        raise ValueError(f"草稿不是完整的 JSON（第 {error.lineno} 行第 {error.colno} 个字附近）") from error
+
+
+def _number(value) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        return None
+    return float(value)
+
+
+def _shapes(value) -> list:
+    """polys 该是「一串形状，每个是一串点」；只有一个形状时常少写一层括号。"""
+    if not isinstance(value, list) or not value:
+        return []
+    first = value[0]
+    return [value] if isinstance(first, list) and first and not isinstance(first[0], list) else value
+
+
+def _points(raw, width: float, height: float) -> list[list[float]]:
+    out: list[list[float]] = []
+    for item in raw if isinstance(raw, list) else ():
+        pair = [_number(v) for v in item[:2]] if isinstance(item, list) and len(item) >= 2 else [None]
+        if None in pair:
+            continue
+        point = [round(float(np.clip(pair[0], -0.5 * width, 1.5 * width)), 1), round(float(np.clip(pair[1], -0.5 * height, 1.5 * height)), 1)]
+        if not out or point != out[-1]:
+            out.append(point)
+    if len(out) > 1 and out[0] == out[-1]:
+        out.pop()
+    return out
+
+
+def layer_names(plan: dict) -> list[str]:
+    """每样东西在 SVG 里的图层名：能当 XML 的 id，互不相同（Illustrator、Figma 拿 id 当图层名）。"""
+    names: list[str] = []
+    for thing in plan["things"]:
+        name = re.sub(r"[^\w\-.·]+", "-", thing["name"]).strip("-.·") or "东西"
+        if not re.match(r"[^\W\d]|_", name):
+            name = "_" + name
+        final, number = name, 2
+        while final in names:
+            final, number = f"{name}-{number}", number + 1
+        names.append(final)
+    return names
+
+
+# ====================== 连线 ======================
+
+
+def _trace(plan: dict, size: tuple[int, int]) -> list[dict]:
+    """草稿的形状 → 工作图上的闭合折线，从后到前：{"thing", "kind", "curve": N×2, "span": 草稿的点距, "corners": 直边形状的顶点在 curve 里的位置}。"""
+    scale = np.array([size[0] / plan["w"], size[1] / plan["h"]])
+    out = []
+    for k, thing in enumerate(plan["things"]):
+        for points in thing["polys"]:
+            p = np.asarray(points, np.float64) * scale - 0.5  # 像素中心在整数上
+            kind, corners = thing["kind"], None
+            if kind == "ellipse" and len(p) == 4:
+                curve = _ellipse(p)
+            elif kind == "line":
+                curve = _ribbon(_through(p, False), thing["width"] * float(scale.mean()))
+            elif kind == "straight" or len(p) == 3:
+                kind = "straight"
+                curve, corners = _straight(p)
+            else:
+                kind = "smooth"
+                curve = _through(p, True)
+            if len(curve) >= 3:
+                around = float(np.hypot(*(np.roll(p, -1, axis=0) - p).T).sum())
+                out.append({"thing": k, "kind": kind, "curve": curve, "span": around / len(p), "corners": corners})
+    return out
+
+
+def _through(p: np.ndarray, closed: bool) -> np.ndarray:
+    """顺滑地穿过每个点（Hermite，切线取前后两点的连线）；转得急的点留尖角。"""
+    count = len(p)
+    if count < 3:
+        return _straight(p, closed)[0]
+    before, after = p - np.roll(p, 1, axis=0), np.roll(p, -1, axis=0) - p
+    turn = np.degrees(np.arccos(np.clip((before * after).sum(axis=1) / np.maximum(np.hypot(*before.T) * np.hypot(*after.T), 1e-9), -1.0, 1.0)))
+    corner = turn > max(_CORNER, _CORNER_EVEN * 360.0 / count if closed else 0.0)
+    if not closed:
+        corner[[0, -1]] = True
+    pieces = []
+    for i in range(count if closed else count - 1):
+        j = (i + 1) % count
+        step = p[j] - p[i]
+        length = float(np.hypot(*step))
+        leave = 0.5 * (step if corner[i] else p[j] - p[i - 1])
+        arrive = 0.5 * (step if corner[j] else p[(j + 1) % count] - p[i])
+        # 一头近一头远时切线太长会打圈
+        leave = leave * min(1.0, 1.2 * length / max(float(np.hypot(*leave)), 1e-9))
+        arrive = arrive * min(1.0, 1.2 * length / max(float(np.hypot(*arrive)), 1e-9))
+        t = np.linspace(0.0, 1.0, max(2, int(math.ceil(length / _STEP)) + 1))[:-1, None]
+        pieces.append((2 * t**3 - 3 * t**2 + 1) * p[i] + (t**3 - 2 * t**2 + t) * leave + (3 * t**2 - 2 * t**3) * p[j] + (t**3 - t**2) * arrive)
+    if not closed:
+        pieces.append(p[-1:])
+    return np.concatenate(pieces)
+
+
+def _straight(p: np.ndarray, closed: bool = True) -> tuple[np.ndarray, np.ndarray]:
+    pieces, corners, total = [], [], 0
+    for i in range(len(p) if closed else len(p) - 1):
+        q = p[(i + 1) % len(p)]
+        t = np.linspace(0.0, 1.0, max(2, int(math.ceil(float(np.hypot(*(q - p[i]))) / _STEP)) + 1))[:-1, None]
+        pieces.append((1.0 - t) * p[i] + t * q)
+        corners.append(total)
+        total += len(t)
+    if not closed:
+        pieces.append(p[-1:])
+    return np.concatenate(pieces), np.array(corners)
+
+
+def _ellipse(p: np.ndarray) -> np.ndarray:
+    """四个点是两条轴的端点，绕一圈：对边的两点连成一条轴。"""
+    center, first, second = p.mean(axis=0), 0.5 * (p[0] - p[2]), 0.5 * (p[1] - p[3])
+    # 目测的两条轴不会正好垂直：取整后仍是椭圆（仿射像），不用管
+    around = math.pi * (np.hypot(*first) + np.hypot(*second))
+    t = np.linspace(0.0, 2.0 * math.pi, max(12, int(around / _STEP)), endpoint=False)[:, None]
+    return center + np.cos(t) * first + np.sin(t) * second
+
+
+def _ribbon(middle: np.ndarray, width: float) -> np.ndarray:
+    """中线 → 有粗细的一笔。短的两头收细，长的一样粗。"""
+    tangent = np.gradient(middle, axis=0)
+    tangent /= np.maximum(np.hypot(*tangent.T), 1e-9)[:, None]
+    normal = np.stack([-tangent[:, 1], tangent[:, 0]], axis=1)
+    at = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(middle, axis=0).T))])
+    length = max(float(at[-1]), 1e-9)
+    half = np.full(len(middle), 0.5 * width)
+    if length < _BRUSH * width:
+        half *= 0.35 + 0.65 * np.sqrt(np.clip(np.sin(math.pi * at / length), 0.0, 1.0))
+    return np.concatenate([middle + half[:, None] * normal, (middle - half[:, None] * normal)[::-1]])
+
+
+# ====================== 对准 ======================
+
+
+def _cover(shapes: list[dict], hw: tuple[int, int]) -> np.ndarray:
+    """每个像素归第几个形状（最上面的那个）；没盖到的归最远的。"""
+    out = np.zeros(hw, np.int32)
+    for rank, shape in enumerate(shapes):
+        cv2.fillPoly(out, [np.round(shape["curve"] * 16.0).astype(np.int32)], rank, cv2.LINE_8, 4)
+    return out
+
+
+def _fit(shapes: list[dict], lab: np.ndarray, amount: float) -> list[dict]:
+    """每条看得见的轮廓挪到照片的分界上。lab：去纹理的工作图。"""
+    if amount <= 0:
+        return shapes
+    height, width = lab.shape[:2]
+    look = cv2.GaussianBlur(lab, (0, 0), 1.0)
+    for share in (1.0, 0.5):
+        reach = max(2, int(round(amount * share * _REACH * max(height, width))))
+        rank = _cover(shapes, (height, width))
+        thing = np.array([shape["thing"] for shape in shapes])
+        shapes = [_fit_one(shape, r, rank, thing, look, reach) for r, shape in enumerate(shapes)]
+    return shapes
+
+
+def _normals(curve: np.ndarray) -> np.ndarray:
+    """闭合折线每个点上朝外的单位法线。"""
+    tangent = np.roll(curve, -1, axis=0) - np.roll(curve, 1, axis=0)
+    tangent = gaussian_filter1d(tangent, 1.0, axis=0, mode="wrap")
+    tangent /= np.maximum(np.hypot(*tangent.T), 1e-9)[:, None]
+    q = np.roll(curve, -1, axis=0)
+    turn = 1.0 if float((curve[:, 0] * q[:, 1] - q[:, 0] * curve[:, 1]).sum()) > 0 else -1.0
+    return turn * np.stack([tangent[:, 1], -tangent[:, 0]], axis=1)
+
+
+def _read(image: np.ndarray, points: np.ndarray, nearest: bool = False) -> np.ndarray:
+    """points：(…, 2) 的坐标，返回同样形状的取样。"""
+    at = points.astype(np.float32).reshape(len(points), -1, 2)
+    out = cv2.remap(image, at[..., 0], at[..., 1], cv2.INTER_NEAREST if nearest else cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    return out.reshape(*points.shape[:-1], *image.shape[2:])
+
+
+def _fit_one(shape: dict, me: int, rank: np.ndarray, thing: np.ndarray, look: np.ndarray, reach: int) -> dict:
+    curve = shape["curve"]
+    height, width = rank.shape
+    if len(curve) < 8:
+        return shape
+    normal = _normals(curve)
+    inside, outside = (_read(rank.astype(np.float32), curve + side * normal, True).astype(np.int64) for side in (-2.5, 2.5))
+    here = np.all((curve > 2.0) & (curve < [width - 3.0, height - 3.0]), axis=1)
+    # 看得见的轮廓：里面就是自己，外面是垫在下面的别的东西；外面是盖在上面的，那条边归它管
+    seen = here & (thing[inside] == shape["thing"]) & (thing[outside] != shape["thing"]) & (outside < me)
+    if np.count_nonzero(seen) < 4:
+        return shape
+    # 自己这里有多厚：细的东西不能挪过头，挪到自己的另一边去
+    mask = np.zeros(rank.shape, np.uint8)
+    cv2.fillPoly(mask, [np.round(curve * 16.0).astype(np.int32)], 1, cv2.LINE_8, 4)
+    deep = _depth(mask, curve, normal, 3.0 * reach)
+    limit = np.clip(np.maximum(_HALF * deep, 1.0), 1.0, reach)
+    offsets = np.arange(-2 * reach, 2 * reach + 1)
+    ring = curve[:, None] + offsets[None, :, None] * normal[:, None]
+    color = _read(look, ring).astype(np.float64)
+    owner = _read(rank.astype(np.float32), ring, True).astype(np.int64)
+    # 里外各是什么颜色：看离轮廓远一点、确定是自己（是外面那样东西）的地方，沿轮廓抹匀
+    near = np.abs(offsets)[None] > np.minimum(limit, 0.8 * deep)[:, None]
+    ours = near & (offsets < 0) & (thing[owner] == shape["thing"]) & (-offsets[None] < np.maximum(1.6 * deep, 2.0)[:, None])
+    theirs = near & (offsets > 0) & (thing[owner] == thing[outside][:, None])
+    span = max(2.0, reach / _STEP)
+    within, spread = _along(color, ours, seen, span)
+    beyond, loose = _along(color, theirs, seen, span)
+    gap = np.linalg.norm(within - beyond, axis=1)
+    toward = (((color - within[:, None]) ** 2).sum(axis=2) - ((color - beyond[:, None]) ** 2).sum(axis=2)) / (gap[:, None] ** 2 + 4e-4)
+    toward = np.clip(toward, -1.0, 1.0) * (gap / (gap + _CLEAR + 0.5 * (spread + loose)))[:, None]
+    zero = 2 * reach
+    grown = np.cumsum(toward, axis=1)
+    grown = grown - grown[:, zero : zero + 1]  # 轮廓挪到 d：0 到 d 之间的像素换了归属，颜色对得上的省、对不上的贵
+    step = np.linalg.norm(np.roll(color, -1, axis=1) - np.roll(color, 1, axis=1), axis=2)
+    step[:, [0, -1]] = 0.0
+    use = slice(reach, 3 * reach + 1)
+    move = offsets[use].astype(np.float64)
+    cost = _AREA * grown[:, use] / reach - _EDGE * (step / (step + _SHARP))[:, use]
+    cost = np.where(seen[:, None], cost, 0.0) + _STAY * (move / reach)[None] ** 2
+    cost = np.where(np.abs(move)[None] <= limit[:, None] + 1e-6, cost, 1e3)
+    gaps = np.hypot(*(np.roll(curve, -1, axis=0) - curve).T)
+    shift = _settle(cost, move, np.maximum(gaps, 0.5), reach)
+    return _moved(shape, normal, shift, seen)
+
+
+def _depth(mask: np.ndarray, curve: np.ndarray, normal: np.ndarray, most: float) -> np.ndarray:
+    """从轮廓往里，走到这个形状的中线有多远（局部的半宽）。"""
+    inner = cv2.distanceTransform(np.pad(mask, 1), cv2.DIST_L2, 5)[1:-1, 1:-1]
+    steps = np.arange(1.0, max(most, 2.0) + 1.0, 1.0)
+    along = _read(inner, curve[:, None] - steps[None, :, None] * normal[:, None])
+    return np.maximum.accumulate(along, axis=1)[:, -1].astype(np.float64)
+
+
+def _along(color: np.ndarray, use: np.ndarray, seen: np.ndarray, span: float) -> tuple[np.ndarray, np.ndarray]:
+    """每个轮廓点一侧的颜色（那一侧取样的平均，沿轮廓抹匀）和起伏。"""
+    weight = (use & seen[:, None]).astype(np.float64)
+    total, first = weight.sum(axis=1), (color * weight[..., None]).sum(axis=1)
+    second = ((color**2).sum(axis=2) * weight).sum(axis=1)
+    whole = max(float(total.sum()), 1e-9)
+    mean = first.sum(axis=0) / whole
+    # 掺一点整圈的平均：一整段都没有取样的地方也有值
+    total, first, second = (gaussian_filter1d(v, span, axis=0, mode="wrap") for v in (total, first, second))
+    blend = 1e-3
+    first, second = first + blend * mean, second + blend * float((mean**2).sum())
+    total = total + blend
+    middle = first / total[:, None]
+    return middle, np.sqrt(np.maximum(second / total - (middle**2).sum(axis=1), 0.0))
+
+
+def _settle(cost: np.ndarray, move: np.ndarray, gaps: np.ndarray, reach: int) -> np.ndarray:
+    """整圈一起定：每个点挪多少（动态规划）。首尾相接：绕两圈，取中间的一整圈。"""
+    count, kinds = cost.shape
+    slope = _STAY * ((move[:, None] - move[None]) / _SLOPE) ** 2
+    best = np.zeros(kinds)
+    back = np.empty((2 * count, kinds), np.int32)
+    lines = np.arange(kinds)
+    for k in range(2 * count):
+        price = best[None] + slope / (gaps[(k - 1) % count] ** 2) * 0.05
+        back[k] = price.argmin(axis=1)
+        best = price[lines, back[k]] + cost[k % count]
+        best -= best.min()
+    at = int(best.argmin())
+    pick = np.empty(2 * count, np.int32)
+    for k in range(2 * count - 1, -1, -1):
+        pick[k] = at
+        at = int(back[k, at])
+    half = count // 2
+    return move[np.roll(pick[half : half + count], half)]
+
+
+def _moved(shape: dict, normal: np.ndarray, shift: np.ndarray, seen: np.ndarray) -> dict:
+    """按各点该挪的距离挪轮廓；挪完还是原来那种形状。"""
+    curve, kind = shape["curve"], shape["kind"]
+    if kind == "straight":
+        return {**shape, "curve": _straight(_moved_corners(shape, shift, seen))[0]}
+    if kind in ("ellipse", "line"):
+        # 整个挪动、缩放、稍微倾斜：最小二乘，向「不动」收一点
+        x = np.column_stack([curve - curve.mean(axis=0), np.full(len(curve), float(np.std(curve)))])
+        weight = np.where(seen, 1.0, 0.05)[:, None]
+        if kind == "line":  # 太细，两侧各说各的：只整个挪
+            return {**shape, "curve": curve + (shift[:, None] * normal * weight).sum(axis=0) / weight.sum()}
+        ridge = 0.08 * float((weight * x**2).sum() / 3.0) * np.eye(3)
+        turn = np.linalg.solve(x.T @ (weight * x) + ridge, x.T @ (weight * shift[:, None] * normal))
+        return {**shape, "curve": curve + x @ turn}
+    # 弯的：挪动的箭头沿轮廓抹匀，只剩缓缓的起伏；草稿的点越稀，抹得越宽
+    sigma = float(np.clip(0.22 * shape["span"] / _STEP, 2.0, 14.0))
+    push = gaussian_filter1d(shift[:, None] * normal, sigma, axis=0, mode="wrap")
+    return {**shape, "curve": curve + push}
+
+
+def _moved_corners(shape: dict, shift: np.ndarray, seen: np.ndarray) -> np.ndarray:
+    """直边的形状：每条边整条平移、稍转，新的顶点是相邻两条边的交点。"""
+    curve, corners = shape["curve"], shape["corners"]
+    count = len(corners)
+    old = curve[corners]
+    ends = np.empty((count, 2, 2))
+    for i in range(count):
+        start, stop = int(corners[i]), int(corners[i + 1]) if i + 1 < count else len(curve)
+        a, b = old[i], old[(i + 1) % count]
+        way = (b - a) / max(float(np.hypot(*(b - a))), 1e-9)
+        side = _side(old, way)
+        u = np.linspace(-1.0, 1.0, stop - start)
+        weight = seen[start:stop] * (np.abs(u) < 0.92)
+        lift = tilt = 0.0
+        if weight.sum() >= 2:
+            x = np.stack([np.ones(len(u)), u], axis=1)
+            solved = np.linalg.solve((x * weight[:, None]).T @ x + np.diag([0.05, 0.6]) * weight.sum(), (x * weight[:, None]).T @ shift[start:stop])
+            share = float(weight.sum() / len(u))
+            lift, tilt = solved * min(1.0, 2.0 * share)
+        ends[i] = a + (lift - tilt) * side, b + (lift + tilt) * side
+    out = np.empty((count, 2))
+    for i in range(count):
+        (a, b), (c, d) = ends[i - 1], ends[i]
+        r, s = b - a, d - c
+        cross = r[0] * s[1] - r[1] * s[0]
+        middle = 0.5 * (b + c)
+        if abs(cross) > 0.4 * float(np.hypot(*r) * np.hypot(*s)):
+            t = ((c - a)[0] * s[1] - (c - a)[1] * s[0]) / cross
+            meet = a + t * r
+            if np.hypot(*(meet - middle)) < 3.0 * max(float(np.hypot(*(b - old[i]))), float(np.hypot(*(c - old[i]))), 1.0):
+                middle = meet
+        out[i] = middle
+    return out
+
+
+def _side(polygon: np.ndarray, way: np.ndarray) -> np.ndarray:
+    """这条边朝外的方向（与 _normals 同向）。"""
+    q = np.roll(polygon, -1, axis=0)
+    turn = 1.0 if float((polygon[:, 0] * q[:, 1] - q[:, 0] * polygon[:, 1]).sum()) > 0 else -1.0
+    return turn * np.array([way[1], -way[0]])
+
+
+# ====================== 叠放 ======================
+
+
+def _stack(shapes: list[dict], hw: tuple[int, int]) -> np.ndarray:
+    """每个像素归哪样东西。"""
+    return _swept(np.array([shape["thing"] for shape in shapes])[_cover(shapes, hw)])
+
+
+def _swept(owner: np.ndarray) -> np.ndarray:
+    """被挤剩下的细条、零碎归旁边的：它们是两份轮廓对不齐留下的，不是画面里的形状。"""
+    from skimage.measure import label as label_parts
+
+    hw = owner.shape
+    parts = label_parts(owner, connectivity=1, background=-1) - 1
+    count = int(parts.max()) + 1
+    area = np.bincount(parts.ravel(), minlength=count)
+    whose = np.empty(count, np.int64)
+    whose[parts.ravel()] = owner.ravel()
+    biggest = np.zeros(int(owner.max()) + 1, np.int64)
+    np.maximum.at(biggest, whose, area)
+    unit = max(hw) / 1024.0
+    drop = np.zeros(count, bool)
+    for k, box in enumerate(find_objects(parts + 1, max_label=count)):
+        if area[k] == biggest[whose[k]]:
+            continue
+        inner = cv2.distanceTransform(np.pad((parts[box] == k).astype(np.uint8), 1), cv2.DIST_L2, 5)
+        drop[k] = area[k] < _CRUMB * biggest[whose[k]] or float(inner.max()) < _THREAD * unit
+    gone = drop[parts]
+    if gone.any() and not gone.all():
+        at = distance_transform_edt(gone, return_distances=False, return_indices=True)
+        owner = owner[tuple(at)]
+    return owner
+
+
+def _follow(owner: np.ndarray, cells: np.ndarray, lab: np.ndarray, plan: dict, amount: float) -> np.ndarray:
+    """跟边：边缘清楚的地方听照片的，看不清的地方才听草稿的。
+
+    cells 是原来从照片上切出来的块：一块里面颜色是匀的，没有边；块与块之间才有边。草稿的轮廓从一块中间穿过去，这一刀照片上
+    没有依据。这一块颜色明明是甲的，却有一截划给了乙，而且这一截和乙的其余部分之间照片上有清楚的边——那就是草稿画偏了
+    （白色的爆炸星少画了几个尖），整截还给甲。边不清楚的（同色的头发和脸、暗处粘在一起的手臂和披风）照旧听草稿的。"""
+    from skimage.measure import label as label_parts
+
+    from stage3.redraw import _edge_map
+
+    if amount <= 0:
+        return owner
+    count = len(plan["things"])
+    parts = label_parts(cells.astype(np.int64) * count + owner, connectivity=1, background=-1) - 1
+    flat = parts.ravel()
+    total = int(parts.max()) + 1
+    area = np.bincount(flat, minlength=total).astype(np.float64)
+    whose, cell = np.empty(total, np.int64), np.empty(total, np.int64)
+    whose[flat], cell[flat] = owner.ravel(), cells.ravel()
+    color = np.stack([np.bincount(flat, lab[..., k].ravel(), total) for k in range(3)], axis=1) / area[:, None]
+    hints = [_hint(thing["color"]) for thing in plan["things"]]
+    seen = np.stack([np.bincount(owner.ravel(), lab[..., k].ravel(), count) for k in range(3)], axis=1) / np.maximum(np.bincount(owner.ravel(), minlength=count), 1)[:, None]
+    look = np.array([seen[k] if hint is None else hint for k, hint in enumerate(hints)])
+    off = np.linalg.norm((color[:, None] - look[None]) * _UNLIKE, axis=2)  # [截, 东西] 颜色差多少
+    near = np.exp(-((off / _KIND) ** 2))
+    held = np.zeros((int(cells.max()) + 1, count))
+    np.add.at(held, (cell, whose), area * near[np.arange(total), whose])
+    main = held.argmax(axis=1)[cell]  # 这一块主要是谁的
+    astray = main != whose
+    if not astray.any():
+        return owner
+    # 这一截和同一样东西里别的块之间的边清不清楚
+    evidence = np.minimum(_edge_map(cells, lab, lambda item: item), 6.0)
+    length, strength = np.zeros(total), np.zeros(total)
+    for at, to in ((np.s_[:, :-1], np.s_[:, 1:]), (np.s_[:-1], np.s_[1:])):
+        edge = (cells[at] != cells[to]) & (owner[at] == owner[to])
+        sharp = np.maximum(evidence[at][edge], evidence[to][edge])
+        for side in (parts[at][edge], parts[to][edge]):
+            length += np.bincount(side, minlength=total)
+            strength += np.bincount(side, sharp, total)
+    clear = strength / np.maximum(length, 1.0)
+    deep = np.zeros(total)
+    inner = np.zeros(owner.shape, np.float32)
+    for k, box in enumerate(find_objects(parts + 1, max_label=total)):
+        if astray[k]:
+            here = parts[box] == k
+            inner[box][here] = cv2.distanceTransform(np.pad(here, 1).astype(np.uint8), cv2.DIST_L2, 5)[1:-1, 1:-1][here]
+    np.maximum.at(deep, flat, inner.ravel())
+    row = np.arange(total)
+    gain = off[row, whose] - off[row, main]
+    # 形状说得很明白的，对准过就比照片的毛边准：椭圆、细线、小的直边形状（十字、口袋）不改，大的直边形状只改画偏了的一整截
+    exact = np.array([thing["kind"] != "smooth" for thing in plan["things"]])
+    firm = np.array([thing["kind"] in ("ellipse", "line") for thing in plan["things"]]) | exact & (np.bincount(whose, area, count) < _SMALL * owner.size)
+    motley = np.array([thing["fill"] == "pattern" for thing in plan["things"]])  # 花的东西里什么颜色都有：颜色不像它，不说明不是它的
+    wrong = (gain > _BETTER) & (clear * amount >= _VISIBLE) & (length >= 0.5 * np.sqrt(area)) & ~motley[whose] & ~firm[whose] & ~firm[main]
+    loose = (gain > -_BETTER) & (deep <= _SKIN * max(owner.shape) / 1024.0) & ~exact[whose] & ~exact[main]
+    give = astray & (length > 0) & (wrong | loose)
+    # 草稿说有的不许整个吃掉：猫的一根胡须、远处的小东西，照片上切不出来，正要靠草稿
+    island = label_parts(owner, connectivity=1, background=-1) - 1
+    home = np.empty(total, np.int64)
+    home[flat] = island.ravel()
+    lost = np.bincount(home[give], area[give], int(island.max()) + 1)
+    give &= (lost <= _KEEP * np.bincount(home, area, len(lost)))[home]
+    return _swept(np.where(give, main, whose)[parts])
+
+
+# ====================== 上色 ======================
+
+
+def _hint(color: str | None) -> np.ndarray | None:
+    if color is None:
+        return None
+    rgb = np.array([[[int(color[i : i + 2], 16) / 255.0 for i in (1, 3, 5)]]], np.float32)
+    return srgb_to_oklab(rgb)[0, 0].astype(np.float64)
+
+
+def _pick(color: np.ndarray, hint: np.ndarray | None, free: bool) -> tuple[np.ndarray, float]:
+    """一片像素的固有色：最多的那种颜色，离草稿写的主色越近越优先。返回 (颜色, 离主色多远)。
+    free：明度随它（亮面、暗面自己有深浅），只看色味。"""
+    if len(color) > 4000:
+        color = color[:: len(color) // 4000 + 1]
+    _cells, index, count = np.unique(np.floor(color / 0.04).astype(np.int64), axis=0, return_inverse=True, return_counts=True)
+    index = index.ravel()
+    middle = np.stack([np.bincount(index, color[:, k]) for k in range(3)], axis=1) / count[:, None]
+    near = np.linalg.norm(middle[:, None] - middle[None], axis=2) < _NEAR
+    weight = near @ count.astype(np.float64)
+    far = np.zeros(len(middle))
+    if hint is not None:
+        light = 0.0 if free else ((middle[:, 0] - hint[0]) / _HINT_LIGHT) ** 2
+        weight = weight * np.exp(-((np.hypot(*(middle - hint)[:, 1:].T) / _HINT_TINT) ** 2) - light)
+        far = np.hypot(np.hypot(*(middle - hint)[:, 1:].T), 0.0 if free else 0.5 * (middle[:, 0] - hint[0]))
+    best = int(weight.argmax())
+    use = near[best]
+    return (middle[use] * count[use, None]).sum(axis=0) / count[use].sum(), float(far[best])
+
+
+def partition(scene: dict, source: dict, params: dict) -> dict:
+    """草稿 + 照片 → 一份分区（每片一个编号，"thing" 是它属于第几样东西）。source：原来的分区，花样照它的来。"""
+    from stage3.edge_routing import lab_to_hex
+    from stage3.focus import palette_shares
+
+    plan = scene["sketch"]
+    height, width = np.asarray(source["labels"]).shape
+    lab = np.asarray(scene["lab"], np.float32)
+    if lab.shape[:2] != (height, width):
+        lab = cv2.resize(lab, (width, height), interpolation=cv2.INTER_AREA)
+    shapes = _fit(_trace(plan, (width, height)), lab, float(params.get("sk_fit", 1.0)))
+    owner = _follow(_stack(shapes, (height, width)), np.asarray(source["labels"]), lab, plan, float(params.get("sk_follow", 1.0)))
+    labels = np.full((height, width), -1, np.int64)
+    fill: list[np.ndarray] = []
+    whose: list[int] = []
+    for k, box in enumerate(find_objects(owner + 1)):
+        if box is None:
+            continue
+        mask = owner[box] == k
+        thing = plan["things"][k]
+        pieces = _pieces(thing, mask, lab[box], np.asarray(source["labels"])[box], max(height, width), float(params.get("gen_blade", 0.0)))
+        for where, color in _colors(thing, mask, pieces, lab, box):
+            labels[box][where] = len(fill)
+            fill.append(color)
+            whose.append(k)
+    count = len(fill)
+    area = np.bincount(labels.ravel(), minlength=count).astype(np.float64)
+    colors = np.array(fill)
+    saliency = np.bincount(labels.ravel(), np.asarray(source["saliency"], np.float64)[np.asarray(source["labels"])].ravel(), count) / area
+    hexes = [lab_to_hex(color) for color in colors]
+    regions = [{"id": i, "kind": "material", "material": i, "shade_level": 0, "layer": "base", "parent": -1, "detail_level": 0,
+                "area": float(area[i]), "lab": [round(float(v), 4) for v in colors[i]], "hex": hexes[i]} for i in range(count)]
+    extraction = {**(source.get("extraction") or {}), "regions": regions, "boundaries": _boundaries(labels, np.array(whose)),
+                  "materials": len(set(whose)), "shade_parts": count - len(set(whose)), "details": 0}
+    extraction.pop("cues", None)
+    return {**source, "labels": labels.astype(np.int32), "fill": colors.astype(np.float32), "mean": colors.astype(np.float32), "area": area,
+            "saliency": saliency.astype(np.float32), "chroma": np.hypot(colors[:, 1], colors[:, 2]).astype(np.float32), "hex": hexes,
+            "palette": palette_shares(hexes, area), "region_count": count, "extraction": extraction, "thing": np.array(whose, np.int64)}
+
+
+def set_apart(designed: dict, source: dict, most: int) -> dict:
+    """分色：照片里一样黑的毛衣、外套、钢琴，配完色是同一种黑，草稿却知道是三样东西。挨着的两样东西颜色太近时，
+    把其中一样调亮或调暗一点，刚好看得出是两样就停。先动小的；照片里本来谁亮，还是谁亮。先借画面里已有的颜色，实在分不开才另调，
+    整幅画不超过 most 种。"""
+    from stage3.edge_routing import lab_to_hex
+    from stage3.focus import palette_shares
+
+    area = np.asarray(designed["area"], np.float64)
+    own, thing = np.asarray(source["fill"], np.float64), np.asarray(source["thing"])
+    alive = [r for r in np.argsort(area, kind="stable").tolist() if area[r] > 0]
+    # 颜色一览：前面的是配色给的，后面的是这里新调的；now 每片用第几种
+    names = list(dict.fromkeys(designed["hex"][r] for r in alive))
+    colors = [np.asarray(designed["fill"], np.float64)[next(r for r in alive if designed["hex"][r] == name)] for name in names]
+    now = np.zeros(len(area), np.int64)
+    now[alive] = [names.index(designed["hex"][r]) for r in alive]
+    base = np.array([colors[k] for k in now])
+    near: dict[int, list[tuple[int, float]]] = {r: [] for r in alive}
+    around = np.zeros(len(area))
+    for item in source["extraction"]["boundaries"]:
+        for r, s in ((item["a"], item["b"]), (item["b"], item["a"])):
+            around[r] += item["length"]
+            near[r].append((s, item["length"]))
+
+    def cost(r: int, color: np.ndarray) -> float:
+        """这一片用这种颜色：没分开的、明暗颠倒的，加上离配好的颜色多远。"""
+        off = color - base[r]
+        total = _STRAY * math.hypot(off[0], _TINTED * float(np.hypot(off[1], off[2])))
+        for s, length in near[r]:
+            other, step = colors[now[s]], own[r, 0] - own[s, 0]
+            if thing[s] == thing[r]:
+                if abs(step) > 0.01:
+                    total += 2.0 * max(0.0, 1.0 - math.copysign(1.0, step) * (color[0] - other[0]) / _ORDER)
+                continue
+            share = math.sqrt(length / max(min(around[r], around[s]), 1.0))
+            total += _MEET * share * max(0.0, 1.0 - float(np.linalg.norm(color - other)) / _APART)
+            if abs(step) > 0.02 and step * (color[0] - other[0]) < 0:
+                total += 0.5 * share
+        return total
+
+    def borrow() -> None:
+        """能用现成的颜色分开的先分开，换到不能再好。"""
+        for _ in range(4):
+            moved = False
+            for r in alive:
+                able = [k for k in range(len(colors)) if np.linalg.norm(colors[k] - base[r]) <= _FAR and np.hypot(*(colors[k] - base[r])[1:]) <= _SAME_TINT]
+                k = min(able, key=lambda k: (cost(r, colors[k]), k))
+                if cost(r, colors[k]) < cost(r, colors[now[r]]) - 1e-9:
+                    now[r], moved = k, True
+            if not moved:
+                return
+
+    borrow()
+    while len(np.unique(now[alive])) < most:
+        # 还分不开的，另调一种颜色：一次只加最划算的那一种，不为凑数去动别处的颜色
+        best = (_WORTH, None, None)
+        for r in alive:
+            before = cost(r, colors[now[r]])
+            if before < best[0]:
+                continue
+            for lift in _LIFTS:
+                light = float(np.clip(base[r, 0] + lift, 0.08, 0.985))
+                fresh = np.array([light, *(base[r, 1:] * (light / max(base[r, 0], 0.05)) ** 0.5)])
+                gain = before - cost(r, fresh)
+                if gain > best[0] + 1e-9:
+                    best = (gain, r, fresh)
+        if best[1] is None:
+            break
+        colors.append(best[2])
+        now[best[1]] = len(colors) - 1
+        borrow()
+    fill = np.asarray(designed["fill"], np.float64).copy()
+    hexes = list(designed["hex"])
+    for r in alive:
+        fill[r] = colors[now[r]]
+        hexes[r] = names[now[r]] if now[r] < len(names) else lab_to_hex(colors[now[r]])
+    return {**designed, "fill": fill.astype(np.float32), "chroma": np.hypot(fill[:, 1], fill[:, 2]).astype(np.float32), "hex": hexes,
+            "palette": palette_shares(hexes, area)}
+
+
+def layered(shapes: list[dict], partition: dict, plan: dict) -> list[dict]:
+    """每个色块记上它属于哪样东西（SVG 里一样东西一个图层）。"""
+    names, thing = layer_names(plan), np.asarray(partition["thing"])
+    return [{**shape, "layer": names[int(thing[shape["region"]])]} for shape in shapes]
+
+
+def _pieces(thing: dict, mask: np.ndarray, lab: np.ndarray, source: np.ndarray, long_side: int, blade: float) -> np.ndarray:
+    """这样东西里面怎么分：从 1 起编号，外面是 0。"""
+    from skimage.measure import label as label_parts
+
+    if thing["fill"] == "shade":
+        islands = int(label_parts(mask, connectivity=1).max())
+        return shading.cut(lab[..., 0], mask, long_side, blade, islands + _TONES - 1)
+    if thing["fill"] == "pattern":
+        inner = np.where(mask, source, -1)
+        parts = label_parts(inner, connectivity=1, background=-1)
+        size = np.bincount(parts.ravel())
+        keep = size >= _PATTERN * 0.75 * long_side * long_side
+        keep[0] = False
+        if keep.any():
+            lost = mask & ~keep[parts]
+            if lost.any():
+                at = distance_transform_edt(~(mask & ~lost), return_distances=False, return_indices=True)
+                parts = np.where(mask, parts[tuple(at)], 0)
+            return parts
+    return label_parts(mask, connectivity=1)
+
+
+def _colors(thing: dict, mask: np.ndarray, pieces: np.ndarray, lab: np.ndarray, box) -> list[tuple[np.ndarray, np.ndarray]]:
+    """每一片用什么颜色。贴着轮廓的一圈掺了旁边的颜色，不算。"""
+    inner = cv2.distanceTransform(np.pad(mask.astype(np.uint8), 1), cv2.DIST_L2, 5)[1:-1, 1:-1]
+    solid = inner > min(2.5, 0.5 * float(inner.max()))
+    hint, view = _hint(thing["color"]), lab[box]
+    out = []
+    many = int(pieces.max()) > 1
+    for part in range(1, int(pieces.max()) + 1):
+        where = pieces == part
+        if not where.any():
+            continue
+        use = where & solid if np.count_nonzero(where & solid) >= 12 else where
+        if thing["fill"] == "pattern" and many:
+            out.append((where, np.median(view[use], axis=0).astype(np.float64)))
+            continue
+        color, far = _pick(view[use].astype(np.float64), hint, thing["fill"] == "shade")
+        if hint is not None and far > _TRUST:
+            color = hint.copy()
+        out.append((where, color))
+    return out
+
+
+def _boundaries(labels: np.ndarray, whose: np.ndarray) -> list[dict]:
+    """相邻的每对片：同一样东西里的是明暗，两样东西之间是轮廓。"""
+    count = len(whose)
+    keys = []
+    for at, to in ((np.s_[:, :-1], np.s_[:, 1:]), (np.s_[:-1], np.s_[1:])):
+        a, b = labels[at], labels[to]
+        m = a != b
+        keys.append(np.minimum(a[m], b[m]) * count + np.maximum(a[m], b[m]))
+    pairs, pixels = np.unique(np.concatenate(keys), return_counts=True)
+    out = []
+    for key, n in zip(pairs.tolist(), pixels.tolist()):
+        a, b = divmod(key, count)
+        same = bool(whose[a] == whose[b])
+        apart = 0.05 if same else 0.95
+        out.append({"a": a, "b": b, "type": "shadow" if same else "material", "length": float(n), "lined": False, "edge_px": float(n),
+                    "supported_px": float(n), "support": 1.0, "apart": apart, "apart_px": apart * n})
+    return out

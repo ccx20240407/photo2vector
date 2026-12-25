@@ -17,7 +17,7 @@ from stage3 import detail as detail_layer
 from stage3 import inks, redraw, shading
 from stage3 import faces as face_layer
 from stage3 import focus as focus_layer
-from stage3 import objectmap
+from stage3 import objectmap, sketch
 from stage3 import grade as grading
 from stage3.edge_routing import dam_polylines, measure, select, stroke_hex
 from stage3.focus import FOCUS_DEFAULTS, FOCUS_INTS, FOCUS_RANGES
@@ -108,6 +108,8 @@ DEFAULTS = {
     **objectmap.OB_DEFAULTS,
     # 自动画脸（可选，研究分支）：场景里带了找到的脸（scene["faces"]，见 backend/closeup.py）时才起作用；0（默认）与没有这个参数逐位相同
     **face_layer.FACE_DEFAULTS,
+    # 照草稿画（S-9，可选，研究分支，见 stage3/sketch.py）：场景里带了草稿（scene["sketch"]）时才起作用；0（默认）与没有这个参数逐位相同
+    **sketch.SKETCH_DEFAULTS,
     # 预设：成套的参数，见 PRESETS；显式给出的参数优先于预设。
     "preset": "faithful",
 }
@@ -259,11 +261,12 @@ _RANGES = {
     **shading.SHADE_RANGES,
     **objectmap.OB_RANGES,
     **face_layer.FACE_RANGES,
+    **sketch.SKETCH_RANGES,
     **grading.GRADE_RANGES,
 }
 
 _INTS = {"photo_detail", "palette_k", "rd_regions", "rd_palette", "rd_seeds", "rd_refine", "rd_min_regions",
-         "shade_levels", "mt_seed_regions", "mt_min_regions", "mt_max_regions", "mt_max_shapes", "mt_refine", *PAL_INTS, *TIDY_INTS, *DT_INTS, *TS_INTS, *FOCUS_INTS, *redraw.GEN_INTS, *objectmap.OB_INTS, *face_layer.FACE_INTS, "detail_level", "gradients", "geo_fit"}
+         "shade_levels", "mt_seed_regions", "mt_min_regions", "mt_max_regions", "mt_max_shapes", "mt_refine", *PAL_INTS, *TIDY_INTS, *DT_INTS, *TS_INTS, *FOCUS_INTS, *redraw.GEN_INTS, *objectmap.OB_INTS, *face_layer.FACE_INTS, *sketch.SKETCH_INTS, "detail_level", "gradients", "geo_fit"}
 
 _LOCK = threading.Lock()
 _SALIENCY: OrderedDict[tuple, np.ndarray] = OrderedDict()
@@ -384,6 +387,7 @@ DRAW_KEYS = frozenset(
     | set(redraw.GEN_DEFAULTS)
     | set(objectmap.OB_DRAW)
     | set(face_layer.FACE_DEFAULTS)
+    | set(sketch.SKETCH_DEFAULTS)
     | set(shading.SHADE_DEFAULTS)
     | set(inks.INK_DEFAULTS)
     | set(grading.GRADE_DEFAULTS)
@@ -494,6 +498,8 @@ def _styled(scene: dict, user: dict, faces=(), others=None) -> tuple[dict, dict,
     faces：要画的脸（坐标相对这份场景的画面）：脸上的皮肤先理成一块底色加至多一块阴影。
     others：窗口里，全图认出来的脸旁边的东西（见 faces.beside）；画全图时不给，结果里记下 "beside" 供窗口用。"""
     partition = detail_layer.at_level(scene["partition"], int(user["detail_level"]))
+    if sketch.active(scene, user):
+        return _sketched(scene, partition, user)
     if float(user["gen_level"]) > 0:
         partition = redraw.generalise(partition, scene["partition"], scene["lab"], user)
         # 合并归重绘管：配色里的「平滑处并色」只看边缘支持，会把浅色的手并进浅色的天空。留一个极小值，同色相邻的照旧并成一块
@@ -512,6 +518,20 @@ def _styled(scene: dict, user: dict, faces=(), others=None) -> tuple[dict, dict,
         if others is None:
             designed = {**designed, "beside": face_layer.beside(base, faces)}
     return partition, designed, info
+
+
+def _sketched(scene: dict, partition: dict, user: dict) -> tuple[dict, dict, dict | None]:
+    """照草稿画（S-9）：分区换成草稿里的一样样东西。返回值同 _styled。"""
+    if float(user["sk_follow"]) > 0 or any(item["fill"] == "pattern" for item in scene["sketch"]["things"]):
+        # 边缘清楚的地方、花样里面照原来的分区来：先照常理边、收碎斑
+        plain = {**user, **sketch.UNDER}
+        tidied = redraw.neaten(design_palette(partition, plain)[0], partition, scene["partition"], scene["lab"], plain)
+        partition = {**partition, "labels": tidied.get("pieces", partition["labels"])}
+    source = sketch.partition(scene, partition, user)
+    designed, info = design_palette(source, user)
+    if user["palette_mode"] == "design":
+        designed = sketch.set_apart(designed, source, int(user["pal_colors"]) + sketch.EXTRA)
+    return source, designed, info
 
 
 def _inked(scene: dict, user: dict, source: dict, designed: dict, around: tuple | None = None) -> dict:
@@ -724,6 +744,9 @@ def draw(scene: dict, params: dict | None = None) -> dict:
     asked = user = draw_params(scene, params)
     if inks.active(user):  # 照参考图画：调色关掉，明暗重切，刀法、描线跟着参考图；不画脸，五官的颜色是从照片上量的，不是参考图的墨
         user = {**inks.adapt(user, SHADE), "faces": 0}
+    sketched = sketch.active(scene, user)
+    if sketched:  # 照草稿画：形状已经是概括好的，不再概括、不画重点区域的窗口、不另外画脸；线只描两样东西之间的轮廓，照片里的笔画不要
+        user, scene = {**user, **sketch.ADAPT}, {**scene, "measured": []}
     disp_w, disp_h = scene["size"]["width"], scene["size"]["height"]
     measured = scene["measured"]
     t0 = time.perf_counter()
@@ -735,7 +758,9 @@ def draw(scene: dict, params: dict | None = None) -> dict:
     if windows:
         layers = _focus_layers(scene, user, partition, windows, plain, faces)
     else:
-        layers = _layers(scene, user, partition, focus_layer.digest(partition) if faces else None)
+        layers = _layers(scene, user, partition, focus_layer.digest(partition) if faces or sketched else None)
+    if sketched:
+        layers["shapes"] = sketch.layered(layers["shapes"], layers["partition"], scene["sketch"])
     if faces:
         if not layers["focus"] and user["palette_mode"] == "design":
             # 没有用上窗口：总色数在这里收

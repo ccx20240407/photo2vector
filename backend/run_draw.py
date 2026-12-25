@@ -1,7 +1,7 @@
 """提取与绘制分开跑：把提取层的画面信息存成场景文件，再用不同的绘制参数反复重画。
 
   python backend/run_draw.py extract IMAGE --out scene.npz [--stage3 KEY=VALUE ...] [--focus x0,y0,x1,y1 ...]
-  python backend/run_draw.py draw scene.npz --out out.svg [--stage3 KEY=VALUE ...] [--ref 参考图 | --like 参考图] [--png out.png]
+  python backend/run_draw.py draw scene.npz --out out.svg [--stage3 KEY=VALUE ...] [--ref 参考图 | --like 参考图] [--sketch 草稿.json] [--png out.png]
   python backend/run_draw.py show scene.npz
 
 extract 与 run_metrics.py 用同一串管线调用（阶段一、阶段二、stage3.extract）；--stage3 可给任何阶段三参数
@@ -13,6 +13,8 @@ extract 与 run_metrics.py 用同一串管线调用（阶段一、阶段二、st
 draw 只接受绘制层参数（配色、几何、描线、显示开关），给提取层参数会报错；没给的绘制参数沿用场景里存的。
 --ref 给一张喜欢的插画：取出它主要的几种颜色，画面里的颜色往这几种上靠（只换颜色，见 backend/stage3/grade.py）。
 --like 给一张喜欢的插画：照它的画法重画——只用它那几种颜色，按它的配比、反差、刀法和描线（见 backend/stage3/inks.py）。
+--sketch 照一份草稿画（可选，研究分支）：草稿是一小段文字，从远到近写着画面里有什么、在哪、什么形状，格式见 backend/stage3/sketch.py 的 check；
+可以和 --ref、--like 一起用。
 场景文件格式见 backend/stage3/scene.py。"""
 
 from __future__ import annotations
@@ -118,6 +120,18 @@ def cmd_draw(args) -> int:
 
         params["ink_ref"] = inks.pack(inks.read_style(load_rgb(args.like)))
         print(f"参考画法 {params['ink_ref']}")
+    if args.sketch:
+        from stage3 import sketch
+
+        try:
+            scene["sketch"] = sketch.check(Path(args.sketch).read_text(encoding="utf-8"))
+        except (OSError, ValueError) as error:
+            print(f"--sketch {error}", file=sys.stderr)
+            return 2
+        params.setdefault("sketch", 1)
+        print(f"草稿 {len(scene['sketch']['things'])} 样东西")
+    elif stage3.draw_params(scene, params)["sketch"] and not scene.get("sketch"):
+        print("这份场景里没有草稿（用 --sketch 给一份）：照常画", file=sys.stderr)
     started = time.perf_counter()
     out = stage3.draw(scene, params or None)
     elapsed = time.perf_counter() - started
@@ -177,6 +191,7 @@ def main(argv: list[str] | None = None) -> int:
     p_look = p_draw.add_mutually_exclusive_group()
     p_look.add_argument("--ref", type=Path, metavar="参考图", help="跟这张图的用色：取出它的几种颜色当 grade_ref")
     p_look.add_argument("--like", type=Path, metavar="参考图", help="照这张图的画法重画：颜色、配比、反差、刀法、描线，当 ink_ref")
+    p_draw.add_argument("--sketch", type=Path, metavar="草稿.json", help="照这份草稿画（可选，研究分支）")
     p_draw.add_argument("--png", type=Path, help="另用独立渲染器（metrics.render）输出 PNG")
     p_draw.set_defaults(func=cmd_draw)
     p_show = sub.add_parser("show", help="打印场景摘要")

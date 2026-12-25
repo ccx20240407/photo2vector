@@ -469,8 +469,9 @@ def repaint(designed: dict, source: dict, lab: np.ndarray, params: dict,
         wanted = np.interp(color[:, 0], *tone)
     pick = assign(color, wanted, area / area.sum(), mean(np.asarray(source["saliency"], np.float32)[old]), pairs,
                   length / math.hypot(*labels.shape), np.array([item["apart"] for item in records]), inks, shares, hint)
-    # 同墨相邻的并成一块
-    final = label_parts(pick[labels], connectivity=1, background=-1) - 1
+    # 同墨相邻的并成一块；照草稿画的（见 sketch.py）只在同一样东西里并，一样东西还是一个图层
+    thing = None if designed.get("thing") is None else np.asarray(designed["thing"])[np.asarray(designed["labels"])]
+    final = label_parts(pick[labels] if thing is None else thing * len(inks) + pick[labels], connectivity=1, background=-1) - 1
     total = int(final.max()) + 1
     home = np.empty(count, np.int64)
     home[flat] = final.ravel()
@@ -488,6 +489,10 @@ def repaint(designed: dict, source: dict, lab: np.ndarray, params: dict,
     for item in records:  # 描不描线看是不是两样东西：明暗之间不描
         item["type"] = "material" if item["apart"] >= _OUTER or item["apart"] >= _OUTER_SEEN and item["support"] >= 0.5 else "shadow"
     fill = inks[ink].astype(np.float32)
+    if thing is not None:
+        whose = np.empty(total, np.int64)
+        whose[final.ravel()] = thing.ravel()
+        designed = {**designed, "thing": whose}
     return {**designed, "labels": final.astype(np.int32), "fill": fill, "mean": np.stack([pooled(color[:, k]) for k in range(3)], axis=1).astype(np.float32),
             "area": size, "saliency": pooled(mean(np.asarray(source["saliency"], np.float32)[old])).astype(np.float32),
             "chroma": np.hypot(fill[:, 1], fill[:, 2]).astype(np.float32), "hex": hexes, "palette": palette_shares(hexes, size),
