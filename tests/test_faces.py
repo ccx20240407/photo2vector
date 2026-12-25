@@ -356,7 +356,7 @@ def test_window_keeps_the_whole_face_in_one_piece(monkeypatch, tmp_path):
     rgb = _photo()
     params = {"preset": "flat", "faces": 1}
     base = stage3.extract(srgb_to_oklab(rgb.astype(np.float32) / 255.0), [], params, source_rgb=rgb)
-    scene = closeup.add_focus(base, rgb, [], params, faces=_found())
+    scene = closeup.add_focus(base, rgb, [], params, faces=_found(), zoom_max=1.3)  # 少放大一点，省时间
     assert len(scene["focus"]) == 1 and scene["focus"][0]["face"] and len(scene["faces"]) == 1 and "faces" not in base
     path = tmp_path / "scene.npz"
     stage3.save_scene(scene, path)
@@ -366,7 +366,7 @@ def test_window_keeps_the_whole_face_in_one_piece(monkeypatch, tmp_path):
     # 关掉画脸：自动加的窗口也不画，与没有它时一样
     assert stage3.draw(scene, {"faces": 0})["svg_text"] == stage3.draw(base, {"faces": 0})["svg_text"]
     # 用户自己框过这张脸：不再自动加框，五官照画
-    given = closeup.add_focus(base, rgb, [(0.2, 0.2, 0.8, 0.8)], params, faces=_found())
+    given = closeup.add_focus(base, rgb, [(0.2, 0.2, 0.8, 0.8)], params, faces=_found(), zoom_max=1.3)
     assert len(given["focus"]) == 1 and not given["focus"][0].get("face")
     assert stage3.draw(given)["illustration_stats"]["shape_count"]["faces"] > 0
     report = closeup.report_faces({"status": "used", "found": 3, "ms": 20}, scene)
