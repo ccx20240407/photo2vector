@@ -12,6 +12,7 @@
 4. 判角：转折集中在几个像素之内、两侧都够长的才是角，落在两条直线的交点上；转折摊开的是曲线。
    交点离真实边界太远的不是尖角被磨圆，是本来就圆（帽顶、肩膀）：两条直线之间接一段圆角，切线相接。
 5. 曲线：两个角或两条直线之间的弯段，能当一段椭圆弧就画椭圆弧，否则一条三次曲线，放不下才在偏得最远处断开（切线连续）。
+   先贴紧了画；来回拐的次数比骨架还多，就一档一档放松（最松也偏不出容差的两倍），能少拐一次是一次；大的弯不许丢（_sweep）。
 6. 交汇点落在画好的线上：别的边界在这里碰上来时，端点跟着走，不留缝；浅浅地斜着贴上来的，顺着贴过去收尾。
 
 输入输出与 regularize.regularize 相同，arcs.build_shapes 按 geo_fit 选用哪一个。坐标均为显示像素。
@@ -39,9 +40,12 @@ _CORNER_DEG, _CORNER_SOLID = 22.0, 0.55  # 角：总转折至少这么大，且�
 _ARM, _ARM_SURE, _CORNER_SHORT = 1.6, 4.0, 25.0  # 角的两侧至少 _ARM × 尺度长；不到 _ARM_SURE × 尺度的，转折要再大些（最多加 _CORNER_SHORT 度）
 _HANDLE = 0.5  # 曲线手柄的下限：同样切线的圆弧该有的手柄长度的这么多倍
 _SEAM = 0.25  # 重点区域的接缝处容差收到 1 像素，每远离 1 像素放宽这么多：全图和局部各画各的，两边的线要对得上
-# 弯段先抹平：挪动不超过 _CALM × 容差；抹平之后按 _CALM_FIT × 容差拟合，没有真实边缘的再放宽 _CALM_SOFT
-_CALM, _CALM_FIT, _CALM_SOFT = 0.5, 0.4, 0.55
-_ROUND_FIT = 0.9  # 两条直线之间的圆角用的 _CALM_FIT
+# 弯段先抹平再拟合。每一档：(抹平的尺度, 抹平最多挪多少, 拟合的容差)，都是容差的倍数。从贴得最紧的一档试起，放松能少来回拐几次才放松：
+# 差不多贴着边界，一道顺的弧比三道浅浅的波浪干净
+_LEVELS = ((1.0, 0.5, 0.4), (1.0, 0.5, 1.0), (2.6, 1.0, 0.8))
+_CALM_SOFT = 0.55  # 没有真实边缘的，拟合的容差再放宽这么多
+_ROUND_FIT = 0.9  # 两条直线之间的圆角只画一档，拟合的容差换成它
+_WAVE_DEG, _BOLD_DEG = 5.0, 90.0  # 不到前者的弯看不出来，不算拐；到了后者的是东西本身的样子（缺口、指缝、嘴角），放松时一个也不能少
 _LINE_CURLED = 45.0  # 长过它的弧也看看中间是不是直的
 _LINE_MIN, _LINE_FLAT = 18.0, 0.012  # 当作直线的最短长度、最大拱高（占长度）
 _SNAP_DEG, _SNAP_AXIS = 3.0, 1.2  # 长直线的方向吸到画面里反复出现的方向、吸到水平竖直的范围（度）
@@ -493,6 +497,27 @@ def _bend(P, cum, a, b, q0, q1, t0, t1, tol, out, depth=0) -> None:
     _bend(P, cum, m, b, P[m], q1, t, t1, tol, out, depth + 1)
 
 
+_TICKS = np.linspace(0.0, 1.0, 13)
+
+
+def _bends(pieces: list[dict]) -> np.ndarray:
+    """首尾相接的几段依次怎么弯：同一个方向连着转的算一个弯，返回每个弯转了多少度（有正负）。"""
+    if not pieces:
+        return np.zeros(0)
+    ways = np.vstack([np.diff(_along(piece, _TICKS), axis=0) for piece in pieces])
+    ways = ways[np.hypot(*ways.T) > 1e-9]
+    turn = np.degrees((np.diff(np.arctan2(ways[:, 1], ways[:, 0])) + np.pi) % (2.0 * np.pi) - np.pi)
+    turn = turn[np.abs(turn) > 1e-3]
+    if len(turn) < 2:
+        return turn
+    return np.array([part.sum() for part in np.split(turn, np.flatnonzero(np.diff(turn > 0)) + 1)])
+
+
+def _waves(bends: np.ndarray) -> int:
+    """来回拐了几次：弯的方向变了几次；不到 _WAVE_DEG 度的弯不算。"""
+    return int(np.count_nonzero(np.diff(bends[np.abs(bends) >= _WAVE_DEG] > 0)))
+
+
 # ---------- 一条链 ----------
 
 
@@ -902,17 +927,40 @@ class _Chain:
             if arc is not None:
                 out += arc
             else:
-                # 弯段先按概括尺度抹平（两端钉住），毛刺不进曲线
-                calm = P.copy()
-                if b - a >= 8:
-                    size = float(self.tol[a : b + 1].mean())
-                    calm[a : b + 1] = bounded_smooth(P[a : b + 1], np.zeros(b + 1 - a, bool), False, max(1.3, size), _CALM * tol[a : b + 1])
-                # 两条直线之间的圆角、圆头一笔画完：标签图常把它切成方头，贴着走就成了两个小折角
-                fit = _ROUND_FIT if i == j and bones[i].get("round") else _CALM_FIT
-                _bend(calm, self.cum, a, b, start, stop, ta, tb, np.maximum((fit + _CALM_SOFT * self.soft) * tol, 0.6), out)
+                out += self._sweep(bones[i : j + 1], start, stop, ta, tb)
             i = j + 1
         self.corners = sum(1 for item in joints if item[1])
         self.pieces = out
+
+    def _sweep(self, bones: list[dict], start, stop, ta, tb) -> list[dict]:
+        """一整段弯的（中间没有直线、没有角）：从 start 到 stop，两头的切线 ta、tb（可空）。
+        骨架是容差之内段数最少的画法，它来回拐几次，就是少不了的几次；画出来比它多的，换松一档再试，取拐得最少的。"""
+        P, tol, (a, b) = self.P, self.limit(), (bones[0]["a"], bones[-1]["b"])
+        # 两条直线之间的圆角、圆头一笔画完：标签图常把它切成方头，贴着走就成了两个小折角
+        fillet = len(bones) == 1 and bool(bones[0].get("round"))
+        need = _waves(np.array([self._turn({"d1": item["d0"]}, {"d0": item["d1"]}) for item in bones]))
+        best: list[dict] = []
+        waves = bold = single = None
+        for scale, most, fit in _LEVELS[:1] if fillet else _LEVELS:
+            if single == scale:
+                continue  # 同样抹平过的，一条曲线就放下了：容差再松也还是这一条
+            # 先按概括尺度抹平（两端钉住），毛刺不进曲线
+            calm = P.copy()
+            if b - a >= 8:
+                size = scale * float(self.tol[a : b + 1].mean())
+                calm[a : b + 1] = bounded_smooth(P[a : b + 1], np.zeros(b + 1 - a, bool), False, max(1.3, size), most * tol[a : b + 1])
+            found: list[dict] = []
+            _bend(calm, self.cum, a, b, start, stop, ta, tb, np.maximum(((_ROUND_FIT if fillet else fit) + _CALM_SOFT * self.soft) * tol, 0.6), found)
+            bends = _bends(found)
+            count, big = _waves(bends), int(np.count_nonzero(np.abs(bends) >= _BOLD_DEG))
+            if waves is None:
+                best, waves, bold = found, count, big
+            elif count < waves and big >= bold:
+                best, waves = found, count
+            if waves <= need:
+                break
+            single = scale if len(found) == 1 else None
+        return best
 
     # -- 交汇点
 

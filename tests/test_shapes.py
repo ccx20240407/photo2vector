@@ -318,3 +318,65 @@ def test_a_highlight_with_a_small_bump_becomes_a_plain_ellipse():
     pm, fitted, _jxy, info = _fit(blob.astype(np.int32), geo_ease=0.85)
     fit = max(_around(pm, fitted, 1), key=lambda item: len(_points(item)))
     assert info["ellipse"] == 1 and set(fit["kinds"]) == {"ellipse"} and len(fit["segs"]) == 4
+
+
+def _bends(fit) -> int:
+    """画出来的一条边来回拐了几次（不到 6° 的弯看不出来，不算）。"""
+    ways = np.diff(_points(fit)[::4], axis=0)
+    turn = np.degrees((np.diff(np.arctan2(ways[:, 1], ways[:, 0])) + math.pi) % (2 * math.pi) - math.pi)
+    turn = turn[np.abs(turn) > 0.05]
+    lobes = np.array([part.sum() for part in np.split(turn, np.flatnonzero(np.diff(turn > 0)) + 1)])
+    return int(np.count_nonzero(np.diff(lobes[np.abs(lobes) >= 6.0] > 0)))
+
+
+def _hill(ripple: float) -> np.ndarray:
+    """横穿画面的一道缓坡，边上带着浅浅的波纹（照片里的头发、衣褶）。"""
+    x = np.arange(W)
+    edge = 125 - 0.0021 * (x - 60) * (300 - x) + ripple * np.sin(2 * np.pi * x / 47.0) + 0.5 * ripple * np.sin(2 * np.pi * x / 29.0 + 1.0)
+    return (np.mgrid[:H, :W][0] >= edge[None]).astype(np.int32)
+
+
+def test_shallow_ripples_within_the_tolerance_are_drawn_as_one_sweep(monkeypatch):
+    """同样在容差之内，一道顺的弧比几道浅浅的波浪干净；真的大起伏照画。"""
+
+    def drawn(labels):
+        pm, fitted, _jxy, _info = _fit(labels, geo_ease=0.85)
+        (fit,) = [f for a, f in zip(pm["arcs"], fitted) if {a["left"], a["right"]} == {0, 1}]
+        return fit
+
+    fit = drawn(_hill(2.5))
+    points, edge = _points(fit), np.argmax(_hill(2.5), axis=0)
+    off = np.abs(points[:, 1] - np.interp(points[:, 0], np.arange(W) + 0.5, edge))
+    assert _bends(fit) == 0 and off.max() < 6.0
+    # 只留贴得最紧的一档，就会跟着波纹走
+    with monkeypatch.context() as patch:
+        patch.setattr(C, "_LEVELS", C._LEVELS[:1])
+        assert _bends(drawn(_hill(2.5))) > 5
+    assert _bends(drawn(_hill(12.0))) > 10
+
+
+def test_waves_count_changes_of_direction_only():
+    def waves(*pieces):
+        return C._waves(C._bends(list(pieces)))
+
+    arch = C._cubic((0, 0), (10, -20), (40, -20), (50, 0), 0, 50)
+    snake = C._cubic((0, 0), (20, -30), (30, 30), (50, 0), 0, 50)
+    line = C._line((50, 0), (80, 0), 50, 80)
+    assert waves() == waves(line) == waves(arch) == 0
+    assert waves(snake) == 1
+    assert waves(arch, C._cubic((50, 0), (60, 20), (90, 20), (100, 0), 50, 100)) == 1
+    # 看不出来的一点点弯不算
+    assert waves(C._cubic((0, 0), (20, -0.4), (30, 0.4), (50, 0), 0, 50)) == 0
+
+
+def test_smoothing_waves_away_never_loses_a_real_notch():
+    """波纹可以抹掉，波纹中间的一道深缺口不行。"""
+    x = np.arange(W)
+    edge = np.argmax(_hill(2.5), axis=0).astype(float)
+    edge[np.abs(x - 170) <= 6] += 11
+    labels = (np.mgrid[:H, :W][0] >= edge[None]).astype(np.int32)
+    pm, fitted, _jxy, _info = _fit(labels, geo_ease=0.85)
+    (fit,) = [f for a, f in zip(pm["arcs"], fitted) if {a["left"], a["right"]} == {0, 1}]
+    points = _points(fit)
+    around = np.median(edge[(np.abs(x - 170) > 10) & (np.abs(x - 170) < 26)])
+    assert points[np.abs(points[:, 0] - 170) < 4][:, 1].max() > around + 6.0
