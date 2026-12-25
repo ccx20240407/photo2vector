@@ -28,7 +28,7 @@ from stage3 import _RANGES as STAGE3_RANGES
 from stage3 import DRAW_KEYS, EXTRACT_KEYS, PRESETS
 from stage3 import draw as run_draw
 from stage3 import extract as run_extract
-from stage3 import grade
+from stage3 import grade, inks
 from stage3 import parse_params as parse_stage3_params
 
 HOST = "127.0.0.1"
@@ -86,6 +86,12 @@ _STAGE3_PRESET_META = {
 }
 _STAGE3_CONTROLS = [
     {
+        "key": "ink_ref", "label": "照参考图画", "kind": "style",
+        "hint": "选一张喜欢的插画，照它的画法重画：只用它那几种颜色，按它的配比和明暗反差派给每一块，直线多的用直刀切明暗，"
+                "有描线的照它的粗细描线。图片只用来量，不会保存。",
+        "requires": {"palette_mode": ["design"]},
+    },
+    {
         "key": "photo_detail", "label": "照片细节档", "kind": "toggle",
         "hint": "保留照片中的更多色面，导出的可编辑色块会更多。勾线平涂使用阶段二笔画，无线平涂仍不描线。",
         "requires": {"preset": ["illustration", "flat"]},
@@ -119,19 +125,32 @@ _STAGE3_CONTROLS = [
         "requires": {"palette_mode": ["design"]},
     },
     {
+        "key": "gen_shade", "label": "重切明暗", "kind": "range", "step": 0.05,
+        "hint": "每样东西只留一个底色加干脆的一两刀影子：里面没有清楚边缘的明暗块全部丢掉，按大的受光面重切。越大，丢掉的越多；0 关闭。"
+                "胡子、牙齿、眼睛这种有清楚边的，和脸上零星几处高光不动。概括程度大于 0 时不起作用。",
+        "requires": {"palette_mode": ["design"]},
+    },
+    {
+        "key": "gen_blade", "label": "直刀", "kind": "range", "step": 0.1,
+        "hint": "重切明暗时用什么刀法：0 是顺着受光面的弧线，1 是一刀直线，像百叶窗投下的影子。照参考图画时按参考图的直线多少自动定，这里只能再加。",
+        "requires": {"palette_mode": ["design"]},
+    },
+    {
         "key": "grade_vivid", "label": "提纯", "kind": "range", "step": 0.1,
         "hint": "发闷的颜色提一点彩，暗部偏冷、亮部偏暖，压得太黑的彩色抬亮一点；本来就鲜艳的、灰的不动。"
                 "只换颜色，形状和分块不变。0 就是照片原来的颜色。",
+        "requires": {"ink_ref": [""]},
     },
     {
         "key": "grade_ref", "label": "跟参考图的用色", "kind": "palette",
         "hint": "选一张喜欢的插画，取出它主要的几种颜色，画面里的颜色就往这几种上靠。只换颜色，形状和分块不变。"
                 "图片只用来取色，不会保存。",
+        "requires": {"ink_ref": [""]},
     },
     {
         "key": "grade_mix", "label": "跟参考图的程度", "kind": "range", "step": 0.05,
         "hint": "越大越像参考图的用色；0 等于不跟。画面里本来鲜艳的、参考图里没有相近颜色的，会自动少动一些。",
-        "requires": {"grade_ref": ["*"]},
+        "requires": {"grade_ref": ["*"], "ink_ref": [""]},
     },
     {
         "key": "partition_mode", "label": "分区方式", "kind": "choice",
@@ -655,9 +674,8 @@ def vectorize_api(body: VectorizeBody):
     }
 
 
-@app.post("/api/stage3/palette")
-async def reference_palette(file: UploadFile = File(...)):
-    """参考图 → 主要的几种颜色（十六进制，从多到少），给 grade_ref 用。图片不保存。"""
+async def _reference_image(file: UploadFile) -> np.ndarray:
+    """上传的参考图 → RGB。只在内存里用，不保存。"""
     raw = await file.read()
     if not raw:
         raise HTTPException(400, "空文件")
@@ -666,7 +684,22 @@ async def reference_palette(file: UploadFile = File(...)):
     decoded = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
     if decoded is None:
         raise HTTPException(400, "无法解码这张图片")
-    return {"colors": grade.read_palette(cv2.cvtColor(decoded, cv2.COLOR_BGR2RGB))}
+    return cv2.cvtColor(decoded, cv2.COLOR_BGR2RGB)
+
+
+@app.post("/api/stage3/palette")
+async def reference_palette(file: UploadFile = File(...)):
+    """参考图 → 主要的几种颜色（十六进制，从多到少），给 grade_ref 用。图片不保存。"""
+    return {"colors": grade.read_palette(await _reference_image(file))}
+
+
+@app.post("/api/stage3/style")
+async def reference_style(file: UploadFile = File(...)):
+    """参考图 → 画法（有哪几种墨、各占多少、直线多少、描不描线），给 ink_ref 用。图片不保存。"""
+    style = inks.read_style(await _reference_image(file))
+    if len(style["inks"]) < 2:
+        raise HTTPException(422, "这张图里没有找到两种以上平涂的颜色，换一张色块清楚的插画试试")
+    return {"style": inks.pack(style), **style}
 
 
 @app.get("/api/stage3/meta")

@@ -25,7 +25,7 @@ import cv2
 import numpy as np
 from scipy.ndimage import find_objects
 
-from stage3 import cues
+from stage3 import cues, shading
 from stage3.regularize import interior_distance
 
 # gen_level 概括程度（0 关闭，1 最概括）；gen_tones 每样东西最多几档明暗；gen_neat 理边（见 neaten，0 关闭、1 打开，只在不概括时起作用）；
@@ -70,11 +70,12 @@ _MOST = 0.75  # 收好的一块里，某种配好的颜色占到这么多，就�
 _LIT, _LIT_CHROMA = 0.5, 0.8  # 收好的一块用受光面的颜色：亮的那种至少有主导的这么多分量、这么多彩度（淡的是反光、落灰，不算）
 _BESIDE, _TELL = 0.04, 0.05  # 不和旁边撞色：挨着的长度占周长这么多才算旁边；原来差得比后者多的，至少留这么多色差
 _SMALLER = 0.5  # 同一样东西、又不到它这么大的一小块，撞了也不要紧：正好并进来
+_CHIP_SHARE = 0.1  # 重切出来的一片里，占不到这么多的旧颜色不算
 _ELSE = 0.1  # 为了不撞色改用别的颜色，最多离它自己的颜色这么远
 
 
 def key(params: dict) -> tuple:
-    return tuple(round(float(params[name]), 4) for name in GEN_DEFAULTS)
+    return (*(round(float(params[name]), 4) for name in (*GEN_DEFAULTS, *shading.SHADE_DEFAULTS)), str(params.get("ink_ref", "")))
 
 
 def stretch(params: dict) -> float:
@@ -541,6 +542,36 @@ def _repaint(canvas: _Canvas, grown: list[int], after: np.ndarray, root: np.ndar
                 break
 
 
+def _repaint_cuts(canvas: _Canvas, cuts: list[list[int]], after: np.ndarray, now: np.ndarray, labels: np.ndarray, fill: np.ndarray) -> None:
+    """重切过的几片用哪种颜色，同样从它们盖住的旧块配好的颜色里挑，写进 after。
+    整组只剩一片的，用受光面的颜色（同 _repaint）；切成几档的，各用离自己平均最近的，从亮到暗不许颠倒，也不许两档一样。"""
+    before = after.copy()
+    for pieces in cuts:
+        covered = {}
+        for r in pieces:
+            old, size = np.unique(labels[now == r], return_counts=True)
+            pick, which = np.unique(before[old], return_inverse=True)
+            share = np.bincount(which.ravel(), weights=size) / max(int(size.sum()), 1)
+            covered[r] = (pick, share)
+        if len(pieces) == 1:
+            r = pieces[0]
+            pick, share = covered[r]
+            keep = share >= min(_CHIP_SHARE, float(share.max()))
+            want = _main_color(fill[pick[keep]], share[keep], True)
+            after[r] = pick[int(np.linalg.norm(fill[pick] - want, axis=1).argmin())]
+            continue
+        pool = np.unique(np.concatenate([pick[share >= _CHIP_SHARE] for pick, share in covered.values()]))
+        mean = {r: share @ fill[pick] for r, (pick, share) in covered.items()}
+        last = None
+        for r in sorted(pieces, key=lambda r: -mean[r][0]):
+            far = np.linalg.norm(fill[pool] - mean[r], axis=1)
+            if last is not None and mean[last][0] - mean[r][0] > 0.5 * _TELL:
+                darker = fill[pool][:, 0] <= fill[after[last]][0] - 0.5 * _TELL
+                far = np.where(darker, far, far + 1.0) if darker.any() else far
+            after[r] = pool[int(far.argmin())]
+            last = r
+
+
 def neaten(designed: dict, partition: dict, base: dict, lab: np.ndarray, params: dict) -> dict:
     """不概括时对底稿的整理。designed：配好色的分区；其余同 generalise。
 
@@ -548,10 +579,11 @@ def neaten(designed: dict, partition: dict, base: dict, lab: np.ndarray, params:
     1. 去夹层：边缘过渡像素形成的一两个像素宽的碎条，并给颜色更近的一侧——它们会和旁边画得规整的线打架。
     2. 抹顺明暗交界：同一样东西里，没有真实边缘的那种（手指状的高光、锯齿状的影子）理成一道顺的边。
     收碎斑（S-6，gen_spots）夹在两步之间：纹理切出来的碎块收成大块（见 _settle），颜色从原来那几块里挑（见 _repaint）。
+    重切明暗（S-7，gen_shade）接在收碎斑后面：同一样东西里没有清楚边缘的明暗块全部丢掉，按大的受光面重切一两刀（见 shading.py）。
     概括（gen_level > 0）自己就做这几步，这里不重复。"""
     extraction = partition.get("extraction")
-    neat, spots = float(params.get("gen_neat", 0.0)) > 0, float(params.get("gen_spots", 0.0))
-    if not (neat or spots > 0) or extraction is None or not any(int(item["b"]) >= 0 for item in extraction["boundaries"]):
+    neat, spots, shade = float(params.get("gen_neat", 0.0)) > 0, float(params.get("gen_spots", 0.0)), shading.active(params)
+    if not (neat or spots > 0 or shade) or extraction is None or not any(int(item["b"]) >= 0 for item in extraction["boundaries"]):
         return designed
     from stage3.focus import palette_shares
 
@@ -563,15 +595,28 @@ def neaten(designed: dict, partition: dict, base: dict, lab: np.ndarray, params:
     grown = _settle(canvas, canvas.roots()[labels], lab, spots) if spots > 0 else []
     root = canvas.roots()
     smooth = root[labels]
+    things = _things(canvas)
+    cuts: list[list[int]] = []
+    if shade:
+        light = np.asarray(lab, np.float32)[..., 0]
+        if light.shape != smooth.shape:
+            light = cv2.resize(light, smooth.shape[::-1], interpolation=cv2.INTER_AREA)
+        smooth, cuts = shading.recut(canvas, smooth, _edge_map(smooth, lab, lambda item: item), light, things, params)
+        left = np.bincount(smooth.ravel(), minlength=count) > 0  # 重切后用不着的编号
+        things = [[r for r in group if left[r]] for group in things]
     if neat:
         drawn = {(r, s) for r in canvas.living() for s in canvas.adj[r] if r < s and canvas.drawn(r, s)}
-        smooth = _calm_tones(smooth, _things(canvas), drawn, lab, True)
+        drawn |= {(r, s) for pieces in cuts for r in pieces for s in pieces if r < s}  # 重切出来的分界已经是顺的
+        smooth = _calm_tones(smooth, things, drawn, lab, True)
     # 配色时同色的相邻块已经并过：原来的编号 → 配色后的编号
     after = np.zeros(count, np.int64)
     seen, first = np.unique(labels, return_index=True)
     after[seen] = np.asarray(designed["labels"]).ravel()[first]
+    fill = np.asarray(designed["fill"], np.float64)
     if grown:
-        _repaint(canvas, grown, after, root, np.asarray(designed["fill"], np.float64), np.asarray(partition["area"], np.float64))
+        _repaint(canvas, grown, after, root, fill, np.asarray(partition["area"], np.float64))
+    if cuts:
+        _repaint_cuts(canvas, cuts, after, smooth, labels, fill)
     out = dict(designed)
     out["labels"] = after[smooth].astype(np.asarray(designed["labels"]).dtype)
     area = np.bincount(out["labels"].ravel(), minlength=len(designed["area"]))

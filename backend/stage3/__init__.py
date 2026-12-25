@@ -13,7 +13,7 @@ from color_space import srgb_to_oklab
 from stage3 import arcs as arc_geometry
 from stage3 import autoselect, surface_gradient
 from stage3 import detail as detail_layer
-from stage3 import redraw
+from stage3 import inks, redraw, shading
 from stage3 import focus as focus_layer
 from stage3 import grade as grading
 from stage3.edge_routing import dam_polylines, measure, select, stroke_hex
@@ -93,6 +93,9 @@ DEFAULTS = {
     **FOCUS_DEFAULTS,
     # 重绘概括（S-2，见 stage3/redraw.py）：以分区为底稿再合并成大块；gen_level=0（默认）关闭，与之前逐位相同
     **redraw.GEN_DEFAULTS,
+    **shading.SHADE_DEFAULTS,
+    # 照参考图画（S-8，见 stage3/inks.py）：只用参考图的几种墨、按它的配比和明暗反差派色，直刀还是弧刀、描不描线也跟着它；空 = 不用
+    **inks.INK_DEFAULTS,
     # 调色（S-3b，见 stage3/grade.py）：最后一步，只换颜色不改形状；grade_vivid=0 且 grade_ref 为空（默认）关闭，与之前逐位相同
     **grading.GRADE_DEFAULTS,
     # 可选照片细节档：用轻度保边的原图分出较多的真实色面。
@@ -106,6 +109,7 @@ DEFAULTS = {
 # poster：概括平涂。以无线平涂为底稿再画一遍（S-1、S-2）：合并成大块、每样东西少档明暗（redraw.py），轮廓按直线、尖角、长弧重画
 # （contour.py）。只改绘制层，提取完全相同。
 # T-4 起两个预设用色调分离分区（15 张样张色差都优于固有色分区）；固有色分区和按图自动选择（auto）仍可手动选。
+SHADE = 0.8  # 重切明暗的程度：插画预设的默认；照参考图画时至少这么多
 _ILLUSTRATION = {"partition_mode": "tone", "palette_mode": "design", "line_mode": "outline", "line_color": "auto",
                  # 色调分离的细区域最多 175 块（合并按代价，主体、压线的难并）：最碎的几张（潮玩的迷彩、沙发、豹头骨）先在提取时收一些
                  "ts_max_regions": 175, "geo_curved": True,
@@ -136,7 +140,9 @@ _ILLUSTRATION = {"partition_mode": "tone", "palette_mode": "design", "line_mode"
                  # 去夹层、抹顺没有真实边缘的明暗交界（redraw.neaten）
                  "geo_fit": 1, "geo_ease": 0.85, "gen_neat": 1,
                  # 收碎斑（S-6）：卷发、格子布、石头被纹理切成的迷彩似的碎块收成大块，别处不动（redraw._settle）
-                 "gen_spots": 0.8}
+                 "gen_spots": 0.8,
+                 # 重切明暗（S-7）：同一样东西里没有清楚边缘的明暗块丢掉，按大的受光面重切一两刀（stage3/shading.py）
+                 "gen_shade": SHADE}
 _FLAT = {**_ILLUSTRATION, "line_mode": "strokes", "line_color_mode": "none"}
 PRESETS = {
     "faithful": {},
@@ -153,7 +159,7 @@ _PHOTO_DETAIL = {
     "rd_edge": 2.0, "rd_edge_light": 1.65, "rd_light": 1.3, "rd_sal_floor": 0.35,
     "dust_scale": 0.22, "palette_mode": "off", "line_mode": "strokes", "solid_line_gate": 0.45, "gradients": 0,
     "geo_scale": 3.6, "geo_curved": False, "tidy_scale": 2.0, "tidy_boost": 0.4, "shape_fit_tol": 2.1,
-    "geo_fit": 0, "gen_neat": 0, "gen_spots": 0.0,
+    "geo_fit": 0, "gen_neat": 0, "gen_spots": 0.0, "gen_shade": 0.0,
 }
 
 _MODES = {"material", "tone", "auto", "rd", "legacy"}
@@ -238,6 +244,7 @@ _RANGES = {
     **OUTLINE_RANGES,
     **TIDY_RANGES,
     **redraw.GEN_RANGES,
+    **shading.SHADE_RANGES,
     **grading.GRADE_RANGES,
 }
 
@@ -348,6 +355,8 @@ DRAW_KEYS = frozenset(
     | set(OUTLINE_DEFAULTS)
     | set(TIDY_DEFAULTS)
     | set(redraw.GEN_DEFAULTS)
+    | set(shading.SHADE_DEFAULTS)
+    | set(inks.INK_DEFAULTS)
     | set(grading.GRADE_DEFAULTS)
 )
 
@@ -437,20 +446,26 @@ def draw_params(scene: dict, params: dict | None = None) -> dict:
     if bad:
         raise ValueError("draw 只接受绘制层参数，这些是提取层参数（要改请重新 extract）：" + ", ".join(bad))
     return parse_params({"photo_detail": 0, "geo_curved": False, "gradients": 0, "geo_fit": 0, "gen_level": 0.0,
-                         "gen_neat": 0, "gen_spots": 0.0, "grade_vivid": 0.0, **scene["params"], **given})
+                         "gen_neat": 0, "gen_spots": 0.0, "gen_shade": 0.0, "grade_vivid": 0.0, **scene["params"], **given})
 
 
-def _styled(scene: dict, user: dict) -> tuple[dict, dict | None]:
-    """细节层按层级取舍（叠纸：去掉的细节并回父区域，露出父区域的颜色），再配色。返回 (分区, 配色设计)。"""
+def _styled(scene: dict, user: dict) -> tuple[dict, dict, dict | None]:
+    """细节层按层级取舍（叠纸：去掉的细节并回父区域，露出父区域的颜色），再配色、整理。返回 (配色前的分区, 配好色的分区, 配色设计)。"""
     partition = detail_layer.at_level(scene["partition"], int(user["detail_level"]))
     if float(user["gen_level"]) > 0:
         partition = redraw.generalise(partition, scene["partition"], scene["lab"], user)
         # 合并归重绘管：配色里的「平滑处并色」只看边缘支持，会把浅色的手并进浅色的天空。留一个极小值，同色相邻的照旧并成一块
-        user = {**user, "pal_fuse": min(float(user["pal_fuse"]), 1e-6)}
-        return design_palette(partition, user)
+        return partition, *design_palette(partition, {**user, "pal_fuse": min(float(user["pal_fuse"]), 1e-6)})
     designed, info = design_palette(partition, user)
-    # 理边（S-5）：去夹层、抹顺没有真实边缘的明暗交界；收碎斑（S-6）：纹理切出来的碎块收成大块。没动过的块颜色不变
-    return redraw.neaten(designed, partition, scene["partition"], scene["lab"], user), info
+    # 理边（S-5）：去夹层、抹顺没有真实边缘的明暗交界；收碎斑（S-6）：纹理切出来的碎块收成大块；
+    # 重切明暗（S-7）：同一样东西里没有清楚边缘的明暗块丢掉，按大的受光面重切一两刀。没动过的块颜色不变
+    return partition, redraw.neaten(designed, partition, scene["partition"], scene["lab"], user), info
+
+
+def _inked(scene: dict, user: dict, source: dict, designed: dict, around: tuple | None = None) -> dict:
+    """照参考图画（S-8）：每块换成参考图的一种墨，同墨相邻的并成一块。没给参考图时原样返回。
+    around：重点区域的窗口用，见 _inks_around。"""
+    return inks.repaint(designed, source, scene["lab"], user, around) if inks.active(user) else designed
 
 
 def _layers(scene: dict, user: dict, partition: dict, token: str | None = None) -> dict:
@@ -493,8 +508,9 @@ def _layers(scene: dict, user: dict, partition: dict, token: str | None = None) 
     }
 
 
-def _focus_layers(scene: dict, user: dict, partition: dict, windows: list[dict]) -> dict:
-    """全图加重点区域：全图让出窗口，每个窗口的局部场景按同样的绘制参数、自己的尺度画好，搬到全图坐标，叠在上面。"""
+def _focus_layers(scene: dict, user: dict, partition: dict, windows: list[dict], plain: dict) -> dict:
+    """全图加重点区域：全图让出窗口，每个窗口的局部场景按同样的绘制参数、自己的尺度画好，搬到全图坐标，叠在上面。
+    plain：还没换成参考图的墨的全图（没给参考图时就是 partition）。"""
     size = (scene["size"]["width"], scene["size"]["height"])
     parts = []
     for item in windows:
@@ -503,12 +519,17 @@ def _focus_layers(scene: dict, user: dict, partition: dict, windows: list[dict])
         params.update({"line_width": min(OUTLINE_RANGES["line_width"][1], width), "geometry_mode": "arcs", "gradients": 0,
                        "line_small": max(float(user["line_small"]), focus_layer.LINE_SMALL),
                        "gen_level": redraw.FOCUS * float(user["gen_level"]), "gen_spots": redraw.FOCUS_SPOTS * float(user["gen_spots"]),
+                       "gen_shade": redraw.FOCUS_SPOTS * float(user["gen_shade"]),
                        "geo_ease": min(_RANGES["geo_ease"][1], float(user["geo_ease"]) * min(float(item["zoom"]), focus_layer.EASE))})
         params = draw_params(item["scene"], params)
-        parts.append((params, _styled(item["scene"], params)[0]))
-    # 接缝按配好色的结果求；局部处处不更好的窗口不用
-    cuts = focus_layer.seams(partition, windows, [part for _params, part in parts], scene["focus_photo"])
-    used = [({**windows[k], "index": k, "mask": cut[0], "gain": cut[1]}, *parts[k]) for k, cut in enumerate(cuts) if cut is not None]
+        parts.append((params, *_styled(item["scene"], params)[:2]))
+    # 接缝按配好色的结果求；局部处处不更好的窗口不用。好不好看的是和照片比，所以用换墨之前的颜色
+    cuts = focus_layer.seams(plain, windows, [part for _params, _source, part in parts], scene["focus_photo"])
+    used = []
+    for k, cut in enumerate(cuts):
+        if cut is not None:
+            item, (params, source, part) = {**windows[k], "index": k, "mask": cut[0], "gain": cut[1]}, parts[k]
+            used.append((item, params, _inked(item["scene"], params, source, part, _inks_around(user, partition, item))))
     if not used:
         return {**_layers(scene, user, partition), "focus": []}
     masks = [item["mask"] for item, _params, _part in used]
@@ -548,6 +569,17 @@ def _focus_layers(scene: dict, user: dict, partition: dict, windows: list[dict])
     return out
 
 
+def _inks_around(user: dict, partition: dict, item: dict) -> tuple | None:
+    """照参考图画时：(窗口里每个像素对着的全图用的是第几种墨, 全图的明暗对应)。同一样东西在窗口内外用同一种墨。"""
+    if not inks.active(user):
+        return None
+    names = inks.parse(user["ink_ref"])["inks"]
+    codes, colors = focus_layer.color_codes(partition)
+    lut = np.array([names.index(value) if value in names else -1 for value in colors] or [-1], np.float32)
+    height, width = item["scene"]["partition"]["labels"].shape
+    return np.rint(focus_layer.to_local(lut[codes], item["window"], (width, height), nearest=True)).astype(np.int64), partition["ink_tone"]
+
+
 def _graded(shapes: list[dict], ground: str, strokes: list[dict], palette: list[dict], user: dict) -> tuple:
     """调色：色块、底色、渐变端点、彩色的线过同一套颜色映射。返回新的 (色块, 底色, 线, 色卡)；传进来的不改（可能在缓存里）。"""
     fills = [shape["fill"] for shape in shapes] + ([ground] if ground else [])
@@ -576,19 +608,24 @@ def draw(scene: dict, params: dict | None = None) -> dict:
     场景带了重点区域（scene["focus"]，见 backend/closeup.py）且 focus_level=1 时，局部放大的几处叠在全图上一起画。"""
     started = time.perf_counter()
     check_scene(scene)
-    user = draw_params(scene, params)
+    asked = user = draw_params(scene, params)
+    if inks.active(user):  # 照参考图画：调色关掉，明暗重切，刀法、描线跟着参考图
+        user = inks.adapt(user, SHADE)
     disp_w, disp_h = scene["size"]["width"], scene["size"]["height"]
     measured = scene["measured"]
     t0 = time.perf_counter()
-    partition, palette_design = _styled(scene, user)
+    source, plain, palette_design = _styled(scene, user)
+    partition = _inked(scene, user, source, plain)
     palette_ms = (time.perf_counter() - t0) * 1000.0
     windows = focus_layer.active(scene, user)
-    layers = _focus_layers(scene, user, partition, windows) if windows else _layers(scene, user, partition)
+    layers = _focus_layers(scene, user, partition, windows, plain) if windows else _layers(scene, user, partition)
     partition, shapes, ground, kept = layers["partition"], layers["shapes"], layers["ground"], layers["strokes"]
     shape_stats, arc_data = layers["shape_stats"], layers["arcs"]
     if grading.active(user):
         shapes, ground, kept, shades = _graded(shapes, ground, kept, partition["palette"], user)
         partition = {**partition, "palette": shades}
+    if inks.active(user) and user["line_color_mode"] == "black":
+        kept = inks.lines(kept, user, (disp_w, disp_h))
     hits = {**scene["cache"], "geometry": layers["geometry_hit"]}
     mode = user["line_color_mode"]
     visible = kept if mode != "none" and user["show_strokes"] else []
@@ -678,7 +715,7 @@ def draw(scene: dict, params: dict | None = None) -> dict:
         "outline_stats": layers["outline_stats"],
         # 边界整理统计（tidy_scale > 0 时）：改动的像素、有支持的边界比例、并掉的岬角、撤销和消失的区域数；否则为 None
         "tidy_stats": layers["tidy_stats"],
-        "params": user,
+        "params": asked,
         "cache": hits,
         "timings_ms": {
             "saliency": scene["timings_ms"]["saliency"],
@@ -939,6 +976,8 @@ def _coerce(key: str, value, fallback):
         if key == "line_color":
             text = str(value).strip().lower()
             return text if text in LINE_COLORS else fallback
+        if key == "ink_ref":
+            return inks.tidy(value)
         if key == "grade_ref":
             return ",".join(grading.parse_palette(value))
         if key == "pal_merge":

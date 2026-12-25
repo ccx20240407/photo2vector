@@ -50,13 +50,22 @@ export async function uploadImage(file: File): Promise<Sample> {
   return (await response.json()) as Sample
 }
 
-/** 参考图 → 主要的几种颜色（十六进制，从多到少）。 */
-export async function readPalette(file: File): Promise<string[]> {
+async function sendReference<T>(url: string, file: File): Promise<T> {
   const form = new FormData()
   form.append("file", file)
-  const response = await fetch("/api/stage3/palette", { method: "POST", body: form })
+  const response = await fetch(url, { method: "POST", body: form })
   if (!response.ok) throw new Error(await readError(response))
-  return ((await response.json()) as { colors: string[] }).colors
+  return (await response.json()) as T
+}
+
+/** 参考图 → 主要的几种颜色（十六进制，从多到少，逗号隔开）。 */
+export async function readPalette(file: File): Promise<string> {
+  return (await sendReference<{ colors: string[] }>("/api/stage3/palette", file)).colors.join(",")
+}
+
+/** 参考图 → 画法（墨色和配比、直线多少、描线粗细），写成一行字，原样当参数传回去。 */
+export async function readStyle(file: File): Promise<string> {
+  return (await sendReference<{ style: string }>("/api/stage3/style", file)).style
 }
 
 export async function fetchDiagnosis(imageId: string, signal?: AbortSignal): Promise<Diagnosis & { recommended_params: Phase1Params }> {
