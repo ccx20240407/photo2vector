@@ -19,6 +19,7 @@ from PIL import Image
 import stage3
 from pipeline import get_diagnosis, run_phase1
 from stage2 import vectorize
+from stage3 import faces as face_layer
 from stage3 import focus as focus_layer
 from stage3 import objectmap
 
@@ -34,13 +35,22 @@ _LIMIT = 12
 
 
 def add_focus(scene: dict, rgb: np.ndarray, boxes, params: dict | None = None, *, stage2: dict | None = None,
-              zoom_max: float | None = None, objects=None) -> dict:
+              zoom_max: float | None = None, objects=None, faces: list[dict] | None = None) -> dict:
     """rgb：原图（未去纹理，uint8 RGB，任意尺寸，与全图场景同一张）。params：阶段三参数（与全图提取时相同的那一套）。
     objects：可选的物体标签图（与 stage3.extract 的同一张）：每个窗口取自己的那一块，局部与全图用同样的墙。
+    faces：可选的脸（find_faces.find 的结果）：在原图上量好五官存进 scene["faces"]，用户没有框到的脸各加一个窗口，排在 boxes 之后。
     返回带 scene["focus"] 的新场景。"""
     size = (scene["size"]["width"], scene["size"]["height"])
     extra = {} if zoom_max is None else {"zoom_max": zoom_max}
-    windows = focus_layer.plan(boxes, size, **extra)
+    scene = {key: value for key, value in scene.items() if key != "faces"}
+    boxes = list(boxes or [])
+    seen = face_layer.study(rgb, faces, size) if faces else []
+    if seen:
+        scene["faces"] = seen
+    windows = focus_layer.plan([*boxes, *face_layer.boxes(seen, boxes)], size, **extra)
+    for window in windows:
+        if window["order"] >= len(boxes):
+            window["face"] = True
     items = []
     for window in windows:
         image, exact = enlarge(rgb, window["window"], window["zoom"], size)
@@ -73,6 +83,31 @@ def report(boxes, scene: dict, stats: dict) -> list[dict]:
             entry.update({"status": "used", "shapes": used[index]["shapes"], "gain": used[index]["gain"]})
         out.append(entry)
     return out
+
+
+def report_faces(note: dict, scene: dict) -> dict:
+    """给界面和命令行看的：自动画脸怎么样了。note 是 find_faces.for_params 的说明；用上时另带 drawn 画了五官的张数、
+    enlarged 只放大的（全侧脸）、left 没管的（太小、失焦）、parts 五官一共几个形状。"""
+    if note["status"] != "used":
+        return note
+    faces = scene.get("faces") or []
+    drawn = sum(1 for face in faces if face["parts"])
+    calm = sum(1 for face in faces if face["skin"] is not None and not face["parts"])
+    return {**note, "drawn": drawn, "calmed": calm, "enlarged": len(faces) - drawn - calm, "left": note["found"] - len(faces),
+            "parts": sum(len(face["parts"]) for face in faces)}
+
+
+def describe_faces(report: dict) -> str:
+    """上面的一句话版本；没开时为空。"""
+    if report["status"] == "unavailable":
+        return f"自动画脸用不了，按不画脸继续：{report['reason']}"
+    if report["status"] != "used":
+        return ""
+    if not report["found"]:
+        return "自动画脸：没有找到脸"
+    told = [(report["drawn"], "张画了五官"), (report["calmed"], "张五官看不清、只理顺皮肤"), (report["enlarged"], "张侧脸只放大"),
+            (report["left"], "张太小或失焦、没有动")]
+    return f"自动画脸：找到 {report['found']} 张，" + "，".join(f"{count} {text}" for count, text in told if count)
 
 
 def _window_params(params: dict | None, zoom: float) -> dict:

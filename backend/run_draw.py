@@ -8,6 +8,8 @@ extract 与 run_metrics.py 用同一串管线调用（阶段一、阶段二、st
 （含 preset），其中绘制层的部分成为这份场景的默认绘制参数。--focus 给重点区域的框（相对坐标，可给多个）：
 每个框放大后单独提取，画的时候并回全图，见 backend/closeup.py。--stage3 objects=1 另用小模型分物体
 （可选，要先装 onnxruntime 并下载模型，见 backend/segment_objects.py；缺了会说明，按不分物体继续）。
+--stage3 faces=1 另自动找脸、放大、把五官画成干净的形状（可选，要先下载模型，见 backend/find_faces.py；缺了会说明，按不画脸继续）；
+这样提取的场景，画的时候给 faces=0 就是不画脸的版本。
 draw 只接受绘制层参数（配色、几何、描线、显示开关），给提取层参数会报错；没给的绘制参数沿用场景里存的。
 --ref 给一张喜欢的插画：取出它主要的几种颜色，画面里的颜色往这几种上靠（只换颜色，见 backend/stage3/grade.py）。
 场景文件格式见 backend/stage3/scene.py。"""
@@ -31,6 +33,7 @@ def _kv(items: list[str] | None) -> dict:
 
 def cmd_extract(args) -> int:
     import closeup
+    import find_faces
     import segment_objects
     import stage3
     from pipeline import get_diagnosis, load_rgb, run_phase1
@@ -72,9 +75,14 @@ def cmd_extract(args) -> int:
         source_rgb=rgb,
         objects=objects,
     )
+    faces, note = find_faces.for_params(rgb, params)
+    if boxes or faces:
+        scene = closeup.add_focus(scene, rgb, boxes, params or None, objects=objects, faces=faces)
     if boxes:
-        scene = closeup.add_focus(scene, rgb, boxes, params or None, objects=objects)
-        print(f"重点区域 {len(scene.get('focus') or [])} 个（给了 {len(boxes)} 个框；太大或太小的略去）")
+        count = sum(1 for item in scene.get("focus") or [] if not item.get("face"))
+        print(f"重点区域 {count} 个（给了 {len(boxes)} 个框；太大或太小的略去）")
+    if note["status"] != "off":
+        print(closeup.describe_faces(closeup.report_faces(note, scene)), file=sys.stderr if note["status"] == "unavailable" else sys.stdout)
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     stage3.save_scene(scene, args.out)
     print(f"场景已存 {args.out}（{Path(args.out).stat().st_size / 1e6:.1f} MB），全程 {time.perf_counter() - started:.1f} 秒，"
@@ -101,6 +109,8 @@ def cmd_draw(args) -> int:
 
         params["grade_ref"] = ",".join(read_palette(load_rgb(args.ref)))
         print(f"参考色 {params['grade_ref']}")
+    if stage3.draw_params(scene, params)["faces"] and not scene.get("faces"):
+        print("这份场景里没有脸（提取时没给 faces=1，或者没有找到）：照不画脸的画", file=sys.stderr)
     started = time.perf_counter()
     out = stage3.draw(scene, params or None)
     elapsed = time.perf_counter() - started
@@ -136,7 +146,10 @@ def cmd_show(args) -> int:
     print(f"笔画           {len(scene['measured'])}")
     for index, item in enumerate(scene.get("focus") or [], start=1):
         box = ", ".join(f"{value:.3f}" for value in item["box"])
-        print(f"重点区域 {index}     框 {box}，放大 {item['zoom']:.2f} 倍，区域 {item['scene']['partition']['region_count']}")
+        print(f"重点区域 {index}     框 {box}，放大 {item['zoom']:.2f} 倍，区域 {item['scene']['partition']['region_count']}" + ("（自动找到的脸）" if item.get("face") else ""))
+    for index, face in enumerate(scene.get("faces") or [], start=1):
+        box = ", ".join(f"{value:.3f}" for value in face["box"])
+        print(f"脸 {index}           框 {box}，五官 {len(face['parts'])} 个形状" + ("" if face["skin"] else "（侧脸，只放大）"))
     print("提取参数       " + ", ".join(f"{k}={v}" for k, v in scene["extract_params"].items() if k in ("preset", "partition_mode", "shade_levels")))
     return 0
 

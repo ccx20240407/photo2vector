@@ -211,6 +211,8 @@ export interface Stage3Control {
   key: string
   label: string
   hint: string
+  /** 靠模型的开关：缺什么、怎么装；能用时为空。 */
+  missing?: string
   /** palette：几种参考色，值是逗号隔开的十六进制，空串 = 不用 */
   kind: "range" | "choice" | "toggle" | "palette"
   layer: "extract" | "draw"
@@ -241,6 +243,14 @@ export interface FocusReport {
   gain?: number
 }
 
+/** 自动画脸的结果；said 是给人看的一句话，没开时为空。 */
+export interface FacesReport {
+  status: "off" | "used" | "unavailable"
+  said: string
+  found?: number
+  drawn?: number
+}
+
 export interface Stage3Layers {
   extract: { ran: boolean; ms: number }
   focus: { ran: boolean; ms: number; windows: number }
@@ -253,7 +263,7 @@ export interface PaletteSwatch {
 }
 
 export interface IllustrationStats {
-  shape_count: { bg: number; fg: number; focus?: number }
+  shape_count: { bg: number; fg: number; focus?: number; faces?: number }
   palette_hex: string[]
   shape_anchors: number
   stroke_paths: number
@@ -299,6 +309,7 @@ export interface IllustrationResult {
   params: Record<string, Stage3Value>
   /** 与请求里的 focus 同序。 */
   focus: FocusReport[]
+  faces: FacesReport
 }
 
 export interface ExtractResult {

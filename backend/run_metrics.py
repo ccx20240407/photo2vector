@@ -132,10 +132,12 @@ def canvas_for(image_rgb: np.ndarray, max_side: int = MAX_SIDE) -> tuple[int, in
 
 def run_pipeline(path: Path, sample_id: str, stage2: dict | None = None, stage3: dict | None = None, focus: list | None = None) -> dict:
     """与 run_stage3_benchmark.py 相同的自动管线调用顺序。focus：重点区域的框（相对坐标），见 backend/closeup.py。"""
+    import closeup
+    import find_faces
     import segment_objects
     from pipeline import get_diagnosis, load_rgb, run_phase1
     from stage2 import vectorize
-    from stage3 import illustrate
+    from stage3 import draw, extract, illustrate
 
     rgb = load_rgb(path)
     token = "stage3:" + sample_id
@@ -160,13 +162,16 @@ def run_pipeline(path: Path, sample_id: str, stage2: dict | None = None, stage3:
         print("  " + segment_objects.describe(note), flush=True)
     if objects is not None:
         options["objects"] = objects
-    if focus:
-        from closeup import add_focus
-        from stage3 import draw, extract
-
-        out = draw(add_focus(extract(*inputs, **options), rgb, focus, stage3 or None, stage2=stage2, objects=objects))
+    # 自动画脸（可选，--stage3 faces=1）：同上
+    faces, note = find_faces.for_params(rgb, stage3)
+    scene = {}
+    if focus or faces:
+        scene = closeup.add_focus(extract(*inputs, **options), rgb, focus, stage3 or None, stage2=stage2, objects=objects, faces=faces)
+        out = draw(scene)
     else:
         out = illustrate(*inputs, **options)
+    if note["status"] != "off":
+        print("  " + closeup.describe_faces(closeup.report_faces(note, scene)), flush=True)
     return {"rgb": rgb, "size": size, "ink": result.ink, "paths": vector["vector_data"]["paths"], "illustration": out}
 
 

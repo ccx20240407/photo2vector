@@ -121,10 +121,10 @@ def layer_plan(partition: dict):
 def assemble(shapes: list[dict], strokes: list[dict], params: dict, size: tuple[int, int], ground: str) -> str:
     width, height = size
     buckets = {key: [] for key in GROUPS}
-    # 重点区域的色块各成一组（group = "focus-1"…），叠在全图的色块之上
+    # 重点区域的色块各成一组（group = "focus-1"…），叠在全图的色块之上；画出来的五官（"face-1"…）再叠在上面
     extra: dict[str, list] = {}
     for shape in shapes:
-        if str(shape["group"]).startswith("focus-"):
+        if str(shape["group"]).startswith(("focus-", "face-")):
             extra.setdefault(shape["group"], []).append(shape)
             continue
         buckets.get(shape["group"], buckets["detail"]).append(shape)

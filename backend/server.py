@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field
 from pipeline import StageCache, get_diagnosis, load_rgb, public_diagnosis, resize_max, run_phase1
 from presets import ROOT, merge_params, preset_payloads, workbench_samples
 import closeup
+import find_faces
 import segment_objects
 import stage3
 from stage2 import parse_params as parse_stage2_params
@@ -110,6 +111,13 @@ _STAGE3_CONTROLS = [
         "key": "objects", "label": "分物体（实验）", "kind": "toggle",
         "hint": "用一个小模型（MobileSAM，约 45 MB，只用 CPU，每张约 3 秒）认出哪些像素是一样东西：手臂不会和同色的地面并成一块，"
                 "勾线只画物体的轮廓。色块、颜色、线条仍由原来的算法画。默认关闭。",
+        "requires": {"preset": ["illustration", "flat", "poster"], "photo_detail": [0]},
+    },
+    {
+        "key": "faces", "label": "自动画脸（实验）", "kind": "toggle",
+        "hint": "用两个小模型（共 3 MB，只用 CPU）找到画面里的脸和眉、眼、唇的位置，不用手画框：每张脸自动放大，皮肤理成一块底色加至多一块阴影，"
+                "眉、眼、鼻、唇用几块干净的形状画出来，自成一组，照样能编辑。看不清的不画：墨镜后面的眼睛、被东西挡住的嘴、全侧脸、太小的脸。"
+                "第一次打开每张脸多算约五秒。默认关闭。",
         "requires": {"preset": ["illustration", "flat", "poster"], "photo_detail": [0]},
     },
     {
@@ -283,9 +291,10 @@ _STAGE3_CONTROLS = [
 ]
 
 
-def _objects_hint() -> str:
-    """分物体现在能不能用；不能用时写明缺什么。"""
-    state = segment_objects.status()
+def _missing(key: str) -> str:
+    """靠模型的开关（分物体、自动画脸）现在能不能用；不能用时写明缺什么。"""
+    checks = {"objects": segment_objects.status, "faces": find_faces.status}
+    state = checks[key]() if key in checks else {"ready": True}
     return "" if state["ready"] else f"现在用不了，打开也不起作用：{state['reason']}"
 
 
@@ -313,7 +322,8 @@ def stage3_meta() -> dict:
         item = {
             "key": key,
             "label": spec["label"],
-            "hint": spec["hint"] + (_objects_hint() if key == "objects" else ""),
+            "hint": spec["hint"],
+            "missing": _missing(key),  # 不为空时直接显示在开关下面
             "kind": spec["kind"],
             "layer": layer,
             "advanced": bool(spec.get("advanced")),
@@ -750,11 +760,12 @@ def illustrate_api(body: IllustrateBody):
                 _SCENE_CACHE.popitem(last=False)
         else:
             _SCENE_CACHE.move_to_end(scene_key)
-        # 重点区域：每个框放大后单独提取（按窗口缓存，挪一个框只重算那一个），挂到全图场景上
+        # 重点区域、自动找到的脸：每处放大后单独提取（按窗口缓存，挪一个框只重算那一个），挂到全图场景上
         focus_started = time.perf_counter()
-        if body.focus:
-            scene = closeup.add_focus(scene, rgb, body.focus, user3, stage2=stage2_params, objects=objects)
-        focus_ms = (time.perf_counter() - focus_started) * 1000.0 if body.focus else 0.0
+        faces, faces_note = find_faces.for_params(rgb, user3)
+        if body.focus or faces:
+            scene = closeup.add_focus(scene, rgb, body.focus, user3, stage2=stage2_params, objects=objects, faces=faces)
+        focus_ms = (time.perf_counter() - focus_started) * 1000.0 if body.focus or faces else 0.0
         # 场景里的绘制层参数是提取时那套预设的默认值，这里把当前的整套绘制参数都传给 draw
         draw_started = time.perf_counter()
         illustrated = run_draw(scene, {name: user3[name] for name in DRAW_KEYS})
@@ -811,6 +822,8 @@ def illustrate_api(body: IllustrateBody):
         "params": illustrated["params"],
         # 分物体：off / used / unavailable（带原因），见 segment_objects.for_params
         "objects": objects_note,
+        # 自动画脸：off / used（找到几张、画了几张）/ unavailable（带原因），见 closeup.report_faces；said 是一句话版本
+        "faces": {**(faces_report := closeup.report_faces(faces_note, scene)), "said": closeup.describe_faces(faces_report)},
         # 每个重点框怎么样了，与请求里的 focus 同序，见 closeup.report
         "focus": closeup.report(body.focus, scene, illustrated["illustration_stats"]),
     }

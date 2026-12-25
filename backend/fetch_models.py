@@ -1,6 +1,8 @@
-"""下载分物体用的模型文件（可选功能，见 backend/segment_objects.py）。文件不进仓库，存到 models/ 下（已在 .gitignore）。
+"""下载可选功能用的模型文件：分物体（backend/segment_objects.py）、自动画脸（backend/find_faces.py）。
+文件不进仓库，存到 models/ 下（已在 .gitignore）。
 
   python backend/fetch_models.py                     # MobileSAM：依次试各个来源，核对 SHA-256
+  python backend/fetch_models.py --model faces       # 自动画脸的两个小模型（下载 4 MB，留下 3 MB），核对 SHA-256
   python backend/fetch_models.py --source npm        # 只用某个来源
   python backend/fetch_models.py --model fastsam-x   # FastSAM：下载官方权重，核对 SHA-256，在本机转成 ONNX（要先 pip install onnx）
   python backend/fetch_models.py --check             # 只检查现有文件
@@ -14,7 +16,12 @@ MobileSAM 的来源（几处的文件必须逐字节相同，以下面的 SHA-25
 
 FastSAM 的来源：Ultralytics 在 GitHub 上的正式发布（.pt，s 版 24 MB、x 版 145 MB）。转换用 backend/convert_fastsam.py，不需要 torch，
 也不运行权重文件里带的任何代码。许可证是 AGPL-3.0，与本项目的 MIT 不相容，不能随本项目分发，只供自己试用；
-详见 docs/research/objects/README.md。"""
+详见 docs/research/objects/README.md。
+
+自动画脸的来源（都是官方的，版本固定）：
+- YuNet：GitHub 仓库 ShiqiYu/libfacedetection.train 里的 onnx/yunet_n_dynamic.onnx，BSD-3-Clause。
+- 关键点：Google 放模型的存储桶里的 MediaPipe Face Landmarker（face_landmarker.task，Apache-2.0）。它是一个 zip，核对整包之后
+  只取出其中的关键点模型，不解包别的。"""
 
 from __future__ import annotations
 
@@ -26,6 +33,7 @@ import sys
 import tarfile
 import urllib.error
 import urllib.request
+import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -50,6 +58,15 @@ FASTSAM = {  # 模型 → (官方文件名, .pt 的 SHA-256)
 }
 
 
+FACES = {  # 自动画脸：文件 → 它的 SHA-256
+    "yunet_n_dynamic.onnx": "104ee26c71d5c270ce79a6b3dced91c91013260d29a6bf18f9296c5b8c4c2b12",
+    "face_landmarks_detector.tflite": "c7d54204ce0448474c7f3fa9af494787c0965cbdd6f20fc72867e43046bd43d5",
+}
+_YUNET = "https://raw.githubusercontent.com/ShiqiYu/libfacedetection.train/3e238d4f3653cfcc0e17ec8f744146a845967a00/onnx/yunet_n_dynamic.onnx"
+_LANDMARKER = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task"
+_LANDMARKER_SHA = "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff"
+
+
 def digest(path: Path) -> str:
     found = hashlib.sha256()
     with open(path, "rb") as handle:
@@ -58,9 +75,9 @@ def digest(path: Path) -> str:
     return found.hexdigest()
 
 
-def missing(folder: Path) -> list[str]:
-    """还缺（或内容不对）的文件名。"""
-    return [name for name, want in SHA256.items() if not (folder / name).is_file() or digest(folder / name) != want]
+def missing(folder: Path, wanted: dict[str, str] = SHA256) -> list[str]:
+    """还缺（或内容不对）的文件名。wanted：文件名 → SHA-256。"""
+    return [name for name, want in wanted.items() if not (folder / name).is_file() or digest(folder / name) != want]
 
 
 def _download(url: str) -> bytes:
@@ -72,9 +89,9 @@ def _download(url: str) -> bytes:
     return data
 
 
-def _store(folder: Path, name: str, data: bytes) -> None:
+def _store(folder: Path, name: str, data: bytes, want: str | None = None) -> None:
     """核对后写入；先写临时文件再改名，中断不会留下半个文件。"""
-    if hashlib.sha256(data).hexdigest() != SHA256[name]:
+    if hashlib.sha256(data).hexdigest() != (want or SHA256[name]):
         raise ValueError(f"{name} 的 SHA-256 对不上，已丢弃")
     folder.mkdir(parents=True, exist_ok=True)
     part = folder / (name + ".part")
@@ -121,6 +138,37 @@ def _main_fastsam(folder: Path, model: str, check: bool) -> int:
     return 0
 
 
+def fetch_faces(folder: Path) -> None:
+    """自动画脸的两个文件；失败抛异常。"""
+    detector, landmarks = FACES
+    wanted = missing(folder, FACES)
+    if detector in wanted:
+        _store(folder, detector, _download(_YUNET), FACES[detector])
+    if landmarks in wanted:
+        bundle = _download(_LANDMARKER)
+        if hashlib.sha256(bundle).hexdigest() != _LANDMARKER_SHA:
+            raise ValueError("face_landmarker.task 的 SHA-256 对不上，已丢弃")
+        with zipfile.ZipFile(io.BytesIO(bundle)) as archive:
+            _store(folder, landmarks, archive.read(landmarks), FACES[landmarks])
+
+
+def _main_faces(folder: Path, check: bool) -> int:
+    if not missing(folder, FACES):
+        print(f"模型文件齐全：{folder}")
+        return 0
+    if check:
+        print(f"{folder} 还缺：{', '.join(missing(folder, FACES))}")
+        return 1
+    print("从官方来源下载 YuNet（GitHub）和 MediaPipe 脸部关键点（storage.googleapis.com）……", flush=True)
+    try:
+        fetch_faces(folder)
+    except (OSError, ValueError, KeyError, zipfile.BadZipFile, urllib.error.URLError) as error:
+        print(f"没成功：{error}。还缺：{', '.join(missing(folder, FACES))}", file=sys.stderr)
+        return 1
+    print(f"完成，SHA-256 已核对：{folder}")
+    return 0
+
+
 def fetch_fastsam(folder: Path, model: str) -> None:
     """官方权重 → 核对 → 在本机转成 ONNX；失败抛异常。中间的 .pt 不留。"""
     from convert_fastsam import convert
@@ -141,14 +189,19 @@ def fetch_fastsam(folder: Path, model: str) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    import find_faces
     from segment_objects import FILES, model_dir
 
-    parser = argparse.ArgumentParser(description="下载分物体用的模型文件")
-    parser.add_argument("--model", choices=[*FILES], default="mobilesam", help="哪个模型，默认 mobilesam（45 MB）")
-    parser.add_argument("--dir", type=Path, default=None, help="存放目录，默认 models/mobilesam 或环境变量 P2V_MODEL_DIR")
+    parser = argparse.ArgumentParser(description="下载分物体、自动画脸用的模型文件")
+    parser.add_argument("--model", choices=[*FILES, "faces"], default="mobilesam",
+                        help="哪个模型，默认 mobilesam（分物体，45 MB）；faces 是自动画脸的两个小模型（3 MB）")
+    parser.add_argument("--dir", type=Path, default=None,
+                        help="存放目录，默认 models/ 下各自的文件夹，或环境变量 P2V_MODEL_DIR（分物体）、P2V_FACE_DIR（自动画脸）")
     parser.add_argument("--source", choices=[*SOURCES], action="append", help="只用这个来源（可重复）；默认依次试全部")
     parser.add_argument("--check", action="store_true", help="只检查现有文件，不下载")
     args = parser.parse_args(argv)
+    if args.model == "faces":
+        return _main_faces(args.dir or find_faces.model_dir(), args.check)
     folder = args.dir or model_dir(args.model)
     if args.model != "mobilesam":
         return _main_fastsam(folder, args.model, args.check)

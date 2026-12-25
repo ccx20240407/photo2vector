@@ -9,7 +9,8 @@
 - 不用 pickle：加载用 allow_pickle=False，打开不可信文件不会执行代码。
 加载后 source_key / paths_key 清空（磁盘上的场景不与进程内缓存挂钩）。
 重点区域（可选，见 stage3/focus.py）：scene["focus"] 是窗口的列表，每个窗口里的 "scene" 是一份同样格式的局部场景；
-scene["focus_photo"] 是求接缝用的原图颜色。没有重点区域的场景没有这两项。"""
+scene["focus_photo"] 是求接缝用的原图颜色。没有重点区域的场景没有这两项。
+自动找到的脸（可选，见 stage3/faces.py 的 study）：scene["faces"] 是脸的列表；没有脸的场景没有这一项。"""
 
 from __future__ import annotations
 
@@ -42,6 +43,9 @@ def check_scene(scene) -> None:
         if not isinstance(item, dict) or any(key not in item for key in ("box", "window", "zoom", "scene")):
             raise ValueError("scene 的重点区域缺少字段")
         check_scene(item["scene"])
+    for face in scene.get("faces") or []:
+        if not isinstance(face, dict) or any(key not in face for key in ("box", "oval", "skin", "zones", "guards", "parts")):
+            raise ValueError("scene 的脸缺少字段")
 
 
 def save_scene(scene: dict, path) -> None:

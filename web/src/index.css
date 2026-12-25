@@ -593,3 +593,4 @@ summary { cursor: pointer; color: var(--muted); margin-bottom: 8px; }
 .s3-ref-pick input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .s3-ref-colors { margin: 6px 0 2px; }
 .s3-ref-error { color: #ff9b8a; }
+.s3-missing { display: block; color: #ff9b8a; overflow-wrap: anywhere; }

@@ -50,6 +50,7 @@ _ZOOM_MIN = 1.25
 _BOX_MIN = 0.02  # 框的边长下限（占画面）
 _CORE = 0.85  # 框中心的这么多（超椭圆）略偏向局部
 _CORE_PULL = 0.008  # 上一条的力度（每个显示像素²，长边 1024；与切口每像素长的代价同单位，下同）
+_HOLD = 2.0  # 一定归局部的地方的力度（远大于其余各项）
 _BACK_PULL = 0.0015  # 两张图颜色一样的地方偏向全图的力度：隔得近的几件东西仍连成一块，隔得远的分开
 _PIECE_MIN = 60.0  # 归局部的一块至少这么大（长边 1024 时的显示像素²）
 _PIECE_GAIN = 0.002  # 且平均至少比全图近这么多（样张上真有用的在 0.005–0.036；与别的窗口重复的接近 0）
@@ -75,6 +76,7 @@ _SEAM_DEEP, _SEAM_TINT, _SNAP_TINT = 0.18, 0.35, 0.012  # 重绘时：跨接缝�
 _KEEP_DE = 0.03  # 局部里相邻两块原色差不小于它，对齐后不许同色
 _LIMIT_FOCUS = 6.0  # 凑整幅画的颜色数时，窗口里的面积算这么多倍（五官小，但比背景要紧）
 _LIMIT_TOUCH = 0.01  # 两种颜色挨着的边界到对角线的这么多，才算「相邻的两块」
+_FIXED_DE = 0.02  # 与不许变的颜色差不到这么多，才并给它
 _LIMIT_HUE, _LIMIT_TINT = 8.0, 0.04  # 并颜色时 a、b 差的权重；相邻两种的 a、b 差到后者算色味不同
 LINE_SCALE = 0.8  # 局部的线宽相对全图
 LINE_SMALL = 7.0  # 局部里等效边长不到这么多倍线宽的小块不描边（见 outline.py 的 line_small）
@@ -130,7 +132,8 @@ def attach(scene: dict, items: list[dict], photo: np.ndarray) -> dict:
     if photo.shape[:2] != (height, width):
         photo = cv2.resize(photo, (width, height), interpolation=cv2.INTER_AREA)
     out["focus"] = [{"box": tuple(float(v) for v in item["box"]), "window": tuple(float(v) for v in item["window"]),
-                     "zoom": float(item["zoom"]), "order": int(item.get("order", index)), "scene": item["scene"]}
+                     "zoom": float(item["zoom"]), "order": int(item.get("order", index)), "scene": item["scene"],
+                     **({"face": True} if item.get("face") else {})}
                     for index, item in enumerate(items)]
     out["focus_photo"] = photo
     return out
@@ -149,7 +152,7 @@ def seams(partition: dict, windows: list[dict], locals_: list[dict], photo: np.n
     height, width = canvas.shape[:2]
     out = []
     for item, local in zip(windows, locals_):
-        found = _seam(canvas, local, photo, item["box"], item["window"])
+        found = _seam(canvas, local, photo, item["box"], item["window"], local.get("held"))
         out.append(found)
         if found is not None:
             canvas = np.where(found[0][..., None], to_main(flat_colors(local), item["window"], (width, height), canvas, nearest=True), canvas)
@@ -157,8 +160,10 @@ def seams(partition: dict, windows: list[dict], locals_: list[dict], photo: np.n
 
 
 def active(scene: dict, params: dict) -> list[dict]:
-    """要画的窗口（focus_level=0 或没有时为空）。"""
-    return list(scene.get("focus") or []) if int(params.get("focus_level", 1)) > 0 else []
+    """要画的窗口（focus_level=0 或没有时为空；自动找到的脸的窗口另由 faces 开关管）。"""
+    if int(params.get("focus_level", 1)) <= 0:
+        return []
+    return [item for item in scene.get("focus") or [] if int(params.get("faces", 0)) > 0 or not item.get("face")]
 
 
 def _affine(window, src_size, dst_size) -> np.ndarray:
@@ -199,8 +204,9 @@ def to_local(image: np.ndarray, window, size: tuple[int, int], nearest: bool = F
     return cv2.warpAffine(image, matrix, size, flags=flags, borderMode=cv2.BORDER_REPLICATE)
 
 
-def _seam(canvas: np.ndarray, local: dict, photo: np.ndarray, box, window) -> tuple[np.ndarray, float] | None:
-    """窗口归局部的像素（全图网格上的布尔图）和平均收益。canvas：全图的平涂颜色；local：配好色的局部分区；photo：原图颜色（全图网格）。"""
+def _seam(canvas: np.ndarray, local: dict, photo: np.ndarray, box, window, hold=None) -> tuple[np.ndarray, float] | None:
+    """窗口归局部的像素（全图网格上的布尔图）和平均收益。canvas：全图的平涂颜色；local：配好色的局部分区；photo：原图颜色（全图网格）。
+    hold：可选的布尔图（局部网格），这些像素一定归局部、也不看收益：要画五官的脸整张用同一份，不从中间切开。"""
     height, width = canvas.shape[:2]
     ww, wh = (window[2] - window[0]) * width, (window[3] - window[1]) * height
     scale = min(1.0, _SEAM_GRID / max(ww, wh))
@@ -240,6 +246,10 @@ def _seam(canvas: np.ndarray, local: dict, photo: np.ndarray, box, window) -> tu
     pull = np.where(leaving & ~core, np.minimum(pull, 0.0), pull)
     pull = np.where(pull > 0, pull * np.maximum(0.0, 1.0 - away), pull)
     pull = np.where(_de(loc, glo) < 1e-3, -_BACK_PULL, pull + np.where(core, _CORE_PULL, 0.0))
+    must = np.zeros((gh, gw), bool)
+    if hold is not None:
+        must = (cv2.resize(hold.astype(np.float32), (gw, gh), interpolation=cv2.INTER_AREA) > 0.3) & ~ring
+        pull = np.where(must, _HOLD, pull)
     cut = _min_cut(loc, glo, src, ring, pull / unit, max(1, int(round(_STEP_REACH * unit))))
     # 每一块都要够大、碰着框、总的来说确实更接近原图；里面的洞填掉
     comp, num = ndimage.label(cut)
@@ -249,6 +259,7 @@ def _seam(canvas: np.ndarray, local: dict, photo: np.ndarray, box, window) -> tu
     size = np.bincount(comp.ravel(), minlength=num + 1)[1:]
     better = np.atleast_1d(ndimage.mean(gain, comp, index))
     good = (size >= _PIECE_MIN * unit**2) & (better >= _PIECE_GAIN) & (np.atleast_1d(ndimage.maximum(core, comp, index)) > 0)
+    good |= np.atleast_1d(ndimage.maximum(must, comp, index)) > 0
     if not good.any():
         return None
     mean_gain = float((better * size)[good].sum() / size[good].sum())
@@ -346,6 +357,8 @@ def regroup(partition: dict, labels: np.ndarray, source: np.ndarray, below: np.n
             **{name: np.asarray(partition[name])[source] for name in ("fill", "mean", "saliency", "chroma")},
         }
     )
+    if partition.get("pinned") is not None:
+        out["pinned"] = np.asarray(partition["pinned"], bool)[source]
     if below is not None:
         out["below"] = np.asarray(below, bool)
         out["source"] = source  # 接缝两侧来自同一个区域的两块，编号相同
@@ -547,7 +560,9 @@ def align_colors(partition: dict, around: np.ndarray, palette: dict[str, np.ndar
     seam_de, snap_tint = (_SEAM_DEEP, _SNAP_TINT) if loose else (_SEAM_DE, np.inf)
     target = np.full(count, -1, np.int64)
     strength = np.zeros(count)  # 跨接缝的按接缝长度，只是颜色相近的记 0
-    for k in np.flatnonzero(~below & (np.asarray(partition["area"]) > 0)).tolist():
+    pinned = partition.get("pinned")  # 脸上的皮肤（可选，见 faces.calm）：全图和窗口本来就用同一种，不改
+    free = ~below if pinned is None else ~below & ~pinned
+    for k in np.flatnonzero(free & (np.asarray(partition["area"]) > 0)).tolist():
         best = int(votes[k].argmax())
         if votes[k, best] >= 4 and gaps[k, best] <= seam_de and tints[k, best] <= seam_tint[k]:
             target[k], strength[k] = best, votes[k, best]
@@ -621,11 +636,12 @@ class Canvas:
     def shares(self) -> list[dict]:
         return palette_shares([value for value, _ in self._areas], np.array([pixels for _, pixels in self._areas]))
 
-    def limit(self, most: int, windows: list[np.ndarray]) -> dict[str, str]:
+    def limit(self, most: int, windows: list[np.ndarray], fixed=()) -> dict[str, str]:
         """整幅画（全图加窗口）的颜色超过 most 种时，两种两种地并，返回 {原来的颜色: 改成的颜色}（没变的不列）；不超过时为空。
         并后的颜色取两种按面积的平均（色度取色度的平均，不发灰）：两边各让一小步，比一方照用另一方的（脸借了裙子的粉）看不出来得多。
         代价 = 并后两边走样的总量（Ward），换色相比只差明暗糟得多，a、b 的差按 _LIMIT_HUE 算；窗口里的面积算 _LIMIT_FOCUS 倍；
-        相邻又分得清的两种：只差明暗的（同一件背心的受光和暗部）加倍，色味也不同的放到最后（并了就少一条轮廓）。"""
+        相邻又分得清的两种：只差明暗的（同一件背心的受光和暗部）加倍，色味也不同的放到最后（并了就少一条轮廓）。
+        fixed：不许变的颜色（脸上的皮肤）：几乎一样的并给它，其余的不和它并。"""
         names = list(self._colors)
         count = len(names)
         codes = np.rint(self._codes).astype(np.int64)
@@ -637,7 +653,8 @@ class Canvas:
         order = {name: k for k, name in enumerate(names)}
         noted = np.zeros(count)
         for name, pixels in self._areas:
-            noted[order[name]] += pixels
+            if pixels > 0:  # 并掉的区域还占着编号，颜色没有登记
+                noted[order[name]] += pixels
         weight = np.maximum(weight, noted)
         live = weight > 0
         if np.count_nonzero(live) <= most:
@@ -651,6 +668,7 @@ class Canvas:
         chroma = np.hypot(lab[:, 1], lab[:, 2])
         reach = _LIMIT_TOUCH * math.hypot(*codes.shape)
         into = np.arange(count)
+        still = np.array([name in fixed for name in names], bool)
         while np.count_nonzero(live) > most:
             gap = lab[:, None] - lab[None]
             tint = (gap[..., 1:] ** 2).sum(axis=2)
@@ -659,10 +677,16 @@ class Canvas:
             cost = both * (gap[..., 0] ** 2 + _LIMIT_HUE * tint) / codes.size
             cost = cost * np.where(close, 2.0, 1.0) + (close & (tint >= _LIMIT_TINT**2))
             cost[~live[:, None] | ~live[None]] = np.inf
+            if still.any():
+                cost[(still[:, None] | still[None]) & (np.sqrt((gap**2).sum(axis=2)) > _FIXED_DE)] = np.inf
+                cost[still[:, None] & still[None]] = np.inf
+                if not np.isfinite(cost).any():
+                    break
             np.fill_diagonal(cost, np.inf)
             x, y = divmod(int(cost.argmin()), count)
             x, y = (x, y) if weight[x] <= weight[y] else (y, x)
-            share = weight[x] / (weight[x] + weight[y])
+            x, y = (y, x) if still[x] else (x, y)
+            share = 0.0 if still[y] else weight[x] / (weight[x] + weight[y])
             lab[y] = share * lab[x] + (1.0 - share) * lab[y]
             chroma[y] = share * chroma[x] + (1.0 - share) * chroma[y]
             now = math.hypot(lab[y, 1], lab[y, 2])
@@ -673,7 +697,7 @@ class Canvas:
             touch[:, y] += touch[:, x]
             live[x] = False
             into[into == x] = y
-        merged = set(into[into != np.arange(count)].tolist())
+        merged = set(into[into != np.arange(count)].tolist()) - set(np.flatnonzero(still).tolist())
         final = {k: lab_to_hex(lab[k]) if k in merged else names[k] for k in np.flatnonzero(live).tolist()}
         moved = {names[k]: final[int(into[k])] for k in range(count) if int(into[k]) in final and final[int(into[k])] != names[k]}
         self._areas = [(moved.get(name, name), pixels) for name, pixels in self._areas]

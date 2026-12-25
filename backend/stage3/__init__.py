@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import threading
 import time
 from collections import OrderedDict
@@ -14,6 +15,7 @@ from stage3 import arcs as arc_geometry
 from stage3 import autoselect, surface_gradient
 from stage3 import detail as detail_layer
 from stage3 import redraw
+from stage3 import faces as face_layer
 from stage3 import focus as focus_layer
 from stage3 import objectmap
 from stage3 import grade as grading
@@ -101,6 +103,8 @@ DEFAULTS = {
     # 分物体（可选，研究分支）：调用方另给一张物体标签图时才起作用；全部为 0 / 1.0（默认）时与没有这些参数逐位相同。
     # objects=1 是总开关，把 ob_* 换成 _OBJECTS 的推荐值；参数见 stage3/objectmap.py
     **objectmap.OB_DEFAULTS,
+    # 自动画脸（可选，研究分支）：场景里带了找到的脸（scene["faces"]，见 backend/closeup.py）时才起作用；0（默认）与没有这个参数逐位相同
+    **face_layer.FACE_DEFAULTS,
     # 预设：成套的参数，见 PRESETS；显式给出的参数优先于预设。
     "preset": "faithful",
 }
@@ -137,12 +141,13 @@ _ILLUSTRATION = {"partition_mode": "tone", "palette_mode": "design", "line_mode"
                  # 调色（S-3b）：照片取平均的颜色发闷，最后统一提纯一点；0 = 照片原来的颜色
                  "grade_vivid": 0.7}
 _FLAT = {**_ILLUSTRATION, "line_mode": "strokes", "line_color_mode": "none"}
+# 块大、颜色少，色味一偏就很显眼：配色多一条色味界限；暗的、灰的颜色照原样，不往彩色提
+_POSTER = {**_FLAT, "gen_level": 0.35, "geo_fit": 1, "pal_tint": 0.03, "pal_chroma_floor": 0.02, "tidy_rim": 1.5}
 PRESETS = {
     "faithful": {},
     "illustration": dict(_ILLUSTRATION),
     "flat": dict(_FLAT),
-    # 块大、颜色少，色味一偏就很显眼：配色多一条色味界限；暗的、灰的颜色照原样，不往彩色提
-    "poster": {**_FLAT, "gen_level": 0.35, "geo_fit": 1, "pal_tint": 0.03, "pal_chroma_floor": 0.02, "tidy_rim": 1.5},
+    "poster": dict(_POSTER),
 }
 
 # 两个插画预设共用提取；无线继续由 line_color_mode 隐藏笔画。
@@ -240,11 +245,12 @@ _RANGES = {
     **TIDY_RANGES,
     **redraw.GEN_RANGES,
     **objectmap.OB_RANGES,
+    **face_layer.FACE_RANGES,
     **grading.GRADE_RANGES,
 }
 
 _INTS = {"photo_detail", "palette_k", "rd_regions", "rd_palette", "rd_seeds", "rd_refine", "rd_min_regions",
-         "shade_levels", "mt_seed_regions", "mt_min_regions", "mt_max_regions", "mt_max_shapes", "mt_refine", *PAL_INTS, *TIDY_INTS, *DT_INTS, *TS_INTS, *FOCUS_INTS, *redraw.GEN_INTS, *objectmap.OB_INTS, "detail_level", "gradients", "geo_fit"}
+         "shade_levels", "mt_seed_regions", "mt_min_regions", "mt_max_regions", "mt_max_shapes", "mt_refine", *PAL_INTS, *TIDY_INTS, *DT_INTS, *TS_INTS, *FOCUS_INTS, *redraw.GEN_INTS, *objectmap.OB_INTS, *face_layer.FACE_INTS, "detail_level", "gradients", "geo_fit"}
 
 _LOCK = threading.Lock()
 _SALIENCY: OrderedDict[tuple, np.ndarray] = OrderedDict()
@@ -278,9 +284,11 @@ def parse_params(raw: dict | None) -> dict:
     if use_objects:
         params.update(_OBJECTS)
     params["objects"] = int(use_objects)
+    # 画脸同样只用在插画预设上：写实预设和照片细节档要的是照片里的脸
+    params["faces"] = int(preset in ILLUSTRATION_PRESETS and not photo_detail and _coerce("faces", raw.get("faces", 0), 0))
     params["preset"] = preset
     for key, value in raw.items():
-        if key in {"preset", "photo_detail", "objects"} or key not in params:
+        if key in {"preset", "photo_detail", "objects", "faces"} or key not in params:
             continue
         params[key] = _coerce(key, value, params[key])
     if params["line_color_mode"] not in {"colored", "black", "none"}:
@@ -362,6 +370,7 @@ DRAW_KEYS = frozenset(
     | set(TIDY_DEFAULTS)
     | set(redraw.GEN_DEFAULTS)
     | set(objectmap.OB_DRAW)
+    | set(face_layer.FACE_DEFAULTS)
     | set(grading.GRADE_DEFAULTS)
 )
 
@@ -465,16 +474,20 @@ def draw_params(scene: dict, params: dict | None = None) -> dict:
                          "grade_vivid": 0.0, **scene["params"], **given})
 
 
-def _styled(scene: dict, user: dict) -> tuple[dict, dict | None]:
-    """细节层按层级取舍（叠纸：去掉的细节并回父区域，露出父区域的颜色），再配色。返回 (分区, 配色设计)。"""
+def _styled(scene: dict, user: dict, faces=()) -> tuple[dict, dict | None]:
+    """细节层按层级取舍（叠纸：去掉的细节并回父区域，露出父区域的颜色），再配色。返回 (分区, 配色设计)。
+    faces：要画的脸（坐标相对这份场景的画面）：脸上的皮肤先理成一块底色加至多一块阴影。"""
     partition = detail_layer.at_level(scene["partition"], int(user["detail_level"]))
     if float(user["gen_level"]) > 0:
         partition = redraw.generalise(partition, scene["partition"], scene["lab"], user)
         # 合并归重绘管：配色里的「平滑处并色」只看边缘支持，会把浅色的手并进浅色的天空。留一个极小值，同色相邻的照旧并成一块
         user = {**user, "pal_fuse": min(float(user["pal_fuse"]), 1e-6)}
+    base = partition
     partition, design = design_palette(partition, user)
     if int(user["ob_colors"]) > 0 or float(user["ob_contrast"]) > 0:
         partition = objectmap.touch_up(partition, user)
+    if faces:
+        partition = face_layer.calm(partition, base, scene["lab"], faces)
     return partition, design
 
 
@@ -518,7 +531,55 @@ def _layers(scene: dict, user: dict, partition: dict, token: str | None = None) 
     }
 
 
-def _focus_layers(scene: dict, user: dict, partition: dict, windows: list[dict]) -> dict:
+def _fit_colors(out: dict, canvas, masks: list, user: dict, faces=()):
+    """整幅画的颜色收到上限以内。改 out 里的色块和底色，返回收好的画面（focus.Canvas）；masks 里的面积更要紧。
+    有五官要画时给它们另开的颜色留位置：从不留开始试，收完之后五官还缺几种、位置正好够为止。"""
+    most = int(user["pal_colors"]) + int(user["pal_detail_colors"])
+    for room in range(face_layer.NEW + 1 if faces else 1):
+        done = copy.copy(canvas)
+        moved = done.limit(most - room, masks, face_layer.skins(faces))
+        if not faces or face_layer.choose(faces, _named(done.shares()), face_layer.NEW)[1] <= room:
+            break
+    out["shapes"] = [{**shape, "fill": moved.get(shape["fill"], shape["fill"])} for shape in out["shapes"]]
+    out["ground"] = moved.get(out["ground"], out["ground"])
+    return done
+
+
+def _named(palette: list[dict]) -> dict[str, np.ndarray]:
+    """色卡 → {hex: OKLab}。"""
+    names = [item["hex"] for item in palette]
+    return dict(zip(names, grading._lab(names))) if names else {}
+
+
+def _add_faces(out: dict, user: dict, size: tuple[int, int], faces: list[dict]) -> dict:
+    """五官叠在最上面，自成一组；颜色优先用画面里已有的，总数不超过上限。画了五官的地方线让开，脸上不画内部线（发丝、皱纹）。"""
+    partition = out["partition"]
+    have = _named(partition["palette"])
+    room = face_layer.NEW
+    if user["palette_mode"] == "design":
+        room = min(room, int(user["pal_colors"]) + int(user["pal_detail_colors"]) - len(have))
+    colors, _new = face_layer.choose(faces, have, room)
+    added = face_layer.shapes(faces, colors, size, len(out["shapes"]))
+    share = {}
+    for item, fill in zip((part for face in faces for part in face["parts"]), (value for some in colors for value in some)):
+        share[fill] = share.get(fill, 0.0) + abs(face_layer._area(face_layer._dense(item["curve"], 8)))
+    ratio = {item["hex"]: item["ratio"] for item in partition["palette"]}
+    total = 1.0 + sum(share.values())
+    palette = [{"hex": key, "ratio": round((ratio.get(key, 0.0) + share.get(key, 0.0)) / total, 4)} for key in dict.fromkeys([*ratio, *share])]
+    palette.sort(key=lambda item: -item["ratio"])
+    counts = out["shape_stats"]["shape_count"]
+    strokes = out["strokes"]
+    if strokes:
+        zones, skins = face_layer.cover(faces, partition["labels"].shape)
+        strokes = [kept for primary, where in ((False, zones | skins), (True, zones))
+                   for kept in focus_layer.keep_outside([item for item in strokes if (item["paint_tier"] == "primary") == primary], [where], size)]
+        strokes = [{**stroke, "index": index} for index, stroke in enumerate(strokes)]
+    return {**out, "shapes": [*out["shapes"], *added], "strokes": strokes, "partition": {**partition, "palette": palette},
+            "shape_stats": {**out["shape_stats"], "shape_count": {**counts, "fg": counts["fg"] + len(added), "faces": len(added)},
+                            "shape_anchors": out["shape_stats"]["shape_anchors"] + sum(len(shape["anchors"]) for shape in added)}}
+
+
+def _focus_layers(scene: dict, user: dict, partition: dict, windows: list[dict], faces=()) -> dict:
     """全图加重点区域：全图让出窗口，每个窗口的局部场景按同样的绘制参数、自己的尺度画好，搬到全图坐标，叠在上面。"""
     size = (scene["size"]["width"], scene["size"]["height"])
     parts = []
@@ -528,13 +589,17 @@ def _focus_layers(scene: dict, user: dict, partition: dict, windows: list[dict])
         params.update({"line_width": min(OUTLINE_RANGES["line_width"][1], width), "geometry_mode": "arcs", "gradients": 0,
                        "line_small": max(float(user["line_small"]), focus_layer.LINE_SMALL),
                        "gen_level": redraw.FOCUS * float(user["gen_level"])})
+        if item.get("face"):
+            # 放大之后头发、衣服会分出一丝一缕：至少概括到 LEVEL；颜色少了，色味照概括平涂的界限管住（褐色的眉毛不会配成绿的）
+            params.update({"gen_level": max(params["gen_level"], face_layer.LEVEL), "pal_tint": params["pal_tint"] or _POSTER["pal_tint"],
+                           "pal_chroma_floor": min(params["pal_chroma_floor"], _POSTER["pal_chroma_floor"])})
         params = draw_params(item["scene"], params)
-        parts.append((params, _styled(item["scene"], params)[0]))
+        parts.append((params, _styled(item["scene"], params, face_layer.within(faces, item["window"]) if faces else ())[0]))
     # 接缝按配好色的结果求；局部处处不更好的窗口不用
     cuts = focus_layer.seams(partition, windows, [part for _params, part in parts], scene["focus_photo"])
     used = [({**windows[k], "index": k, "mask": cut[0], "gain": cut[1]}, *parts[k]) for k, cut in enumerate(cuts) if cut is not None]
     if not used:
-        return {**_layers(scene, user, partition), "focus": []}
+        return {**_layers(scene, user, partition, focus_layer.digest(partition) if faces else None), "focus": []}
     masks = [item["mask"] for item, _params, _part in used]
     main = focus_layer.carve_main(partition, [item for item, _params, _part in used], [focus_layer.flat_colors(part) for _item, _params, part in used])
     out = _layers(scene, user, main, focus_layer.digest(main))
@@ -542,7 +607,7 @@ def _focus_layers(scene: dict, user: dict, partition: dict, windows: list[dict])
     ramps = {shape["fill"]: {key: shape[key] for key in ("gradient_id", "gradient")} for shape in out["shapes"] if "gradient" in shape}
     shapes, strokes, notes = list(out["shapes"]), [], []
     for index, (item, params, part) in enumerate(used):
-        cut, faced = canvas.align(item, focus_layer.cut_local(part, item), float(user["gen_level"]) > 0)
+        cut, faced = canvas.align(item, focus_layer.cut_local(part, item), float(params["gen_level"]) > 0)
         layer = _layers(item["scene"], params, cut, focus_layer.digest(cut))
         placed = focus_layer.place_shapes(layer["shapes"], item, size, f"focus-{index + 1}", len(shapes))
         # 跨过接缝的面在全图里是渐变的，局部这一半用同一个渐变
@@ -553,22 +618,22 @@ def _focus_layers(scene: dict, user: dict, partition: dict, windows: list[dict])
             out["ms"][key] += value
         notes.append({"box": [round(v, 4) for v in item["box"]], "zoom": round(float(item["zoom"]), 2), "shapes": len(placed),
                       "share": round(float(item["mask"].mean()), 4), "gain": round(item["gain"], 4), "index": item["index"]})
+    added = len(shapes) - len(out["shapes"])
+    out["shapes"] = shapes
     if user["palette_mode"] == "design":
         # 窗口里对不上全图的颜色会另开：整幅画的总色数再收一次
-        moved = canvas.limit(int(user["pal_colors"]) + int(user["pal_detail_colors"]), masks)
-        shapes = [{**shape, "fill": moved.get(shape["fill"], shape["fill"])} for shape in shapes]
-        out["ground"] = moved.get(out["ground"], out["ground"])
+        canvas = _fit_colors(out, canvas, masks, user, faces)
+    shapes = out["shapes"]
     strokes = focus_layer.keep_outside(out["strokes"], masks, size) + strokes
     strokes.sort(key=lambda stroke: stroke["paint_tier"] == "primary")  # 内部线在下、轮廓线在上
     for index, stroke in enumerate(strokes):
         stroke["index"] = index
-    added = len(shapes) - len(out["shapes"])
     counts = out["shape_stats"]["shape_count"]
     out["shape_stats"] = {
         "shape_count": {"bg": counts["bg"], "fg": counts["fg"] + added, "focus": added},
         "shape_anchors": sum(len(shape["anchors"]) for shape in shapes),
     }
-    out.update({"shapes": shapes, "strokes": strokes, "focus": notes, "partition": {**out["partition"], "palette": canvas.shares()}})
+    out.update({"strokes": strokes, "focus": notes, "partition": {**out["partition"], "palette": canvas.shares()}})
     return out
 
 
@@ -597,17 +662,29 @@ def _graded(shapes: list[dict], ground: str, strokes: list[dict], palette: list[
 
 def draw(scene: dict, params: dict | None = None) -> dict:
     """绘制层：scene + 绘制参数 → 与 illustrate 相同的返回值。不重算显著度、笔画测量和分区。
-    场景带了重点区域（scene["focus"]，见 backend/closeup.py）且 focus_level=1 时，局部放大的几处叠在全图上一起画。"""
+    场景带了重点区域（scene["focus"]，见 backend/closeup.py）且 focus_level=1 时，局部放大的几处叠在全图上一起画；
+    带了找到的脸（scene["faces"]）且 faces=1 时，理顺脸上的皮肤，把五官画在最上面。"""
     started = time.perf_counter()
     check_scene(scene)
     user = draw_params(scene, params)
     disp_w, disp_h = scene["size"]["width"], scene["size"]["height"]
     measured = scene["measured"]
     t0 = time.perf_counter()
-    partition, palette_design = _styled(scene, user)
+    faces = face_layer.active(scene, user)
+    partition, palette_design = _styled(scene, user, faces)
     palette_ms = (time.perf_counter() - t0) * 1000.0
     windows = focus_layer.active(scene, user)
-    layers = _focus_layers(scene, user, partition, windows) if windows else _layers(scene, user, partition)
+    if windows:
+        layers = _focus_layers(scene, user, partition, windows, faces)
+    else:
+        layers = _layers(scene, user, partition, focus_layer.digest(partition) if faces else None)
+    if faces:
+        if not layers["focus"] and user["palette_mode"] == "design":
+            # 没有用上窗口：总色数在这里收
+            masks = face_layer.cover(faces, layers["partition"]["labels"].shape)
+            canvas = _fit_colors(layers, focus_layer.Canvas(layers["partition"]), list(masks), user, faces)
+            layers["partition"] = {**layers["partition"], "palette": canvas.shares()}
+        layers = _add_faces(layers, user, (disp_w, disp_h), faces)
     partition, shapes, ground, kept = layers["partition"], layers["shapes"], layers["ground"], layers["strokes"]
     shape_stats, arc_data = layers["shape_stats"], layers["arcs"]
     if grading.active(user):

@@ -50,7 +50,7 @@ export function illustrationLine(stats: IllustrationStats) {
 export function paintSvg(svg: string, params: Stage3Display, lineColorMode = "colored") {
   const strokes = params.show_strokes && lineColorMode !== "none"
   return svg
-    .replace(/(<g id="fg-focus-\d+-shapes"[^>]*?)display="(?:inline|none)"/g, `$1display="${params.show_fg_shapes ? "inline" : "none"}"`)
+    .replace(/(<g id="fg-(?:focus|face)-\d+-shapes"[^>]*?)display="(?:inline|none)"/g, `$1display="${params.show_fg_shapes ? "inline" : "none"}"`)
     .replace(/(<g id="bg-shapes"[^>]*?)display="(?:inline|none)"/, `$1display="${params.show_bg_shapes ? "inline" : "none"}"`)
     .replace(/(<g id="fg-base-silhouettes"[^>]*?)display="(?:inline|none)"/, `$1display="${params.show_fg_shapes ? "inline" : "none"}"`)
     .replace(/(<g id="fg-detail-shapes"[^>]*?)display="(?:inline|none)"/, `$1display="${params.show_fg_shapes ? "inline" : "none"}"`)
@@ -204,6 +204,7 @@ export function Stage3Panel({
   palette,
   stats,
   focus,
+  faces,
   onPreset,
   onOverride,
   onReset,
@@ -217,6 +218,8 @@ export function Stage3Panel({
   palette: { hex: string; ratio: number }[]
   stats: IllustrationStats | null
   focus: FocusSectionProps
+  /** 自动画脸的结果，一句话；没开时为空。 */
+  faces: string
   onPreset: (id: string) => void
   onOverride: (key: string, value: Stage3Value | undefined) => void
   onReset: () => void
@@ -277,6 +280,7 @@ export function Stage3Panel({
         <p className={pending ? "s3-status busy" : "s3-status"} aria-live="polite">
           {layersLine(layers, pending)}
         </p>
+        {faces && !pending && <p className="hint">{faces}</p>}
         <div className="palette-row" title="当前插画调色盘">
           {palette.length === 0 && <span className="hint">色卡会在成稿完成后出现</span>}
           {palette.map((swatch) => (
@@ -361,6 +365,7 @@ function Control({
           {label}
           <input type="checkbox" checked={value === 1} onChange={(event) => onChange(event.target.checked ? 1 : 0)} />
         </span>
+        {control.missing && <span className="hint s3-missing">{control.missing}</span>}
       </label>
     )
   }
