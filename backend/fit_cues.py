@@ -59,9 +59,9 @@ def collect(sample_id: str) -> tuple[str, list]:
     class Watched(plain):
         """只旁观：不改合并的结果。"""
 
-        def __init__(self, cells, paint, col, sal, tex, ink, opts, weak_edges=None, clues=None):
+        def __init__(self, cells, paint, col, sal, tex, ink, opts, weak_edges=None, clues=None, walls=None):
             seen.update(cells=cells, paint=paint, ink=ink, base=cues.fields(col) if clues is None else clues)
-            super().__init__(cells, paint, col, sal, tex, ink, opts, weak_edges, clues)
+            super().__init__(cells, paint, col, sal, tex, ink, opts, weak_edges, clues, walls)
             self.note()
 
         def note(self):
