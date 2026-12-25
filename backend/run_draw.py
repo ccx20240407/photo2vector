@@ -1,13 +1,14 @@
 """提取与绘制分开跑：把提取层的画面信息存成场景文件，再用不同的绘制参数反复重画。
 
   python backend/run_draw.py extract IMAGE --out scene.npz [--stage3 KEY=VALUE ...] [--focus x0,y0,x1,y1 ...]
-  python backend/run_draw.py draw scene.npz --out out.svg [--stage3 KEY=VALUE ...] [--png out.png]
+  python backend/run_draw.py draw scene.npz --out out.svg [--stage3 KEY=VALUE ...] [--ref 参考图] [--png out.png]
   python backend/run_draw.py show scene.npz
 
 extract 与 run_metrics.py 用同一串管线调用（阶段一、阶段二、stage3.extract）；--stage3 可给任何阶段三参数
 （含 preset），其中绘制层的部分成为这份场景的默认绘制参数。--focus 给重点区域的框（相对坐标，可给多个）：
 每个框放大后单独提取，画的时候并回全图，见 backend/closeup.py。
 draw 只接受绘制层参数（配色、几何、描线、显示开关），给提取层参数会报错；没给的绘制参数沿用场景里存的。
+--ref 给一张喜欢的插画：取出它主要的几种颜色，画面里的颜色往这几种上靠（只换颜色，见 backend/stage3/grade.py）。
 场景文件格式见 backend/stage3/scene.py。"""
 
 from __future__ import annotations
@@ -88,6 +89,12 @@ def cmd_draw(args) -> int:
     if unknown:
         print(f"--stage3 没有这些参数：{', '.join(unknown)}", file=sys.stderr)
         return 2
+    if args.ref:
+        from pipeline import load_rgb
+        from stage3.grade import read_palette
+
+        params["grade_ref"] = ",".join(read_palette(load_rgb(args.ref)))
+        print(f"参考色 {params['grade_ref']}")
     started = time.perf_counter()
     out = stage3.draw(scene, params or None)
     elapsed = time.perf_counter() - started
@@ -141,6 +148,7 @@ def main(argv: list[str] | None = None) -> int:
     p_draw.add_argument("scene")
     p_draw.add_argument("--out", required=True, type=Path)
     p_draw.add_argument("--stage3", nargs="+", metavar="KEY=VALUE", help="绘制层参数")
+    p_draw.add_argument("--ref", type=Path, metavar="参考图", help="跟这张图的用色：取出它的几种颜色当 grade_ref")
     p_draw.add_argument("--png", type=Path, help="另用独立渲染器（metrics.render）输出 PNG")
     p_draw.set_defaults(func=cmd_draw)
     p_show = sub.add_parser("show", help="打印场景摘要")

@@ -50,6 +50,15 @@ export async function uploadImage(file: File): Promise<Sample> {
   return (await response.json()) as Sample
 }
 
+/** 参考图 → 主要的几种颜色（十六进制，从多到少）。 */
+export async function readPalette(file: File): Promise<string[]> {
+  const form = new FormData()
+  form.append("file", file)
+  const response = await fetch("/api/stage3/palette", { method: "POST", body: form })
+  if (!response.ok) throw new Error(await readError(response))
+  return ((await response.json()) as { colors: string[] }).colors
+}
+
 export async function fetchDiagnosis(imageId: string, signal?: AbortSignal): Promise<Diagnosis & { recommended_params: Phase1Params }> {
   const response = await fetch("/api/phase1/diagnose", {
     method: "POST",

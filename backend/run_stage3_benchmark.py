@@ -179,7 +179,7 @@ def main() -> None:
             out = illustrate(
                 result.oklab,
                 paths,
-                {**extra, "preset": preset},
+                {"grade_vivid": 0, **extra, "preset": preset},  # 门槛按照片原来的颜色定，不算调色
                 display_size=size,
                 source_key="bench:" + sample["id"],
                 paths_key="default",

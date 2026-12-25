@@ -15,6 +15,7 @@ from stage3 import autoselect, surface_gradient
 from stage3 import detail as detail_layer
 from stage3 import redraw
 from stage3 import focus as focus_layer
+from stage3 import grade as grading
 from stage3.edge_routing import dam_polylines, measure, select, stroke_hex
 from stage3.focus import FOCUS_DEFAULTS, FOCUS_INTS, FOCUS_RANGES
 from stage3.material import MT_DEFAULTS
@@ -92,6 +93,8 @@ DEFAULTS = {
     **FOCUS_DEFAULTS,
     # 重绘概括（S-2，见 stage3/redraw.py）：以分区为底稿再合并成大块；gen_level=0（默认）关闭，与之前逐位相同
     **redraw.GEN_DEFAULTS,
+    # 调色（S-3b，见 stage3/grade.py）：最后一步，只换颜色不改形状；grade_vivid=0 且 grade_ref 为空（默认）关闭，与之前逐位相同
+    **grading.GRADE_DEFAULTS,
     # 可选照片细节档：用轻度保边的原图分出较多的真实色面。
     "photo_detail": 0,
     # 预设：成套的参数，见 PRESETS；显式给出的参数优先于预设。
@@ -126,7 +129,9 @@ _ILLUSTRATION = {"partition_mode": "tone", "palette_mode": "design", "line_mode"
                  # 0.095 起海滩出现大块坏色、霓虹跑车的色差多 4 个百分点
                  "pal_fuse": 0.09,
                  # 纹理区的分界与碎块（T-4，绘制层）：厚涂的笔触、碎石里的小块不单独画，见 stage3/palette.py 的 pal_tex
-                 "pal_tex": 1.0}
+                 "pal_tex": 1.0,
+                 # 调色（S-3b）：照片取平均的颜色发闷，最后统一提纯一点；0 = 照片原来的颜色
+                 "grade_vivid": 0.7}
 _FLAT = {**_ILLUSTRATION, "line_mode": "strokes", "line_color_mode": "none"}
 PRESETS = {
     "faithful": {},
@@ -227,6 +232,7 @@ _RANGES = {
     **OUTLINE_RANGES,
     **TIDY_RANGES,
     **redraw.GEN_RANGES,
+    **grading.GRADE_RANGES,
 }
 
 _INTS = {"photo_detail", "palette_k", "rd_regions", "rd_palette", "rd_seeds", "rd_refine", "rd_min_regions",
@@ -336,6 +342,7 @@ DRAW_KEYS = frozenset(
     | set(OUTLINE_DEFAULTS)
     | set(TIDY_DEFAULTS)
     | set(redraw.GEN_DEFAULTS)
+    | set(grading.GRADE_DEFAULTS)
 )
 
 
@@ -423,7 +430,8 @@ def draw_params(scene: dict, params: dict | None = None) -> dict:
     bad = sorted(key for key in given if key in EXTRACT_KEYS or key == "preset")
     if bad:
         raise ValueError("draw 只接受绘制层参数，这些是提取层参数（要改请重新 extract）：" + ", ".join(bad))
-    return parse_params({"photo_detail": 0, "geo_curved": False, "gradients": 0, "geo_fit": 0, "gen_level": 0.0, **scene["params"], **given})
+    return parse_params({"photo_detail": 0, "geo_curved": False, "gradients": 0, "geo_fit": 0, "gen_level": 0.0,
+                         "grade_vivid": 0.0, **scene["params"], **given})
 
 
 def _styled(scene: dict, user: dict) -> tuple[dict, dict | None]:
@@ -530,6 +538,29 @@ def _focus_layers(scene: dict, user: dict, partition: dict, windows: list[dict])
     return out
 
 
+def _graded(shapes: list[dict], ground: str, strokes: list[dict], palette: list[dict], user: dict) -> tuple:
+    """调色：色块、底色、渐变端点、彩色的线过同一套颜色映射。返回新的 (色块, 底色, 线, 色卡)；传进来的不改（可能在缓存里）。"""
+    fills = [shape["fill"] for shape in shapes] + ([ground] if ground else [])
+    fills = list(dict.fromkeys(color.lower() for color in fills))
+    ratio = {item["hex"].lower(): float(item["ratio"]) for item in palette}
+    others = [color for shape in shapes if "gradient" in shape for color in shape["gradient"][2:]] + list(ratio)
+    colored = user["line_color_mode"] == "colored"
+    if colored:
+        others += [stroke["hex"] for stroke in strokes]
+    moved = grading.grade(fills, [ratio.get(color, 0.0) for color in fills], user, others)
+
+    def paint(shape: dict) -> dict:
+        out = {**shape, "fill": moved[shape["fill"].lower()]}
+        if "gradient" in shape:
+            start, end, first, last = shape["gradient"]
+            out["gradient"] = (start, end, moved[first.lower()], moved[last.lower()])
+        return out
+
+    return ([paint(shape) for shape in shapes], moved[ground.lower()] if ground else ground,
+            [{**stroke, "hex": moved[stroke["hex"].lower()]} for stroke in strokes] if colored else strokes,
+            [{**item, "hex": moved[item["hex"].lower()]} for item in palette])
+
+
 def draw(scene: dict, params: dict | None = None) -> dict:
     """绘制层：scene + 绘制参数 → 与 illustrate 相同的返回值。不重算显著度、笔画测量和分区。
     场景带了重点区域（scene["focus"]，见 backend/closeup.py）且 focus_level=1 时，局部放大的几处叠在全图上一起画。"""
@@ -545,6 +576,9 @@ def draw(scene: dict, params: dict | None = None) -> dict:
     layers = _focus_layers(scene, user, partition, windows) if windows else _layers(scene, user, partition)
     partition, shapes, ground, kept = layers["partition"], layers["shapes"], layers["ground"], layers["strokes"]
     shape_stats, arc_data = layers["shape_stats"], layers["arcs"]
+    if grading.active(user):
+        shapes, ground, kept, shades = _graded(shapes, ground, kept, partition["palette"], user)
+        partition = {**partition, "palette": shades}
     hits = {**scene["cache"], "geometry": layers["geometry_hit"]}
     mode = user["line_color_mode"]
     visible = kept if mode != "none" and user["show_strokes"] else []
@@ -895,6 +929,8 @@ def _coerce(key: str, value, fallback):
         if key == "line_color":
             text = str(value).strip().lower()
             return text if text in LINE_COLORS else fallback
+        if key == "grade_ref":
+            return ",".join(grading.parse_palette(value))
         if key == "pal_merge":
             if isinstance(value, str):
                 return value.strip().lower() in {"1", "true", "yes", "on"}

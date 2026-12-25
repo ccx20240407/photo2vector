@@ -548,6 +548,8 @@ def main(argv: list[str] | None = None) -> int:
     meta: dict[str, dict] = {}
     panels: list = []
     overrides = {k: v for k, v in (("stage2", stage2), ("stage3", stage3), ("focus", bool(args.focus))) if v}
+    # 指标量的是「像不像原图」，调色（stage3/grade.py）是故意不像：没有明说时一律在调色之前量
+    stage3 = {"grade_vivid": 0, **stage3}
     if args.svg:
         if not args.image or len(args.image) != len(args.svg):
             parser.error("--svg 需要同样数量的 --image")

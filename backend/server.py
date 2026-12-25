@@ -28,6 +28,7 @@ from stage3 import _RANGES as STAGE3_RANGES
 from stage3 import DRAW_KEYS, EXTRACT_KEYS, PRESETS
 from stage3 import draw as run_draw
 from stage3 import extract as run_extract
+from stage3 import grade
 from stage3 import parse_params as parse_stage3_params
 
 HOST = "127.0.0.1"
@@ -75,7 +76,7 @@ class IllustrateBody(BaseModel):
 
 
 # 阶段三面板的可调参数（精选）。layer 与范围、默认值都从 stage3 取，这里只写界面文字、步长和显示条件。
-# requires：{参数: [取值…]}，按当前预设与用户改动算出的生效值满足全部条件才起作用，否则界面应置灰或隐藏。
+# requires：{参数: [取值…]}，按当前预设与用户改动算出的生效值满足全部条件才起作用，否则界面应置灰或隐藏；"*" = 不为空就行。
 # advanced：收进折叠的「高级」组。
 _STAGE3_PRESET_META = {
     "faithful": ("写实", "忠于照片的色块，阶段二笔画描线。"),
@@ -103,6 +104,21 @@ _STAGE3_CONTROLS = [
     {
         "key": "geo_fit", "label": "规整轮廓", "kind": "toggle",
         "hint": "轮廓按直线、尖角和长弧重画：直的画直，拐角保持尖，弯的用少量长弧。关闭时贴着色块原来的边。",
+    },
+    {
+        "key": "grade_vivid", "label": "提纯", "kind": "range", "step": 0.1,
+        "hint": "发闷的颜色提一点彩，暗部偏冷、亮部偏暖，压得太黑的彩色抬亮一点；本来就鲜艳的、灰的不动。"
+                "只换颜色，形状和分块不变。0 就是照片原来的颜色。",
+    },
+    {
+        "key": "grade_ref", "label": "跟参考图的用色", "kind": "palette",
+        "hint": "选一张喜欢的插画，取出它主要的几种颜色，画面里的颜色就往这几种上靠。只换颜色，形状和分块不变。"
+                "图片只用来取色，不会保存。",
+    },
+    {
+        "key": "grade_mix", "label": "跟参考图的程度", "kind": "range", "step": 0.05,
+        "hint": "越大越像参考图的用色；0 等于不跟。画面里本来鲜艳的、参考图里没有相近颜色的，会自动少动一些。",
+        "requires": {"grade_ref": ["*"]},
     },
     {
         "key": "partition_mode", "label": "分区方式", "kind": "choice",
@@ -624,6 +640,20 @@ def vectorize_api(body: VectorizeBody):
         "cache": {"phase1": phase_ms == 0.0},
         "params": out["params"],
     }
+
+
+@app.post("/api/stage3/palette")
+async def reference_palette(file: UploadFile = File(...)):
+    """参考图 → 主要的几种颜色（十六进制，从多到少），给 grade_ref 用。图片不保存。"""
+    raw = await file.read()
+    if not raw:
+        raise HTTPException(400, "空文件")
+    if len(raw) > 30 * 1024 * 1024:
+        raise HTTPException(413, "图片超过 30MB")
+    decoded = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
+    if decoded is None:
+        raise HTTPException(400, "无法解码这张图片")
+    return {"colors": grade.read_palette(cv2.cvtColor(decoded, cv2.COLOR_BGR2RGB))}
 
 
 @app.get("/api/stage3/meta")
