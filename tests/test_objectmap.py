@@ -215,3 +215,101 @@ def test_whole_covered_by_its_parts_stays_in_the_tree():
     labels, parent = segment_objects.paint(segment_objects.select(np.stack([whole, left, right]), np.array([0.9, 0.9, 0.9])), (640, 512))
     a, b = int(labels[250, 200]), int(labels[250, 450])
     assert a != b and parent[a] == parent[b] >= int(labels.max()) + 1
+
+
+def test_model_switch_accepts_only_known_names():
+    assert stage3.DEFAULTS["objects_model"] == "mobilesam"
+    assert stage3.parse_params({"preset": "poster", "objects": 1, "objects_model": "FastSAM-X"})["objects_model"] == "fastsam-x"
+    assert stage3.parse_params({"preset": "flat", "objects_model": "yolo"})["objects_model"] == "mobilesam"
+    assert set(objectmap.OB_MODELS) == set(segment_objects.FILES) and "objects_model" in stage3.EXTRACT_KEYS
+
+
+def test_redraw_keeps_objects_apart_and_groups_their_parts():
+    _rgb, objects = _scene_photo()
+    plain = stage3.draw(_extract({"preset": "poster"}))
+    scene = _extract({"preset": "poster", "objects": 1}, objects)
+    out = stage3.draw(scene)
+    assert _hex_at(plain, 230, 210) == _hex_at(plain, 230, 280)
+    assert _hex_at(out, 230, 210) != _hex_at(out, 230, 280)
+    sides = {(item["a"], item["b"]): item["apart"] for item in scene["partition"]["extraction"]["boundaries"]}
+    owner = objectmap.of_regions(scene["partition"]["extraction"], len(scene["partition"]["area"]))
+    assert sides and all(value == 1.0 for (a, b), value in sides.items() if owner[a] != owner[b])
+    assert objectmap.certainty(2, 3, 0.1) > 0.9 and objectmap.certainty(2, 2, 0.9) <= 0.3 and objectmap.certainty(-1, -1, 0.6) == 0.6
+
+
+def _fast_output(boxes, side=32):
+    """造一份 FastSAM 的网络输出：boxes 是 (中心格子 x, y, 半宽格数)，只用步长 8 的那一层；每个框对应一个圆形原型。"""
+    grid = side * 2  # 输入 256 像素：步长 8 的网格是 32，原型是 64
+    named = {}
+    for k, cells in enumerate((side, side // 2, side // 4)):
+        named[f"score{k}"] = np.full((1, cells, cells), -9.0, np.float32)
+        named[f"box{k}"] = np.zeros((64, cells, cells), np.float32)
+        named[f"coef{k}"] = np.zeros((32, cells, cells), np.float32)
+    named["proto"] = np.zeros((32, grid, grid), np.float32)
+    yy, xx = np.mgrid[:grid, :grid]
+    for number, (x, y, half) in enumerate(boxes):
+        named["score0"][0, y, x] = 3.0 - number
+        for edge in range(4):
+            named["box0"][edge * 16 + half, y, x] = 30.0
+        named["coef0"][number, y, x] = 1.0
+        named["proto"][number] = (half * 2 - np.hypot(xx - (2 * x + 1), yy - (2 * y + 1))).clip(-8, 8)
+    return named
+
+
+class _FakeSession:
+    def __init__(self, named):
+        self.named = named
+
+    def get_outputs(self):
+        return [type("Item", (), {"name": name}) for name in self.named]
+
+    def run(self, _names, _inputs):
+        return [value[None] for value in self.named.values()]
+
+
+def test_fastsam_output_is_decoded_into_masks():
+    named = _fast_output([(8, 8, 5), (8, 9, 5), (22, 20, 4)])
+    boxes, scores, coefs = segment_objects._decode(named)
+    assert np.allclose(boxes[0], [28.0, 28.0, 108.0, 108.0], atol=0.1) and len(scores) == 3 and coefs.shape == (3, 32)
+    assert np.all(np.diff(scores[segment_objects._suppress(boxes, scores)]) <= 0)
+    rgb = np.full((256, 256, 3), 200, np.uint8)
+    logits, values, _stats = segment_objects._ask_fastsam(np.kron(rgb, np.ones((4, 4, 1), np.uint8)), _FakeSession(_fast_output([(8, 8, 5)])))
+    assert len(logits) == 1 and values[0] > 0.5
+    ys, xs = np.nonzero(logits[0] > 0)
+    assert abs(xs.mean() - 16.5) < 1.5 and abs(ys.mean() - 16.5) < 1.5
+
+
+def test_masks_cut_off_by_their_own_box_are_spotted():
+    solid = np.zeros((60, 60), bool)
+    solid[10:50, 10:50] = True
+    whole, half = np.zeros((60, 60), bool), np.zeros((60, 60), bool)
+    whole[8:52, 8:52], half[8:52, 8:30] = True, True
+    assert segment_objects._beyond(solid, whole) == 0.0
+    assert segment_objects._beyond(solid, half) == pytest.approx(1.0, abs=0.01)
+
+
+def test_thin_leftover_frame_is_not_an_object():
+    full = np.full((128, 160), -8.0, np.float32)
+    full[2:126, 2:158] = 8.0
+    labels, _parent = segment_objects.paint([{"logit": full, "area": 0.96, "score": 0.9}], (640, 512))
+    assert labels.max() == 0
+
+
+def test_reading_weights_never_runs_code_from_the_file(tmp_path):
+    import os
+    import pickle
+    import zipfile
+
+    import convert_fastsam
+
+    mark = tmp_path / "ran"
+
+    class Trap:
+        def __reduce__(self):
+            return os.system, (f"touch {mark}",)
+
+    path = tmp_path / "weights.pt"
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("archive/data.pkl", pickle.dumps({"model": Trap()}, protocol=2))
+    found = convert_fastsam.read(path)
+    assert not mark.exists() and found.kind() == "system"

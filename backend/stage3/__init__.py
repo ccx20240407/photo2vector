@@ -343,6 +343,7 @@ EXTRACT_KEYS = frozenset(
     | set(TS_DEFAULTS)
     | set(TN_DEFAULTS)
     | set(objectmap.OB_EXTRACT)
+    | {"objects_model"}
 )
 DRAW_KEYS = frozenset(
     {
@@ -928,6 +929,9 @@ def _coerce(key: str, value, fallback):
         if key == "line_mode":
             text = str(value).strip().lower()
             return text if text in LINE_MODES else fallback
+        if key == "objects_model":
+            text = str(value).strip().lower()
+            return text if text in objectmap.OB_MODELS else fallback
         if key == "line_color":
             text = str(value).strip().lower()
             return text if text in LINE_COLORS else fallback

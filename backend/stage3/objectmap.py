@@ -30,7 +30,9 @@ from scipy import ndimage
 # ob_contrast 相邻两个物体的填色至少差这么多（OKLab，0 关闭）。
 OB_EXTRACT = {"objects": 0, "ob_walls": 0, "ob_within": 1.0, "ob_budget": 0.0}
 OB_DRAW = {"ob_lines": 0, "ob_colors": 0, "ob_contrast": 0.0}
-OB_DEFAULTS = {**OB_EXTRACT, **OB_DRAW}
+# objects_model 哪个小模型给标签图（只有 backend/segment_objects.py 看它，这里不用）
+OB_MODELS = ("mobilesam", "fastsam-s", "fastsam-x")
+OB_DEFAULTS = {**OB_EXTRACT, **OB_DRAW, "objects_model": OB_MODELS[0]}
 OB_RANGES = {
     "objects": (0, 1),
     "ob_walls": (0, 1),
