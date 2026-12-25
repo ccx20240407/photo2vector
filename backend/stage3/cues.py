@@ -152,16 +152,20 @@ def odds(found: np.ndarray) -> np.ndarray:
     return 1.0 / (1.0 + np.exp(-z))
 
 
-def mark(boundaries: list, labels: np.ndarray, paint: np.ndarray, base: Fields, ink: np.ndarray | None) -> None:
+def mark(boundaries: list, labels: np.ndarray, paint: np.ndarray, base: Fields, ink: np.ndarray | None) -> dict:
     """在提取信息的边界上记「两侧是两样东西」的把握（原地修改）：apart 为把握，apart_px 为它乘边界的像素对数
-    （几段边界并成一段时可以直接相加）。绘制层的去无边色块和配色用它（palette 的 pal_apart），提取本身不看。"""
+    （几段边界并成一段时可以直接相加）。绘制层的去无边色块和配色用它（palette 的 pal_apart），提取本身不看。
+    返回累计量本身（node、pairs、edge，edge 末列是贴边色差 × 边界长度），重绘概括（redraw.py）接着合并时用。"""
     found = table(labels, base, ink)
-    p = odds(features(found, steps(found, labels, paint)))
+    step = steps(found, labels, paint)
+    p = odds(features(found, step))
     known = {(int(a), int(b)): (float(v), float(n)) for (a, b), v, n in zip(found.pairs, p, found.edge[:, 0])}
     for item in boundaries:
         value, length = known.get((min(int(item["a"]), int(item["b"])), max(int(item["a"]), int(item["b"]))), (0.0, 0.0))
         item["apart"] = round(value, 4)
         item["apart_px"] = value * float(item.get("edge_px", length))
+    return {"node": found.node.astype(np.float32), "pairs": found.pairs.astype(np.int32),
+            "edge": np.column_stack([found.edge, step * found.edge[:, 0]]).astype(np.float32)}
 
 
 class Tracker:

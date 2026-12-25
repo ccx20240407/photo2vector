@@ -150,6 +150,8 @@ TS_RANGES = {
 }
 TS_INTS = {"ts_blur_iters", "ts_zones", "ts_max_regions", "ts_shade_reserve", "ts_snap", "ts_total"}
 ILLUSTRATION_TONE_VERSION = 7
+# 三个插画预设用同一套提取：同一份场景可以在它们之间直接重画
+ILLUSTRATION_PRESETS = frozenset({"illustration", "flat", "poster"})
 
 # 综合线索「是两样东西」的把握（cues.odds）从 _CUE_DOUBT 起色差开始加，到 _CUE_SURE 加满、去色带也不并
 _CUE_DOUBT, _CUE_SURE = 0.45, 0.80
@@ -184,7 +186,7 @@ def build(
     plab = lab if paint_lab is None else np.ascontiguousarray(paint_lab, dtype=np.float32)
     praw = raw if paint_lab is None else paint_raw
     # 一：分析图
-    illustration_style = params.get("preset") in {"illustration", "flat"}
+    illustration_style = params.get("preset") in ILLUSTRATION_PRESETS
     analysis_lab = lab
     diffuse_strength = float(opts["ts_diffuse_strength"])
     if illustration_style and diffuse_strength > 0:
@@ -304,7 +306,7 @@ def build(
         carve_opts = {**opts, "dt_budget": first, "dt_budget2": min(int(opts["dt_budget2"]), room - first)}
     final, colors, kinds, parents, levels_of, layers = detail.carve(final, colors, lab, raw, saliency, kinds, parents, levels_of, carve_opts, dams,
                                                                     paint=paint)
-    if params.get("preset") in {"illustration", "flat"} and detail.enabled(carve_opts):
+    if illustration_style and detail.enabled(carve_opts):
         source = np.asarray(praw, np.float32) if praw is not None else plab
         if source.shape[:2] != final.shape:
             source = cv2.resize(source, (width, height), interpolation=cv2.INTER_AREA)
@@ -338,7 +340,7 @@ def build(
     mark_support(extraction["boundaries"], final, plab if praw is None else np.asarray(praw, np.float32), ink, weak_edges)
     # 每条边界两侧是不是两样东西（绘制层的 pal_apart 用它，提取本身不看）
     if clues is not None:
-        cues.mark(extraction["boundaries"], final, plab, clues, ink)
+        extraction["cues"] = cues.mark(extraction["boundaries"], final, plab, clues, ink)
     # 每个区域的纹理强度（与合并时的纹理判据同一取法，归一到 [0, 1]）：绘制层的去无边色块按它放宽纹理区的碎块（pal_tex），提取本身不看
     mark_texture(extraction["regions"], final, tex_field, opts)
     if texture.enabled(opts):

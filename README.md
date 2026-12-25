@@ -54,17 +54,20 @@ npm run dev      # 開發伺服器，/api 代理到 127.0.0.1:8765，需先啟�
 npm run build    # 產出 web/dist
 ```
 
-## 三種預設
+## 四種預設
 
-階段三有三套成套的參數，用 `preset` 選擇（工作台的階段三面板頂部可以直接選；也可經接口參數或指標腳本的 `--stage3 preset=...` 使用）：
+階段三有四套成套的參數，用 `preset` 選擇（工作台的階段三面板頂部可以直接選；也可經接口參數或指標腳本的 `--stage3 preset=...` 使用）：
 
 - `faithful`（默認）：色塊盡量忠於照片。
 - `illustration`（勾線平塗）使用色調分離分區，再按色系與明度設計配色。相鄰近色面會合併，有邊緣證據的色塊交界可以描線。
 - `flat`：無線平塗。分區和配色與 `illustration` 完全相同，只是不描線；同一份提取結果可以在兩者之間直接重畫。沒有線遮住邊界，適合主體乾淨、顏色分明的圖（潮玩、藍磚、墨線卡通），紋理多的圖會露出碎塊。
+- `poster`：概括平塗，最接近矢量插畫。以無線平塗為底稿再畫一遍：碎塊併成大塊，每樣東西最多一個底色加一塊陰影，輪廓按直線、尖角和長弧重畫。塊數、錨點約為底稿的一半（加了重點區域時約六成，框裡的細節概括得輕）。
+
+後三種（插畫預設）的提取完全相同，同一份場景可以在它們之間直接重畫；總色數都低於 24，重點區域裡的顏色也算在內。`poster` 的主要控制是「概括程度」（`gen_level`，0 就是底稿，越大塊越少）、「明暗檔數」（`gen_tones`）和「規整輪廓」（`geo_fit`），這三個在另外兩個插畫預設裡也能用。
 
 在工作台選「勾線平塗」或「無線平塗」後可勾選「照片細節檔」（`photo_detail=1`）。它對輕度保邊的原圖做率失真分區，增加可編輯色面以保留人物五官和明暗，代價是更多節點與顏色。普通勾線平塗的進階選項「連續光照漸變組數」（`gradients=2`）可把天空、桌面等表面改用兩端顏色可編輯的 SVG 漸變。相對固有色與光照層可以另行匯出。[操作與圖像對照](docs/research/intrinsic/README.md)
 
-三者都使用共享邊界弧和幾何規整。已知限制：以暗色為主、靠明暗立形的畫面（如騎士樣張）和人物多、紋理多的複雜場景（如沙發女孩樣張）在 `illustration` 和 `flat` 下主體會塌或讀不出來，原因和計劃見 `docs/ROADMAP.md`。
+四種都使用共享邊界弧和幾何規整。已知限制：以暗色為主、靠明暗立形的畫面（如騎士樣張）和人物多、紋理多的複雜場景（如沙發女孩樣張）在插畫預設下主體會塌或讀不出來，原因和計劃見 `docs/ROADMAP.md`。
 
 ## 重點區域（框選放大）
 
@@ -84,8 +87,8 @@ npm run build    # 產出 web/dist
 
 階段三分成兩個入口：
 
-- 提取（`stage3.extract`）會測量顯著度與階段二筆畫，取出色塊和邊界。`faithful` 使用率失真分區（`rd`）。兩個平塗預設使用色調分離分區（`tone`），先把平滑後的圖按色階切成細塊，再合併相鄰近色；判斷相鄰兩塊是不是同一樣東西時，除了顏色還看色相、紋理、線稿和邊界（`backend/stage3/cues.py`）。`material` 可手動啟用固有色分區，`auto` 會在 `material` 與 `tone` 之間選擇。`partition_mode`、`rd_*`、`mt_*`、`ts_*` 等參數都屬於提取層。
-- 繪製（`stage3.draw`）：按風格把畫面信息畫成 SVG，包括配色（`palette_mode`、`pal_*`）、幾何規整（`geometry_mode`、`geo_*`、`shape_fit_tol`）、描線（`line_mode`、`line_*`、`solid_line_gate`、`line_color_mode`）和顯示開關（`show_*`）。
+- 提取（`stage3.extract`）會測量顯著度與階段二筆畫，取出色塊和邊界。`faithful` 使用率失真分區（`rd`）。三個插畫預設使用色調分離分區（`tone`），先把平滑後的圖按色階切成細塊，再合併相鄰近色；判斷相鄰兩塊是不是同一樣東西時，除了顏色還看色相、紋理、線稿和邊界（`backend/stage3/cues.py`）。`material` 可手動啟用固有色分區，`auto` 會在 `material` 與 `tone` 之間選擇。`partition_mode`、`rd_*`、`mt_*`、`ts_*` 等參數都屬於提取層。
+- 繪製（`stage3.draw`）：按風格把畫面信息畫成 SVG，包括重繪概括（`gen_*`，`backend/stage3/redraw.py`）、配色（`palette_mode`、`pal_*`）、幾何規整（`geometry_mode`、`geo_*`、`shape_fit_tol`）、描線（`line_mode`、`line_*`、`solid_line_gate`、`line_color_mode`）和顯示開關（`show_*`）。
 
 `stage3.illustrate` 仍然可用，等於 `draw(extract(...))`，輸出與拆分前逐位相同。同一個提取結果（scene）可以用不同的繪製參數反復重畫，不必重算提取；重畫約為完整運行的三分之一時間。`stage3.EXTRACT_KEYS` 與 `stage3.DRAW_KEYS` 列出兩層各自的參數；`draw` 收到提取層參數（包括 `preset`）會報錯。
 
@@ -114,7 +117,7 @@ scene 可以用 `stage3.save_scene(scene, path)` 存成單個壓縮的 `.npz` �
 .venv/bin/python backend/run_stage3_benchmark.py   # 階段三
 ```
 
-- 階段三基準對四張內置樣張分別用 `faithful` 與 `illustration` 兩個預設各跑一次，並用 `backend/metrics` 的真實指標設固定門檻（不讀快照）：SVG 結構、色塊之間不露出托底、主體沒有塌成大塊（最大壞塊、壞像素占比）、色塊邊界召回與精確率、色塊數與錨點上限（`faithful` 色塊數 ≤ 60，`illustration` ≤ 140）、內部預覽與 SVG 一致；`illustration` 另查填色數 ≤ 26、明度檔數、假輪廓長度、線寬至多兩種、陰影邊不描線。門檻與現值的對照寫在腳本開頭。對比圖為「原圖 | faithful | illustration | ΔE 熱圖」。調試時可設 `P2V_BENCH_STAGE3='{"partition_mode":"legacy"}'` 疊加參數，確認門檻會在壞輸出上失敗。
+- 階段三基準對四張內置樣張分別用 `faithful` 與 `illustration` 兩個預設各跑一次，並用 `backend/metrics` 的真實指標設固定門檻（不讀快照）：SVG 結構、色塊之間不露出托底、主體沒有塌成大塊（最大壞塊、壞像素占比）、色塊邊界召回與精確率、色塊數與錨點上限（`faithful` 色塊數 ≤ 60，`illustration` ≤ 160）、內部預覽與 SVG 一致；`illustration` 另查填色數 ≤ 23、明度檔數、假輪廓長度、線寬至多兩種、陰影邊不描線。門檻與現值的對照寫在腳本開頭。對比圖為「原圖 | faithful | illustration | ΔE 熱圖」。調試時可設 `P2V_BENCH_STAGE3='{"partition_mode":"legacy"}'` 疊加參數，確認門檻會在壞輸出上失敗。
 - 耗時門檻與機器有關，默認只印警告；設 `P2V_STRICT_TIMING=1` 才會讓它們導致失敗。
 - 對比圖的標題用中文；找不到中日韓字體（macOS 內置字體、WenQuanYi、Noto Sans CJK）時自動改用英文標題。
 
@@ -132,6 +135,7 @@ scene 可以用 `stage3.save_scene(scene, path)` 存成單個壓縮的 `.npz` �
 .venv/bin/python backend/run_metrics.py --set all --compare docs/metrics/current.json   # 與最近一次合入後的結果對比
 .venv/bin/python backend/run_metrics.py --set all --stage3 preset=illustration --overview   # 用插畫預設跑全部樣張
 .venv/bin/python backend/run_metrics.py --set all --stage3 preset=flat --focus --overview   # 用清單裡手標的框做重點區域
+.venv/bin/python backend/run_metrics.py --set all --stage3 preset=poster --focus --overview # 概括平塗
 ```
 
 ## 目錄結構

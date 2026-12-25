@@ -13,6 +13,7 @@ from color_space import srgb_to_oklab
 from stage3 import arcs as arc_geometry
 from stage3 import autoselect, surface_gradient
 from stage3 import detail as detail_layer
+from stage3 import redraw
 from stage3 import focus as focus_layer
 from stage3.edge_routing import dam_polylines, measure, select, stroke_hex
 from stage3.focus import FOCUS_DEFAULTS, FOCUS_INTS, FOCUS_RANGES
@@ -37,7 +38,7 @@ from stage3.tone import TN_DEFAULTS, TN_RANGES
 from stage3.tidy import TIDY_DEFAULTS, TIDY_INTS, TIDY_RANGES
 from stage3.tidy import key as tidy_key
 from stage3.tidy import support_for
-from stage3.tonesplit import ILLUSTRATION_TONE_VERSION, TS_DEFAULTS, TS_INTS, TS_RANGES
+from stage3.tonesplit import ILLUSTRATION_PRESETS, ILLUSTRATION_TONE_VERSION, TS_DEFAULTS, TS_INTS, TS_RANGES
 from stage3.tonesplit import build as build_tone
 from stage3.tidy import tidy as tidy_partition
 
@@ -66,6 +67,10 @@ DEFAULTS = {
     # 全局对齐：近水平、近竖直、近平行的长直线对齐
     "geo_align": True,
     "geo_curved": False,
+    # 轮廓拟合用哪一套：0 = 逐段接弧（regularize.py）；1 = 先搭骨架再判角（S-1，contour.py）：直的画直，尖角留住
+    "geo_fit": 0,
+    # 新拟合的偏离容差占概括尺度的比例：越大，直线和弧越敢离开原来的边界，形状越简单
+    "geo_ease": 0.8,
     # 按证据整理边界（D-3′，只在 geometry_mode="arcs" 时起作用）：没有真实边缘支持的边界大胆概括，参数见 stage3/tidy.py；
     # tidy_scale=0（默认）关闭，输出与之前逐位相同
     **TIDY_DEFAULTS,
@@ -85,6 +90,8 @@ DEFAULTS = {
     # 重点区域（F-3）画不画：场景里带了局部放大的窗口（见 stage3/focus.py、backend/closeup.py）时，1 = 画（默认），0 = 只画全图；
     # 场景里没有窗口时不起作用，输出与之前逐位相同
     **FOCUS_DEFAULTS,
+    # 重绘概括（S-2，见 stage3/redraw.py）：以分区为底稿再合并成大块；gen_level=0（默认）关闭，与之前逐位相同
+    **redraw.GEN_DEFAULTS,
     # 可选照片细节档：用轻度保边的原图分出较多的真实色面。
     "photo_detail": 0,
     # 预设：成套的参数，见 PRESETS；显式给出的参数优先于预设。
@@ -92,7 +99,9 @@ DEFAULTS = {
 }
 
 # faithful：忠于照片的色块（当前默认）。illustration：色调分离分区 + 配色设计 + 共享弧描线，扁平插画（勾线平涂）的整套配置。
-# flat：无线平涂。提取层与 illustration 完全相同（同一份场景可以在两者之间直接重画），绘制层不描线。
+# flat：无线平涂。提取层与 illustration 完全相同（同一份场景可以在它们之间直接重画），绘制层不描线。
+# poster：概括平涂。以无线平涂为底稿再画一遍（S-1、S-2）：合并成大块、每样东西少档明暗（redraw.py），轮廓按直线、尖角、长弧重画
+# （contour.py）。只改绘制层，提取完全相同。
 # T-4 起两个预设用色调分离分区（15 张样张色差都优于固有色分区）；固有色分区和按图自动选择（auto）仍可手动选。
 _ILLUSTRATION = {"partition_mode": "tone", "palette_mode": "design", "line_mode": "outline", "line_color": "auto",
                  # 色调分离的细区域最多 175 块（合并按代价，主体、压线的难并）：最碎的几张（潮玩的迷彩、沙发、豹头骨）先在提取时收一些
@@ -110,16 +119,21 @@ _ILLUSTRATION = {"partition_mode": "tone", "palette_mode": "design", "line_mode"
                  "tn_strength": 1.0,
                  # 线稿闭合分区（E-7）：被线稿围住的区域即使颜色相近也切开，参数见 stage3/linecells.py
                  "lc_ball": 14.0,
+                 # 总色数低于 24：大色块最多 18 种，细节另开的最多再加 5 种
+                 "pal_colors": 18, "pal_detail_colors": 5,
                  # 平滑处并色（T-3，绘制层）：缓渐变上没有真实边缘的色带、小杂斑并成一块，参数见 stage3/palette.py 的 fuse；
                  # 只对记了边缘支持的分区（色调分离）起作用。0.09（T-4，看图定）：0.07、0.085 时蓝砖、潮玩的块数过不了门槛，
                  # 0.095 起海滩出现大块坏色、霓虹跑车的色差多 4 个百分点
                  "pal_fuse": 0.09,
                  # 纹理区的分界与碎块（T-4，绘制层）：厚涂的笔触、碎石里的小块不单独画，见 stage3/palette.py 的 pal_tex
                  "pal_tex": 1.0}
+_FLAT = {**_ILLUSTRATION, "line_mode": "strokes", "line_color_mode": "none"}
 PRESETS = {
     "faithful": {},
     "illustration": dict(_ILLUSTRATION),
-    "flat": {**_ILLUSTRATION, "line_mode": "strokes", "line_color_mode": "none"},
+    "flat": dict(_FLAT),
+    # 块大、颜色少，色味一偏就很显眼：配色多一条色味界限；暗的、灰的颜色照原样，不往彩色提
+    "poster": {**_FLAT, "gen_level": 0.35, "geo_fit": 1, "pal_tint": 0.03, "pal_chroma_floor": 0.02, "tidy_rim": 1.5},
 }
 
 # 两个插画预设共用提取；无线继续由 line_color_mode 隐藏笔画。
@@ -143,6 +157,8 @@ _RANGES = {
     "albedo_group": (0.10, 0.50),
     "shade_threshold": (0.06, 0.30),
     "geo_scale": (0.0, 16.0),
+    "geo_fit": (0, 1),
+    "geo_ease": (0.1, 2.0),
     "gradients": (0, 8),
     "photo_detail": (0, 1),
     "rd_regions": (2, 2000),
@@ -210,10 +226,11 @@ _RANGES = {
     **PAL_RANGES,
     **OUTLINE_RANGES,
     **TIDY_RANGES,
+    **redraw.GEN_RANGES,
 }
 
 _INTS = {"photo_detail", "palette_k", "rd_regions", "rd_palette", "rd_seeds", "rd_refine", "rd_min_regions",
-         "shade_levels", "mt_seed_regions", "mt_min_regions", "mt_max_regions", "mt_max_shapes", "mt_refine", *PAL_INTS, *TIDY_INTS, *DT_INTS, *TS_INTS, *FOCUS_INTS, "detail_level", "gradients"}
+         "shade_levels", "mt_seed_regions", "mt_min_regions", "mt_max_regions", "mt_max_shapes", "mt_refine", *PAL_INTS, *TIDY_INTS, *DT_INTS, *TS_INTS, *FOCUS_INTS, *redraw.GEN_INTS, "detail_level", "gradients", "geo_fit"}
 
 _LOCK = threading.Lock()
 _SALIENCY: OrderedDict[tuple, np.ndarray] = OrderedDict()
@@ -233,7 +250,8 @@ def parse_params(raw: dict | None) -> dict:
         preset = DEFAULTS["preset"]
     params = dict(DEFAULTS)
     params.update(PRESETS[preset])
-    photo_detail = preset in {"illustration", "flat"} and _coerce(
+    # 照片细节档要更多的色面，概括平涂要更少，两者不同时开
+    photo_detail = preset in ILLUSTRATION_PRESETS - {"poster"} and _coerce(
         "photo_detail", raw.get("photo_detail", params["photo_detail"]), params["photo_detail"]
     )
     if photo_detail:
@@ -311,12 +329,13 @@ EXTRACT_KEYS = frozenset(
 DRAW_KEYS = frozenset(
     {
         "shape_fit_tol", "solid_line_gate", "line_color_mode", "show_bg_shapes", "show_fg_shapes", "show_strokes",
-        "geometry_mode", "geo_scale", "geo_align", "geo_curved", "detail_level", "gradients",
+        "geometry_mode", "geo_scale", "geo_align", "geo_curved", "geo_fit", "geo_ease", "detail_level", "gradients",
     }
     | set(FOCUS_DEFAULTS)
     | set(PAL_DEFAULTS)
     | set(OUTLINE_DEFAULTS)
     | set(TIDY_DEFAULTS)
+    | set(redraw.GEN_DEFAULTS)
 )
 
 
@@ -404,12 +423,17 @@ def draw_params(scene: dict, params: dict | None = None) -> dict:
     bad = sorted(key for key in given if key in EXTRACT_KEYS or key == "preset")
     if bad:
         raise ValueError("draw 只接受绘制层参数，这些是提取层参数（要改请重新 extract）：" + ", ".join(bad))
-    return parse_params({"photo_detail": 0, "geo_curved": False, "gradients": 0, **scene["params"], **given})
+    return parse_params({"photo_detail": 0, "geo_curved": False, "gradients": 0, "geo_fit": 0, "gen_level": 0.0, **scene["params"], **given})
 
 
 def _styled(scene: dict, user: dict) -> tuple[dict, dict | None]:
     """细节层按层级取舍（叠纸：去掉的细节并回父区域，露出父区域的颜色），再配色。返回 (分区, 配色设计)。"""
-    return design_palette(detail_layer.at_level(scene["partition"], int(user["detail_level"])), user)
+    partition = detail_layer.at_level(scene["partition"], int(user["detail_level"]))
+    if float(user["gen_level"]) > 0:
+        partition = redraw.generalise(partition, scene["partition"], scene["lab"], user)
+        # 合并归重绘管：配色里的「平滑处并色」只看边缘支持，会把浅色的手并进浅色的天空。留一个极小值，同色相邻的照旧并成一块
+        user = {**user, "pal_fuse": min(float(user["pal_fuse"]), 1e-6)}
+    return design_palette(partition, user)
 
 
 def _layers(scene: dict, user: dict, partition: dict, token: str | None = None) -> dict:
@@ -460,7 +484,8 @@ def _focus_layers(scene: dict, user: dict, partition: dict, windows: list[dict])
         params = {key: user[key] for key in DRAW_KEYS}
         width = focus_layer.line_width(float(user["line_width"]), item, size)
         params.update({"line_width": min(OUTLINE_RANGES["line_width"][1], width), "geometry_mode": "arcs", "gradients": 0,
-                       "line_small": max(float(user["line_small"]), focus_layer.LINE_SMALL)})
+                       "line_small": max(float(user["line_small"]), focus_layer.LINE_SMALL),
+                       "gen_level": redraw.FOCUS * float(user["gen_level"])})
         params = draw_params(item["scene"], params)
         parts.append((params, _styled(item["scene"], params)[0]))
     # 接缝按配好色的结果求；局部处处不更好的窗口不用
@@ -475,7 +500,7 @@ def _focus_layers(scene: dict, user: dict, partition: dict, windows: list[dict])
     ramps = {shape["fill"]: {key: shape[key] for key in ("gradient_id", "gradient")} for shape in out["shapes"] if "gradient" in shape}
     shapes, strokes, notes = list(out["shapes"]), [], []
     for index, (item, params, part) in enumerate(used):
-        cut, faced = canvas.align(item, focus_layer.cut_local(part, item))
+        cut, faced = canvas.align(item, focus_layer.cut_local(part, item), float(user["gen_level"]) > 0)
         layer = _layers(item["scene"], params, cut, focus_layer.digest(cut))
         placed = focus_layer.place_shapes(layer["shapes"], item, size, f"focus-{index + 1}", len(shapes))
         # 跨过接缝的面在全图里是渐变的，局部这一半用同一个渐变
@@ -486,6 +511,11 @@ def _focus_layers(scene: dict, user: dict, partition: dict, windows: list[dict])
             out["ms"][key] += value
         notes.append({"box": [round(v, 4) for v in item["box"]], "zoom": round(float(item["zoom"]), 2), "shapes": len(placed),
                       "share": round(float(item["mask"].mean()), 4), "gain": round(item["gain"], 4), "index": item["index"]})
+    if user["palette_mode"] == "design":
+        # 窗口里对不上全图的颜色会另开：整幅画的总色数再收一次
+        moved = canvas.limit(int(user["pal_colors"]) + int(user["pal_detail_colors"]), masks)
+        shapes = [{**shape, "fill": moved.get(shape["fill"], shape["fill"])} for shape in shapes]
+        out["ground"] = moved.get(out["ground"], out["ground"])
     strokes = focus_layer.keep_outside(out["strokes"], masks, size) + strokes
     strokes.sort(key=lambda stroke: stroke["paint_tier"] == "primary")  # 内部线在下、轮廓线在上
     for index, stroke in enumerate(strokes):
@@ -667,7 +697,7 @@ def _routing(paths, lab, saliency, display_size, source_key: str | tuple[str, st
 def _partition_key(params: dict) -> tuple:
     extra = tuple(round(float(params[key]), 5) for key in (*MT_DEFAULTS, *TN_DEFAULTS)) if params["partition_mode"] == "material" else ()
     if params["partition_mode"] in ("tone", "auto"):
-        extra = (ILLUSTRATION_TONE_VERSION if params["preset"] in {"illustration", "flat"} else 0,
+        extra = (ILLUSTRATION_TONE_VERSION if params["preset"] in ILLUSTRATION_PRESETS else 0,
                  *(round(float(params[key]), 5) for key in (*MT_DEFAULTS, *TN_DEFAULTS, *TS_DEFAULTS)))
     return (
         params["partition_mode"],
@@ -763,6 +793,9 @@ def _geometry(partition, params, display_size, source_key: str, paths_key: str, 
         round(float(params["geo_scale"]), 3),
         bool(params["geo_align"]),
         bool(params["geo_curved"]),
+        int(params["geo_fit"]),
+        round(float(params["geo_ease"]), 3),
+        *redraw.key(params),
         *tidy_key(params),
     )
     if source_key and paths_key:
@@ -772,11 +805,12 @@ def _geometry(partition, params, display_size, source_key: str, paths_key: str, 
                 _GEOM.move_to_end(key)
                 return (*found, True)
     if params["geometry_mode"] == "arcs":
-        options = {"geo_scale": float(params["geo_scale"]), "geo_align": bool(params["geo_align"]),
+        options = {"geo_scale": float(params["geo_scale"]) * redraw.stretch(params), "geo_align": bool(params["geo_align"]),
                    "arc_tuck_simplify": bool(params["tidy_hidden"]), "geo_thin": float(params["tidy_fit_thin"]),
                    # 整理过的标签图交汇处常有近乎相切的弧：交叉检查按导出时取整后的坐标做（未整理时保持旧行为，输出逐位不变）
                    "geo_round_check": float(params["tidy_scale"]) > 0,
-                   "geo_curved": bool(params["geo_curved"]),
+                   "geo_curved": bool(params["geo_curved"]), "geo_fit": int(params["geo_fit"]),
+                   "geo_ease": float(params["geo_ease"]),
                    "arc_tuck_only": partition.get("below") is not None}
         if float(params["tidy_boost"]) > 0 and lab is not None:
             # 按证据放宽概括尺度：每段弧每个角点的边缘支持度（见 stage3/tidy.py）
@@ -798,14 +832,15 @@ def _geometry(partition, params, display_size, source_key: str, paths_key: str, 
 def _tidy(partition, lab, params, display_size, source_key: str, paths_key: str, work_size: tuple[int, int], raw: bool, measured=None):
     if float(params["tidy_scale"]) <= 0 or int(params["tidy_iters"]) <= 0:
         return partition, None
-    key = (source_key, paths_key, work_size, raw, display_size, *_partition_key(params), *palette_key(params), int(params["detail_level"]), *tidy_key(params))
+    key = (source_key, paths_key, work_size, raw, display_size, *_partition_key(params), *palette_key(params), int(params["detail_level"]), *tidy_key(params),
+           *redraw.key(params))
     if source_key and paths_key:
         with _LOCK:
             found = _TIDY.get(key)
             if found is not None:
                 _TIDY.move_to_end(key)
                 return found
-    found = tidy_partition(partition, lab, params, display_size, measured)
+    found = tidy_partition(partition, lab, {**params, "tidy_scale": float(params["tidy_scale"]) * redraw.stretch(params)}, display_size, measured)
     if source_key and paths_key:
         with _LOCK:
             _TIDY[key] = found
