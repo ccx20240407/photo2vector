@@ -69,6 +69,10 @@ from stage3.objectmap import of_regions as object_ids
 # pal_tex 去无边色块在纹理区放宽（T-4）：两侧都是纹理时，边界要几乎整条有支持（_FUSE_TEX_SUPPORT）才算轮廓；
 #   纹理里的碎块面积门槛和代价预算乘 1 + pal_tex × 纹理强度，周边的边缘支持不再加重代价
 #   （厚涂的笔触、毛毡、碎石里的小块处处「有边」，但那是纹理，不是轮廓）；0 关闭。只对记了纹理强度的分区（色调分离）起作用。
+# pal_apart 两样东西不配成同色（C-1）：提取有这么大的把握认为边界两侧是两样东西（边界上的 apart，见 stage3/cues.py）时，
+#   去无边色块不并它们，配色后也要看得出差别；0 关闭。只对记了 apart 的分区（开了综合线索的色调分离）起作用。
+# pal_tint 配色后色味最多偏多少（a、b 平面上的距离；0 关闭）：色相角的界限（pal_hue_tol）对淡的、暗的颜色几乎不起作用，
+#   米色的地会配成浅蓝、深褐的头发会配成墨绿。重绘（S-2）用：块大、颜色少，这种错一眼就看得到。
 PAL_DEFAULTS = {
     "palette_mode": "off",
     "pal_families": 6,
@@ -102,6 +106,8 @@ PAL_DEFAULTS = {
     "pal_swaps": 10,
     "pal_fuse": 0.0,
     "pal_tex": 0.0,
+    "pal_apart": 0.0,
+    "pal_tint": 0.0,
 }
 
 PAL_RANGES = {
@@ -134,6 +140,8 @@ PAL_RANGES = {
     "pal_swaps": (0, 100),
     "pal_fuse": (0.0, 0.3),
     "pal_tex": (0.0, 20.0),
+    "pal_apart": (0.0, 1.0),
+    "pal_tint": (0.0, 0.5),
 }
 PAL_INTS = {"pal_families", "pal_steps", "pal_colors", "pal_budget", "pal_detail_colors", "pal_accents", "pal_refine", "pal_swaps"}
 PAL_MODES = {"off", "design"}
@@ -169,6 +177,7 @@ _DET_DIR = 0.02  # 提取时明度差超过它的细节，配色后明暗方向�
 _ADJ_LEN = 0.005  # 相邻两块的公共边界至少这么长（占对角线）才要求配色后保住差别（pal_adj_de）
 _ADJ_FLOOR = 0.025  # 相邻两块配色后的色差至少保住这么多（比提取时还小的除外）
 _ADJ_VISIBLE, _ADJ_GONE = 0.035, 0.015  # 统计用：提取色差不小于前者、配色后小于后者的相邻对算「边界消失」
+_APART_DE = 0.02  # 两样东西（pal_apart）的提取色差至少这么大，才要求配色后分得清：再小就本来看不出差别
 _ADJ_SAL = 0.5  # 主要差在明暗的相邻两块，有线稿隔开、且至少一侧主体度不低于它，才按 pal_adj_de 算分得清
 _ADJ_REUSE = 0.01  # 拆开相邻两块时，复用的档离区域的颜色最多比原来远这么多，否则自成一档
 _ADJ_LOSS = 0.1  # 相邻一对的权重 = 较轻一块的权重 × 它（决定 _keep_contrast 先处理哪一对、统计「仍分得清」的比例）
@@ -184,7 +193,7 @@ _UNIFY_DE = 0.04  # 同色化（_unify）改配后离区域的颜色最多这么
 def key(params: dict) -> tuple:
     """缓存键：配色参数。"""
     if params.get("palette_mode", "off") != "design":
-        return ("off", round(float(params.get("pal_fuse", 0.0)), 5), round(float(params.get("pal_tex", 0.0)), 5))
+        return ("off", *(round(float(params.get(name, 0.0)), 5) for name in ("pal_fuse", "pal_tex", "pal_apart")))
     # 做了去无边色块又不描轮廓线时，材质边两侧同色的也并（见 design 里的 cross）：结果取决于描不描轮廓线，要进缓存键，
     # 否则同一张图在勾线平涂与无线平涂之间切换会拿到对方的配色结果
     cross = float(params.get("pal_fuse", 0.0)) > 0 and params.get("line_mode") != "outline"
@@ -196,7 +205,7 @@ def key(params: dict) -> tuple:
 def design(partition: dict, params: dict) -> tuple[dict, dict | None]:
     """返回 (重新上色的分区, palette_design)。palette_mode=off 时原样返回分区和 None。不修改传入的分区。"""
     opts = {**PAL_DEFAULTS, **{name: params[name] for name in PAL_DEFAULTS if name in params}}
-    partition = fuse(partition, float(opts["pal_fuse"]), float(opts["pal_tex"]))
+    partition = fuse(partition, float(opts["pal_fuse"]), float(opts["pal_tex"]), float(opts["pal_apart"]))
     if opts["palette_mode"] != "design":
         return partition, None
     started = time.perf_counter()
@@ -286,6 +295,14 @@ def design(partition: dict, params: dict) -> tuple[dict, dict | None]:
         if kind != "shadow" and alive[a] and alive[b] and length >= _KEEP_LEN * diag
         and _de(color[a], color[b]) >= float(opts["pal_keep_de"])
     ]
+    parted = _parted(extraction, float(opts["pal_apart"]))
+    listed = {(min(a, b), max(a, b)) for a, b, _length in conflicts}
+    conflicts += [
+        (a, b, length)
+        for a, b, _kind, length in pairs
+        if (min(a, b), max(a, b)) in parted and (min(a, b), max(a, b)) not in listed
+        and alive[a] and alive[b] and length >= _ADJ_LEN * diag and _de(color[a], color[b]) >= _APART_DE
+    ]
     # 相邻、提取时分得清的两块：配色后要保住差别（见 _Keeps）；上面的 conflicts 也在其中（至少不许同色）
     # 线稿隔开的不同材质（主体上的）：主要差在明暗也算分得清
     lined = frozenset(
@@ -293,7 +310,7 @@ def design(partition: dict, params: dict) -> tuple[dict, dict | None]:
         for item in (extraction["boundaries"] if extraction is not None else ())
         if item.get("lined") and item["type"] == "material" and max(sal[int(item["a"])], sal[int(item["b"])]) >= _ADJ_SAL
     )
-    keeps = _Keeps(color, weight, pairs, conflicts, alive & ~cool, diag, opts, is_shade, parent, lined)
+    keeps = _Keeps(color, weight, pairs, conflicts, alive & ~cool, diag, opts, is_shade, parent, lined, parted)
     for entry in entries:
         _finish(entry, opts)
     _repair(entries, entry_of, color, weight, lit & ~accent & ~cool, faithful, opts)
@@ -399,7 +416,8 @@ def design(partition: dict, params: dict) -> tuple[dict, dict | None]:
     if int(opts["pal_refine"]) > 0:
         _refine(entries, entry_of, color, share, weight, movable, faithful, keeps, family, fam_group, opts, related, linked, tags)
         # 重新分配只看色差，面积很小的白、灰可能被配进别的类别：这样的区域改配到最近的同类、明度在界内的颜色，没有就自成一种
-        _rescue(entries, entry_of, color, weight, movable & ~is_shade, faithful, _detail_cap(hard, opts), tags)
+        _rescue(entries, entry_of, color, weight, movable & ~is_shade, faithful, _detail_cap(hard, opts), tags,
+                keeps if float(params.get("gen_level", 0.0)) > 0 else None)
         # 救回自成的颜色可能又多出明度档：再收一次，不破坏已经满足的保真、阴影关系和相邻的对比
         _cap_levels(entries, entry_of, steps_cap, tags.key, held)
     # 相邻、提取色几乎相同的两块不因配色多出一条边界
@@ -422,6 +440,8 @@ def design(partition: dict, params: dict) -> tuple[dict, dict | None]:
             # 重新分配会把同色化并好的相邻两块再分开：再同色化一次（细节、父区域照样要满足关系）
             _unify(entries, entry_of, color, weight, pairs, alive, faithful, float(opts["pal_keep_de"]), is_shade, parent, keeps,
                    lambda i, lab: related(i, lab) and ordered(i, lab))
+    if float(params.get("gen_level", 0.0)) > 0:
+        _true_up(entries, entry_of, color, share, movable, faithful, keeps)
     fill = color.astype(np.float32)
     for i in np.where(alive)[0]:
         fill[i] = entries[entry_of[i]]["lab"]
@@ -716,18 +736,19 @@ def _gamut(lab: np.ndarray) -> np.ndarray:
 
 
 class _Fidelity:
-    """配色保真：区域 i 配到颜色 lab 后是否仍认得出是它自己的颜色。四条界限（都对提取色量）：
+    """配色保真：区域 i 配到颜色 lab 后是否仍认得出是它自己的颜色。界限（都对提取色量）：
     - 类别：中性 / 彩色不互换，色度以 pal_neutral 为界（与色系划分同一判据）；
     - 明度：|ΔL| ≤ pal_fid_l · s；
     - 色差：OKLab ΔE ≤ pal_fid_de · s；
     - 色相：提取色度 ≥ _HUE_STAT_C 的，色相差 ≤ pal_hue_tol · s、色度不低于一半；所有区域的 ΔH ≤ _FID_DH 倍色差界限；
       阴影块以所属材质的色相为准；
-    - 色度：提取色度 ≥ _HUE_STAT_C 的，色度最多掉 pal_fid_c（比例；鲜艳的红不许变成发灰的褐）。
-    s 是区域的容差系数（乘在明度、色差、色相三条界限上）：面积小于 _FID_SMALL 画布时随面积线性放宽到 1 + _FID_RELAX
+    - 色度：提取色度 ≥ _HUE_STAT_C 的，色度最多掉 pal_fid_c（比例；鲜艳的红不许变成发灰的褐）；
+    - 色味（pal_tint > 0 时）：a、b 平面上的距离 ≤ pal_tint · s。
+    s 是区域的容差系数（乘在明度、色差、色相、色味这几条界限上）：面积小于 _FID_SMALL 画布时随面积线性放宽到 1 + _FID_RELAX
     （白色不放宽）；主体度高于 0.5 时线性收紧到 1 − _FID_TIGHT。
     check 为假的区域（cool 阴影、空区域）不查。"""
 
-    NAMES = ("category", "light", "de", "hue", "chroma")
+    NAMES = ("category", "light", "de", "hue", "chroma", "tint")
 
     def __init__(self, color, share, sal, is_shade, parent, check, opts, is_detail=None, is_parent=None):
         self.color = np.asarray(color, np.float64)
@@ -760,6 +781,8 @@ class _Fidelity:
         self.tol_l = float(opts["pal_fid_l"]) * scale
         self.tol_de = float(opts["pal_fid_de"]) * scale
         self.tol_h = np.minimum(self.hue_tol * scale, 180.0) if self.hue_tol < 180.0 else np.full(len(scale), 180.0)
+        tint = float(opts["pal_tint"])
+        self.tol_ab = tint * scale if tint > 0.0 else np.full(len(scale), np.inf)
 
     def strict_details(self) -> None:
         """改用细节的严格界限（调色盘设计时细节按普通区域对待，最后单独给细节配色时才收紧）。"""
@@ -778,6 +801,8 @@ class _Fidelity:
             out.append("category")
         if abs(lab[0] - ref[0]) > self.tol_l[i]:
             out.append("light")
+        if math.hypot(lab[1] - ref[1], lab[2] - ref[2]) > self.tol_ab[i]:
+            out.append("tint")
         if first and out:
             return tuple(out)
         if math.sqrt(float(((lab - ref) ** 2).sum())) > self.tol_de[i]:
@@ -887,11 +912,13 @@ class _Keeps:
     - 公共边界不短于 _ADJ_LEN 倍对角线、提取色差 d0 不小于 pal_adj_de（主要差在明暗、又没有线稿隔开的两块不小于 pal_keep_de；
       lined 是有线稿隔开、至少一侧是主体的不同材质）的两块：配色后色差不低于
       min(d0, max(pal_adj_keep · d0, _ADJ_FLOOR))；提取时明度差超过 _DET_DIR 的，明暗方向不反（配成同一明度不算反）；
+    - parted 里的一对（综合线索有把握是两样东西，见 pal_apart）：提取色差到 _APART_DE 就算分得清，要求同上；
     - conflicts（相邻的不同材质，见 pal_keep_de）至少不许同色。
     每对的权重 = 两块中较轻一块的权重 × _ADJ_LOSS：这一对分不清，等于这一块在画面里消失。check 为假的区域（cool 阴影、空区域）不查；
     阴影块与所属材质的一对不在 _keep_contrast 里拆（阴影色由所属材质推出，见 _darken_shades）。"""
 
-    def __init__(self, color, weight, pairs, conflicts, check, diag, opts, is_shade=None, parent=None, lined=frozenset()):
+    def __init__(self, color, weight, pairs, conflicts, check, diag, opts, is_shade=None, parent=None, lined=frozenset(),
+                 parted=frozenset()):
         color = np.asarray(color, np.float64)
         found: dict[tuple[int, int], tuple[float, bool]] = {}
         adj_de, keep = float(opts["pal_adj_de"]), float(opts["pal_adj_keep"])
@@ -904,7 +931,10 @@ class _Keeps:
                 # 主要差在明暗、线稿上也没有线隔开的两块（同一材质的明暗过渡、厚涂的笔触，原图上没有边）到 pal_keep_de
                 # 才算分得清；色相、色度上的差别（金发与皮肤）不小于明度差，或者有线隔开（脸和脖子）时，pal_adj_de 就算
                 chromatic = math.hypot(color[a][1] - color[b][1], color[a][2] - color[b][2]) >= abs(color[a][0] - color[b][0])
-                if d0 >= (adj_de if chromatic or (min(a, b), max(a, b)) in lined else light_de):
+                need = adj_de if chromatic or (min(a, b), max(a, b)) in lined else light_de
+                if (min(a, b), max(a, b)) in parted:
+                    need = min(need, _APART_DE)
+                if d0 >= need:
                     found[(min(a, b), max(a, b))] = (min(d0, max(keep * d0, _ADJ_FLOOR)), True)
         for a, b, _length in conflicts:
             k = (min(a, b), max(a, b))
@@ -1286,9 +1316,9 @@ def _de(a, b) -> float:
 
 
 def _class_broken(faithful, i, lab, light: float = 1.0, hue: bool = False) -> bool:
-    """区域 i 配成 lab 时中性 / 彩色互换，或明度差超过明度界限的 light 倍；hue 时彩色区域换了色相（_hue_ok）也算。"""
+    """区域 i 配成 lab 时中性 / 彩色互换、色味偏了（pal_tint），或明度差超过明度界限的 light 倍；hue 时彩色区域换了色相（_hue_ok）也算。"""
     broken = faithful.broken(int(i), lab, first=True)
-    if "category" in broken or abs(float(lab[0]) - float(faithful.color[i][0])) > light * float(faithful.tol_l[i]):
+    if "category" in broken or "tint" in broken or abs(float(lab[0]) - float(faithful.color[i][0])) > light * float(faithful.tol_l[i]):
         return True
     return hue and not _hue_ok(faithful.ref_h[i], faithful.chroma[i], lab, faithful.tol_h[i])
 
@@ -1298,21 +1328,29 @@ def _detail_cap(hard: int, opts: dict) -> int:
     return hard + int(round(int(opts["pal_detail_colors"]) * hard / max(int(opts["pal_colors"]), 1)))
 
 
-def _rescue(entries, entry_of, color, weight, cand, faithful, cap: int, tags=None) -> None:
+def _rescue(entries, entry_of, color, weight, cand, faithful, cap: int, tags=None, keeps=None) -> None:
     """配到的颜色让区域中性 / 彩色互换、换了色相、或明度差超过界限的 _RESCUE_L 倍时，按权重从大到小改配到最近的、不这样的正在用的颜色；
-    没有就用自己的颜色自成一种（之后的区域可以共用），总色数到 cap（_detail_cap，与细节共用余量）为止。"""
+    没有就用自己的颜色自成一种（之后的区域可以共用），总色数到 cap（_detail_cap，与细节共用余量）为止。
+    给了 keeps（重绘时，见 redraw.py）：现在与邻居都分得清的，改配后也要分得清——块已经很大，
+    米白的手因为「不够中性」被配成身后浅蓝的天，比微微偏暖更糟；总色数已经到 cap 时，先把两种本来就像的颜色并成一种，
+    腾出一个位置（_make_room）。"""
     live = sorted(set(entry_of[entry_of >= 0].tolist()))
     for i in sorted(np.where(cand & (entry_of >= 0))[0], key=lambda j: -weight[j]):
         e = int(entry_of[i])
         if not _class_broken(faithful, int(i), entries[e]["lab"], _RESCUE_L, True):
             continue
+        clear = keeps is not None and keeps.ok(int(i), entries[e]["lab"], entries, entry_of)
         options = [(_de(color[i], entries[f]["lab"]), f) for f in live
-                   if entries[f]["role"] != "accent" and not _class_broken(faithful, int(i), entries[f]["lab"], _RESCUE_L, True)]
+                   if entries[f]["role"] != "accent" and not _class_broken(faithful, int(i), entries[f]["lab"], _RESCUE_L, True)
+                   and (not clear or keeps.ok(int(i), entries[f]["lab"], entries, entry_of))]
         if options:
             best = min(options)[1]
-        elif len(set(entry_of[entry_of >= 0].tolist())) >= cap:
+        elif len(set(entry_of[entry_of >= 0].tolist())) >= cap and not (
+                keeps is not None and _make_room(entries, entry_of, weight, faithful, keeps)):
             continue
         else:
+            e = int(entry_of[i])
+            live = sorted(set(entry_of[entry_of >= 0].tolist()))
             role = entries[e]["role"] if entries[e]["role"] in ("lit", "shade") else "lit"
             entries.append({"family": entries[e]["family"], "group": entries[e].get("group"), "step": -1,
                             "lab": _gamut(color[i]), "weight": 0.0, "role": role, "done": True})
@@ -1335,13 +1373,42 @@ def _rescue(entries, entry_of, color, weight, cand, faithful, cap: int, tags=Non
         _move(entries, entry_of, weight, i, best)
 
 
+def _make_room(entries, entry_of, weight, faithful, keeps) -> bool:
+    """总色数到顶时腾出一种：同样是受光（或同样是阴影）的两种颜色并成一种，按 _budget 的代价从小到大，取第一对并后
+    每个成员的类别、明度、色味都还在界限内，原来与邻居分得清的也仍分得清的。没有这样的一对返回 False。"""
+    live = [f for f in sorted(set(entry_of[entry_of >= 0].tolist())) if entries[f]["role"] != "accent"]
+    if len(live) < 2:
+        return False
+    d = _hue_weighted(np.array([entries[f]["lab"] for f in live], np.float64))
+    w = np.array([max(entries[f]["weight"], 1e-9) for f in live])
+    cost = d * d * (w[:, None] * w[None, :]) / (w[:, None] + w[None, :])
+    for flat in np.argsort(cost, axis=None, kind="stable"):
+        x, y = divmod(int(flat), len(live))
+        if x >= y:
+            continue
+        a, b = (live[x], live[y]) if w[x] >= w[y] else (live[y], live[x])
+        if entries[a]["role"] != entries[b]["role"] or _breaks_class(entries, entry_of, a, b, faithful):
+            continue
+        members = np.where((entry_of == a) | (entry_of == b))[0]
+        clear = [int(i) for i in members if keeps.ok(int(i), entries[int(entry_of[i])]["lab"], entries, entry_of)]
+        was, old = entry_of.copy(), entries[a]["lab"]
+        wa, wb = max(entries[a]["weight"], 1e-9), max(entries[b]["weight"], 1e-9)
+        entries[a]["lab"] = (entries[a]["lab"] * wa + entries[b]["lab"] * wb) / (wa + wb)
+        entry_of[was == b] = a
+        if all(keeps.ok(i, entries[a]["lab"], entries, entry_of) for i in clear):
+            entries[a]["weight"], entries[b]["weight"] = wa + wb, 0.0
+            return True
+        entries[a]["lab"], entry_of[:] = old, was
+    return False
+
+
 def _breaks_class(entries, entry_of, a, b, faithful) -> bool:
     """条目 a、b 并成加权平均色后，是否有原来保真的成员中性 / 彩色互换或明度出界（_Fidelity 的 category、light 两条）。"""
     wa, wb = max(entries[a]["weight"], 1e-9), max(entries[b]["weight"], 1e-9)
     lab = (entries[a]["lab"] * wa + entries[b]["lab"] * wb) / (wa + wb)
     for i in np.where((entry_of == a) | (entry_of == b))[0]:
         broken = faithful.broken(int(i), lab, first=True)
-        if ("category" in broken or "light" in broken) and not faithful.broken(int(i), entries[int(entry_of[i])]["lab"], first=True):
+        if ("category" in broken or "light" in broken or "tint" in broken) and not faithful.broken(int(i), entries[int(entry_of[i])]["lab"], first=True):
             return True
     return False
 
@@ -1656,6 +1723,26 @@ class _Tags:
             entry["family"], entry["group"] = self.of(entry["lab"], int(entry["family"]))
 
 
+def _true_up(entries, entry_of, color, share, cand, faithful, keeps) -> None:
+    """重绘时（redraw.py）最后校正一遍：每种颜色取自己成员按面积的平均（色度取成员色度的平均，不发灰）。
+    之前的更新受明度档数的限制，常有一种颜色留着旧成员的样子（帽子独占一种颜色，却比自己灰一截）。
+    校正后成员原来的保真、与邻居的分别都要还在，否则不动。"""
+    for f in sorted(set(entry_of[cand & (entry_of >= 0)].tolist())):
+        if entries[f]["role"] == "accent":
+            continue
+        members = np.where((entry_of == f) & cand)[0]
+        w = np.maximum(share[members], 1e-12)
+        lab = (color[members] * w[:, None]).sum(0) / w.sum()
+        c = math.hypot(lab[1], lab[2])
+        if c > 1e-6:
+            lab[1:] *= float((np.hypot(color[members, 1], color[members, 2]) * w).sum() / w.sum()) / c
+        old, lab = entries[f]["lab"], _gamut(lab)
+        held = [(int(i), faithful(int(i), old), keeps.ok(int(i), old, entries, entry_of)) for i in np.where(entry_of == f)[0]]
+        entries[f]["lab"] = lab
+        if any((was and not faithful(i, lab)) or (clear and not keeps.ok(i, lab, entries, entry_of)) for i, was, clear in held):
+            entries[f]["lab"] = old
+
+
 def _cap_levels(entries, entry_of, cap: int, key=_group_of, cond=None) -> None:
     """每个色相组（中性色算一组）正在用的颜色最多 cap 档明度（T-4）。收紧（_tighten）为不保真的区域各开一种颜色，
     凑总色数（_budget）只按色差合并，不看明度档，合并完常常一组七八档；救回（_rescue）、细节（_place_details）自成的颜色
@@ -1751,9 +1838,9 @@ _FUSE_EDGE = 1.0  # 碎块的代价按周边的边缘支持加权（× 1 + 它 �
 
 class _Fuser:
     """去无边色块的并查集：每组记成员、面积、颜色和（成员颜色 × 面积）、主体度和；每组对每个邻居组记
-    [边界像素对数, 其中有真实边缘支持的个数]。"""
+    [边界像素对数, 其中有真实边缘支持的个数, 「两侧是两样东西」的把握 × 像素对数]。"""
 
-    def __init__(self, partition: dict, limit: float, tex_gain: float = 0.0):
+    def __init__(self, partition: dict, limit: float, tex_gain: float = 0.0, apart: float = 0.0):
         extraction = partition["extraction"]
         self.area = np.asarray(partition["area"], np.float64)
         count = len(self.area)
@@ -1761,6 +1848,7 @@ class _Fuser:
         self.limit = limit
         # 纹理强度（提取记在区域上，没有记的当作 0）× 面积，并组时相加
         self.tex_gain = float(tex_gain)
+        self.apart = float(apart)
         strength = np.zeros(count, np.float64)
         for item in extraction["regions"]:
             if 0 <= int(item["id"]) < count:
@@ -1769,8 +1857,6 @@ class _Fuser:
         self.tonal_structure = {
             int(item["id"]) for item in extraction["regions"] if item.get("tonal_structure")
         }
-        # 物体（可选，见 stage3/objectmap.py）：跨物体的两块不并；没有记物体时为 None，不起作用
-        self.owner = object_ids(extraction, count)
         self.fill = np.asarray(partition["fill"], np.float64)
         self.root = np.arange(count)
         self.members = {i: [i] for i in np.where(alive)[0].tolist()}
@@ -1786,11 +1872,12 @@ class _Fuser:
                 continue
             rec = self.adj[a].get(b)
             if rec is None:
-                rec = [0.0, 0.0]
+                rec = [0.0, 0.0, 0.0]
                 self.adj[a][b] = rec
                 self.adj[b][a] = rec
             rec[0] += float(item["edge_px"])
             rec[1] += float(item["supported_px"])
+            rec[2] += float(item.get("apart_px", 0.0))
 
     def colour(self, r: int) -> np.ndarray:
         return self.total[r] / max(self.mass[r], 1e-9)
@@ -1822,25 +1909,27 @@ class _Fuser:
                 continue
             self.adj[other].pop(s, None)
             prev = self.adj[r].get(other)
-            merged = [rec[0], rec[1]] if prev is None else [prev[0] + rec[0], prev[1] + rec[1]]
+            merged = list(rec) if prev is None else [x + y for x, y in zip(prev, rec)]
             self.adj[r][other] = merged
             self.adj[other][r] = merged
         self.adj[s] = {}
         return r
+
+    def parted(self, rec) -> bool:
+        """有把握是两样东西（pal_apart）：不并。"""
+        return self.apart > 0.0 and rec[2] >= self.apart * rec[0]
 
     # -- 一：没有边的相邻两块
 
     def _edgeless(self, rec, tex: float = 0.0) -> bool:
         """边界有支持的长度不到 _FUSE_SUPPORT（纹理区按两侧纹理强度的较小者 t 提高到 _FUSE_TEX_SUPPORT）算没有边。"""
         need = _FUSE_SUPPORT + (_FUSE_TEX_SUPPORT - _FUSE_SUPPORT) * tex
-        return rec[0] > 0 and rec[1] < need * rec[0]
+        return rec[0] > 0 and rec[1] < need * rec[0] and not self.parted(rec)
 
     def _push_pairs(self, heap, r: int) -> None:
         for s, rec in self.adj[r].items():
             # 纹理区（pal_tex > 0 时）：两侧都是纹理时，笔触、绒毛的起伏在边界上处处留下「支持」，
             # 只有几乎整条都有支持的才是轮廓（T-4）
-            if self.owner is not None and self.owner[r] != self.owner[s]:
-                continue
             tex = min(self.texture(r), self.texture(s)) if self.tex_gain > 0 else 0.0
             if r not in self.tonal_structure and s not in self.tonal_structure and self._edgeless(rec, tex):
                 heapq.heappush(heap, (_de(self.colour(r), self.colour(s)), r, s, int(self.version[r]), int(self.version[s])))
@@ -1877,7 +1966,7 @@ class _Fuser:
         lab = self.colour(r)
         best, best_key, best_de = None, math.inf, 0.0
         for s, rec in self.adj[r].items():
-            if s in self.tonal_structure or (self.owner is not None and self.owner[r] != self.owner[s]):
+            if s in self.tonal_structure or self.parted(rec):
                 continue
             de = _de(lab, self.colour(s))
             key = de / math.sqrt(rec[0] / max(perim, 1.0) + 0.05)
@@ -1924,7 +2013,7 @@ class _Fuser:
                     heapq.heappush(heap, (again[0], item, int(self.version[item])))
 
 
-def fuse(partition: dict, limit: float, tex_gain: float = 0.0) -> dict:
+def fuse(partition: dict, limit: float, tex_gain: float = 0.0, apart: float = 0.0) -> dict:
     """去无边色块，在配色之前（palette_mode=off 时也做）：
     一、相邻两块之间的边界（两块之间全部边界段合起来）有真实边缘支持的长度不到 _FUSE_SUPPORT 时并成一块：
        天空、墙面、桌面这类缓渐变上被切开的色带没有边，并回去；物体的轮廓即使很淡（浅色皮肤对浅色墙），大部分长度上有边，不并。
@@ -1934,12 +2023,13 @@ def fuse(partition: dict, limit: float, tex_gain: float = 0.0) -> dict:
        代价预算 limit² × _FUSE_REF：小而与周围差不多的色块（纹理、杂斑）不单独画，小而醒目的（眼镜框、樱桃、嘴）留下。
     纹理区（tex_gain = pal_tex > 0，T-4）：两侧都是纹理的边界，支持占比要到 _FUSE_TEX_SUPPORT 才算有边（一里的门槛按纹理强度提高）；
        纹理里的碎块面积门槛、代价预算放宽（见 _small）。纹理强度由提取记在区域上（tonesplit.mark_texture）。
+    apart（pal_apart > 0，C-1）：提取有把握认为是两样东西的相邻两块，两步都不并。
     边缘支持由提取记在边界上（tonesplit.mark_support），没有记的分区（material、rd）原样返回。区域编号不变：
     并掉的区域面积记 0（与 detail.at_level 相同），留下的是较大一组的那一块（它的种类、所属材质）。不修改传入的分区。"""
     extraction = partition.get("extraction")
     if limit <= 0 or extraction is None or not any("support" in item for item in extraction["boundaries"]):
         return partition
-    work = _Fuser(partition, limit, tex_gain)
+    work = _Fuser(partition, limit, tex_gain, apart)
     before = len(work.members)
     work.bands()
     work.specks()
@@ -2016,6 +2106,9 @@ def _fused(partition: dict, target: np.ndarray, colours: dict) -> dict:
             prev["edge_px"] = float(prev.get("edge_px", 0.0)) + float(item["edge_px"])
             prev["supported_px"] = float(prev.get("supported_px", 0.0)) + float(item["supported_px"])
             prev["support"] = round(prev["supported_px"] / max(prev["edge_px"], 1e-9), 4)
+            if "apart_px" in item:
+                prev["apart_px"] = float(prev.get("apart_px", 0.0)) + float(item["apart_px"])
+                prev["apart"] = round(prev["apart_px"] / max(prev["edge_px"], 1e-9), 4)
     out = dict(partition)
     out.update(
         {
@@ -2045,6 +2138,14 @@ def _fused(partition: dict, target: np.ndarray, colours: dict) -> dict:
 
 # ---------------------------------------------------------------------------
 # 八：同色相邻合并
+
+
+def _parted(extraction: dict | None, limit: float) -> frozenset:
+    """综合线索有把握（≥ limit）是两样东西的相邻两块；没开或没有记的为空。"""
+    if limit <= 0.0 or extraction is None:
+        return frozenset()
+    return frozenset((min(int(item["a"]), int(item["b"])), max(int(item["a"]), int(item["b"])))
+                     for item in extraction["boundaries"] if item.get("apart", 0.0) >= limit)
 
 
 def _pairs(labels: np.ndarray, extraction: dict | None) -> list[tuple[int, int, str, float]]:

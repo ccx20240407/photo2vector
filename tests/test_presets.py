@@ -52,3 +52,21 @@ def test_material_partition_still_selectable_under_presets():
             params = parse_params({"preset": preset, "partition_mode": mode})
             assert params["partition_mode"] == mode
             assert params["palette_mode"] == "design"
+
+
+def test_poster_redraws_the_flat_scene_and_nothing_else_changes():
+    """概括平涂：提取与无线平涂完全相同（同一份场景直接重画），只在绘制层多了合并、规整轮廓。"""
+    flat, poster = parse_params({"preset": "flat"}), parse_params({"preset": "poster"})
+    for key in EXTRACT_KEYS:
+        assert poster[key] == flat[key], key
+    changed = {key for key in poster if poster[key] != flat[key]}
+    assert changed == {"preset", "gen_level", "geo_fit", "pal_tint", "pal_chroma_floor", "tidy_rim"}
+    assert flat["gen_level"] == 0 and flat["geo_fit"] == 0
+    # 照片细节档要更多的色面，与概括相反：不同时开
+    assert parse_params({"preset": "poster", "photo_detail": 1})["photo_detail"] == 0
+
+
+def test_illustration_presets_stay_below_24_colours():
+    for preset in ("illustration", "flat", "poster"):
+        params = parse_params({"preset": preset})
+        assert params["pal_colors"] + params["pal_detail_colors"] < 24

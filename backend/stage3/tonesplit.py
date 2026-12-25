@@ -44,7 +44,7 @@ import numpy as np
 from scipy import ndimage
 from skimage.measure import label as cc_label
 
-from stage3 import detail, diffuse, linecells, objectmap, region_barrier, texture
+from stage3 import cues, detail, diffuse, linecells, objectmap, region_barrier, texture
 from stage3.edge_routing import raster_dams
 from stage3.material import (
     MT_DEFAULTS,
@@ -74,6 +74,7 @@ from stage3.tone import edge_weights
 # ts_merge 相邻两块平均色（原图）的色差不到它就并成一块（工作台滑杆「颜色差多少才分开」）；ts_ab_weight 色差里 a、b 的权重；
 # ts_band_orig 去色带：边界两侧贴边的原图色差不到它算没有真实的边；ts_tex_band 纹理区去色带门槛的放宽倍数
 #   （纹理强度满时门槛乘 1 + 它）；ts_band_span 去色带后一块里各格子平均色的最大跨度（OKLab）；
+# ts_cue_apart 综合线索（C-1，见 stage3/cues.py）有把握「是两样东西」的相邻两块，色差最多加这么多（0 关闭综合线索）；
 # ts_speck 碎块的面积门槛（占画布）；ts_texture 纹理区碎块门槛的最大放大倍数（纹理强度满时乘 1 + 它），
 # ts_tex_lo / ts_tex_hi 纹理强度（原图与去纹理图的局部色差）从 0 到满的区间；
 # ts_max_regions 区域数的上限（工作台的滑杆）；ts_cap_sal / ts_cap_ink 超过上限时合并代价按主体度、压线比例加权；
@@ -99,6 +100,7 @@ TS_DEFAULTS = {
     "ts_band_orig": 0.025,
     "ts_tex_band": 1.5,
     "ts_band_span": 0.10,
+    "ts_cue_apart": 0.0,
     "ts_speck": 0.0004,
     "ts_texture": 2.0,
     "ts_tex_lo": 0.015,
@@ -130,6 +132,7 @@ TS_RANGES = {
     "ts_band_orig": (0.0, 0.5),
     "ts_tex_band": (0.0, 10.0),
     "ts_band_span": (0.0, 1.0),
+    "ts_cue_apart": (0.0, 0.5),
     "ts_speck": (0.0, 0.05),
     "ts_texture": (0.0, 20.0),
     "ts_tex_lo": (0.0, 1.0),
@@ -146,8 +149,12 @@ TS_RANGES = {
     "ts_total": (0, 2000),
 }
 TS_INTS = {"ts_blur_iters", "ts_zones", "ts_max_regions", "ts_shade_reserve", "ts_snap", "ts_total"}
-ILLUSTRATION_TONE_VERSION = 6
+ILLUSTRATION_TONE_VERSION = 7
+# 三个插画预设用同一套提取：同一份场景可以在它们之间直接重画
+ILLUSTRATION_PRESETS = frozenset({"illustration", "flat", "poster"})
 
+# 综合线索「是两样东西」的把握（cues.odds）从 _CUE_DOUBT 起色差开始加，到 _CUE_SURE 加满、去色带也不并
+_CUE_DOUBT, _CUE_SURE = 0.45, 0.80
 _TINY = 0.00002  # 量化后不到画布这么多的连通块直接归给最近的大块（只是去噪，不是取舍）
 
 
@@ -181,7 +188,7 @@ def build(
     plab = lab if paint_lab is None else np.ascontiguousarray(paint_lab, dtype=np.float32)
     praw = raw if paint_lab is None else paint_raw
     # 一：分析图
-    illustration_style = params.get("preset") in {"illustration", "flat"}
+    illustration_style = params.get("preset") in ILLUSTRATION_PRESETS
     analysis_lab = lab
     diffuse_strength = float(opts["ts_diffuse_strength"])
     if illustration_style and diffuse_strength > 0:
@@ -239,7 +246,9 @@ def build(
         owner_px = owner[cells]
         walls = objectmap.Walls(owner, votes.sum(axis=1), subject, opts)
     cell_n = int(cells.max()) + 1
-    graph = _Graph(cells, plab, col, saliency, tex_field, ink, opts, weak_edges, walls)
+    # 综合线索：同样只看原图（col）和线稿
+    clues = cues.fields(col) if float(opts["ts_cue_apart"]) > 0 else None
+    graph = _Graph(cells, plab, col, saliency, tex_field, ink, opts, weak_edges, clues, walls)
     counts = {"cells": cell_n}
     graph.merge_bands()
     counts["after_bands"] = graph.alive
@@ -319,7 +328,7 @@ def build(
         carve_opts = {**opts, "dt_budget": first, "dt_budget2": min(int(opts["dt_budget2"]), room - first)}
     final, colors, kinds, parents, levels_of, layers = detail.carve(final, colors, lab, raw, saliency, kinds, parents, levels_of, carve_opts, dams,
                                                                     paint=paint)
-    if params.get("preset") in {"illustration", "flat"} and detail.enabled(carve_opts):
+    if illustration_style and detail.enabled(carve_opts):
         source = np.asarray(praw, np.float32) if praw is not None else plab
         if source.shape[:2] != final.shape:
             source = cv2.resize(source, (width, height), interpolation=cv2.INTER_AREA)
@@ -351,10 +360,13 @@ def build(
         extraction["line_cells"] = int(cells_info["cells"].max()) + 1
     # 每条边界上有真实边缘支持的长度（绘制层的去无边色块 pal_fuse 用它，提取本身不看）
     mark_support(extraction["boundaries"], final, plab if praw is None else np.asarray(praw, np.float32), ink, weak_edges)
+    # 每条边界两侧是不是两样东西（绘制层的 pal_apart 用它，提取本身不看）
+    if clues is not None:
+        extraction["cues"] = cues.mark(extraction["boundaries"], final, plab, clues, ink)
     # 每个区域的纹理强度（与合并时的纹理判据同一取法，归一到 [0, 1]）：绘制层的去无边色块按它放宽纹理区的碎块（pal_tex），提取本身不看
     mark_texture(extraction["regions"], final, tex_field, opts)
     if walls is not None:
-        objectmap.mark(extraction["regions"], final, owner_px, subject)
+        objectmap.mark(extraction["regions"], extraction["boundaries"], final, owner_px, subject)
         extraction["objects"] = int(len(subject))
     if texture.enabled(opts):
         tex_hist = texture.histograms(basins, texture.fields(plab if praw is None else np.asarray(praw, np.float32), opts))
@@ -671,24 +683,33 @@ def _class_colors(ana: np.ndarray, classes: np.ndarray) -> np.ndarray:
 
 class _Graph:
     """每块记面积、去纹理图颜色和（paint）、原图颜色和（col，比颜色用）、主体度和、纹理和、所含格子平均色的包围盒（lo、hi）；
-    每对相邻块记 [共享边界长度, 其中落在线稿上的长度, 近边带样本数, {块: 近边带去纹理图颜色和}, 弱材质边长度]。"""
+    每对相邻块记 [共享边界长度, 其中落在线稿上的长度, 近边带样本数, {块: 近边带去纹理图颜色和}, 弱材质边长度, 有明显边的长度]。
+    clues（cues.fields 的底图）给了才用综合线索，最后一项也才有值。
+    累计量都是普通的列表和浮点数：合并时一次只算两块，逐个元素取 numpy 数组比算本身慢几倍。"""
 
-    def __init__(self, cells, paint, col, sal, tex, ink, opts, weak_edges=None, walls=None):
+    def __init__(self, cells, paint, col, sal, tex, ink, opts, weak_edges=None, clues=None, walls=None):
         n = int(cells.max()) + 1
         self.walls = walls  # 物体边界（objectmap.Walls），None 时不起作用
         self.n = n
         self.opts = opts
+        self.ab_weight = float(opts["ts_ab_weight"])
         flat = cells.ravel()
-        self.area = np.bincount(flat, minlength=n).astype(np.float64)
-        self.total = float(self.area.sum())
-        self.paint = np.stack([np.bincount(flat, weights=paint[..., c].ravel().astype(np.float64), minlength=n) for c in range(3)], axis=1)
-        self.col = np.stack([np.bincount(flat, weights=col[..., c].ravel().astype(np.float64), minlength=n) for c in range(3)], axis=1)
-        self.lo = self.col / np.maximum(self.area[:, None], 1.0)
-        self.hi = self.lo.copy()
-        self.sal = np.bincount(flat, weights=sal.ravel().astype(np.float64), minlength=n)
-        self.tex = np.bincount(flat, weights=tex.ravel().astype(np.float64), minlength=n)
-        self.parent = np.arange(n, dtype=np.int64)
-        self.version = np.zeros(n, np.int64)
+        area = np.bincount(flat, minlength=n).astype(np.float64)
+
+        def sums(layer):
+            return np.bincount(flat, weights=layer.ravel().astype(np.float64), minlength=n)
+
+        color = np.stack([sums(col[..., c]) for c in range(3)], axis=1)
+        self.area = area.tolist()
+        self.total = float(area.sum())
+        self.paint = np.stack([sums(paint[..., c]) for c in range(3)], axis=1).tolist()
+        self.col = color.tolist()
+        self.lo = (color / np.maximum(area[:, None], 1.0)).tolist()
+        self.hi = [list(item) for item in self.lo]
+        self.sal = sums(sal).tolist()
+        self.tex = sums(tex).tolist()
+        self.parent = list(range(n))
+        self.version = [0] * n
         self.alive = n
         self.adj: list[dict[int, list]] = [dict() for _ in range(n)]
         self.raw_pairs: dict = {}
@@ -711,49 +732,66 @@ class _Graph:
         weak_len = np.bincount(inv, weights=np.concatenate(weak_hits), minlength=len(uniq)) if weak_hits else np.zeros(len(uniq))
         # 近边带颜色和（去纹理图）：量「边界上有没有真实的边」
         bands = _band_sums(cells, np.ascontiguousarray(paint, np.float32))
+        self.cues, clear = None, np.zeros(len(uniq))
+        if clues is not None:
+            found = cues.table(cells, clues, ink)  # 相邻对按同样的键排序，与 uniq 逐行对应
+            self.cues, clear = cues.Tracker(found), found.edge[:, 2]
         for k, item in enumerate(uniq.tolist()):
             lo, hi = item // n, item % n
             band = bands.get((lo, hi))
             if band is None:
-                rec = [float(length[k]), float(dam_len[k]), 0.0, {}, float(weak_len[k])]
+                rec = [float(length[k]), float(dam_len[k]), 0.0, {}, float(weak_len[k]), float(clear[k])]
             else:
-                rec = [float(length[k]), float(dam_len[k]), band[0], {lo: np.asarray(band[1]), hi: np.asarray(band[2])}, float(weak_len[k])]
+                rec = [float(length[k]), float(dam_len[k]), float(band[0]), {lo: [float(v) for v in band[1]], hi: [float(v) for v in band[2]]},
+                       float(weak_len[k]), float(clear[k])]
             self.adj[lo][hi] = rec
             self.adj[hi][lo] = rec
             self.raw_pairs[(lo, hi)] = (self.step(lo, hi), float(dam_len[k]) / max(float(length[k]), 1.0), float(length[k]))
 
     # -- 基本量
 
-    def color(self, r: int) -> np.ndarray:
-        return self.paint[r] / max(self.area[r], 1.0)
-
     def step(self, r: int, s: int) -> float:
         """边界两侧贴边的去纹理图色差（样本太少时退回两块的平均色差）。"""
         rec = self.adj[r][s]
-        if rec[2] >= 4:
-            d = (rec[3][r] - rec[3][s]) / rec[2]
+        count = rec[2]
+        if count >= 4:
+            a, b = rec[3][r], rec[3][s]
+            x, y, z = (a[0] - b[0]) / count, (a[1] - b[1]) / count, (a[2] - b[2]) / count
         else:
-            d = self.color(r) - self.color(s)
-        return float(np.sqrt((d * d).sum()))
+            a, b, na, nb = self.paint[r], self.paint[s], max(self.area[r], 1.0), max(self.area[s], 1.0)
+            x, y, z = a[0] / na - b[0] / nb, a[1] / na - b[1] / nb, a[2] / na - b[2] / nb
+        return math.sqrt(x * x + y * y + z * z)
 
     def merge_de(self, r: int, s: int) -> float:
         """两块原图平均色的色差，a、b 乘 ts_ab_weight。"""
-        d = self.col[r] / max(self.area[r], 1.0) - self.col[s] / max(self.area[s], 1.0)
-        k = float(self.opts["ts_ab_weight"])
-        return float(np.sqrt(d[0] * d[0] + k * k * (d[1] * d[1] + d[2] * d[2])))
+        a, b, na, nb = self.col[r], self.col[s], max(self.area[r], 1.0), max(self.area[s], 1.0)
+        x, y, z = a[0] / na - b[0] / nb, a[1] / na - b[1] / nb, a[2] / na - b[2] / nb
+        k = self.ab_weight
+        return math.sqrt(x * x + k * k * (y * y + z * z))
 
     def edge_ratio(self, r: int, s: int) -> float:
         """贴边色差 / 平均色差：渐变被切开时远小于 1，真实的边接近或大于 1。"""
         return self.step(r, s) / max(self.merge_de(r, s), 1e-6)
 
     def material_edge(self, r: int, s: int) -> bool:
-        length, _, _, _, weak = self.adj[r][s]
-        return weak >= max(12.0, 0.70 * length)
+        rec = self.adj[r][s]
+        return rec[4] >= max(12.0, 0.70 * rec[0])
+
+    def apart(self, r: int, s: int) -> float:
+        """综合线索：两块是两样东西的把握（0–1）；没开时为 0。"""
+        if self.cues is None:
+            return 0.0
+        rec = self.adj[r][s]
+        return self.cues.odds(r, s, rec[0], rec[1], rec[5], self.step(r, s))
 
     def _color_key(self, r: int, s: int) -> float:
         de = self.merge_de(r, s)
         if self.material_edge(r, s):
-            de += 0.07 * (float(self.opts["ts_ab_weight"]) - 1.0)
+            de += 0.07 * (self.ab_weight - 1.0)
+        if self.cues is not None:
+            # 综合线索只负责把两样东西分开，不促成合并：把「同一样东西」的小块并得更狠会丢掉鼻子、嘴这类小东西（试过，见 ROADMAP 2j）
+            t = min(max((self.apart(r, s) - _CUE_DOUBT) / (_CUE_SURE - _CUE_DOUBT), 0.0), 1.0)
+            de += float(self.opts["ts_cue_apart"]) * t * t * (3.0 - 2.0 * t)
         return de if self.walls is None else self.walls.adjust(r, s, de)
 
     def saliency(self, r: int) -> float:
@@ -769,8 +807,8 @@ class _Graph:
     def find(self, i: int) -> int:
         while self.parent[i] != i:
             self.parent[i] = self.parent[self.parent[i]]
-            i = int(self.parent[i])
-        return int(i)
+            i = self.parent[i]
+        return i
 
     def roots(self) -> np.ndarray:
         return np.array([self.find(i) for i in range(self.n)], np.int64)
@@ -781,15 +819,17 @@ class _Graph:
         if self.walls is not None:
             self.walls.unite(r, s, self.area[r], self.area[s])
         self.area[r] += self.area[s]
-        self.paint[r] += self.paint[s]
-        self.col[r] += self.col[s]
-        self.lo[r] = np.minimum(self.lo[r], self.lo[s])
-        self.hi[r] = np.maximum(self.hi[r], self.hi[s])
+        self.paint[r] = [x + y for x, y in zip(self.paint[r], self.paint[s])]
+        self.col[r] = [x + y for x, y in zip(self.col[r], self.col[s])]
+        self.lo[r] = [min(x, y) for x, y in zip(self.lo[r], self.lo[s])]
+        self.hi[r] = [max(x, y) for x, y in zip(self.hi[r], self.hi[s])]
         self.sal[r] += self.sal[s]
         self.tex[r] += self.tex[s]
         self.parent[s] = r
         self.alive -= 1
-        self.adj[r].pop(s, None)
+        shared = self.adj[r].pop(s, None)
+        if self.cues is not None:
+            self.cues.unite(r, s, shared[0] if shared is not None else 0.0)
         for other, item in self.adj[s].items():
             if other == r:
                 continue
@@ -798,12 +838,12 @@ class _Graph:
             moved = {r: sides[s], other: sides[other]} if sides else {}
             prev = self.adj[r].get(other)
             if prev is None:
-                merged = [item[0], item[1], item[2], moved, item[4]]
+                merged = [item[0], item[1], item[2], moved, item[4], item[5]]
             else:
                 both = dict(prev[3])
                 for key, val in moved.items():
-                    both[key] = val if key not in both else both[key] + val
-                merged = [prev[0] + item[0], prev[1] + item[1], prev[2] + item[2], both, prev[4] + item[4]]
+                    both[key] = val if key not in both else [x + y for x, y in zip(both[key], val)]
+                merged = [prev[0] + item[0], prev[1] + item[1], prev[2] + item[2], both, prev[4] + item[4], prev[5] + item[5]]
             self.adj[r][other] = merged
             self.adj[other][r] = merged
         self.adj[s] = {}
@@ -823,7 +863,7 @@ class _Graph:
                 continue
             for s in self.adj[r]:
                 if r < s:
-                    heap.append((key_of(r, s), r, s, int(self.version[r]), int(self.version[s])))
+                    heap.append((key_of(r, s), r, s, self.version[r], self.version[s]))
         heapq.heapify(heap)
         while heap:
             key, r, s, vr, vs = heapq.heappop(heap)
@@ -835,7 +875,7 @@ class _Graph:
                 continue
             keep = self.unite(r, s)
             for other in self.adj[keep]:
-                heapq.heappush(heap, (key_of(keep, other), keep, other, int(self.version[keep]), int(self.version[other])))
+                heapq.heappush(heap, (key_of(keep, other), keep, other, self.version[keep], self.version[other]))
 
     # -- 去色带
 
@@ -846,10 +886,10 @@ class _Graph:
 
     def _band_fits(self, r: int, s: int) -> bool:
         """并完之后一块里各格子平均色的跨度不超过 ts_band_span（整块涂平均色仍不失真）。"""
-        if self.material_edge(r, s) or (self.walls is not None and not self.walls.same(r, s)):
+        if self.material_edge(r, s) or self.apart(r, s) > _CUE_SURE or (self.walls is not None and not self.walls.same(r, s)):
             return False
-        ext = np.maximum(self.hi[r], self.hi[s]) - np.minimum(self.lo[r], self.lo[s])
-        return float(np.sqrt((ext * ext).sum())) <= float(self.opts["ts_band_span"])
+        x, y, z = (max(a, b) - min(c, d) for a, b, c, d in zip(self.hi[r], self.hi[s], self.lo[r], self.lo[s]))
+        return math.sqrt(x * x + y * y + z * z) <= float(self.opts["ts_band_span"])
 
     def merge_bands(self) -> None:
         if float(self.opts["ts_band_orig"]) <= 0:
@@ -901,7 +941,7 @@ class _Graph:
             if other is None:
                 continue
             keep = self.unite(r, other)
-            heapq.heappush(heap, (self.area[keep], keep, int(self.version[keep])))
+            heapq.heappush(heap, (self.area[keep], keep, self.version[keep]))
 
     # -- 上限
 
@@ -924,7 +964,7 @@ class _Graph:
                 continue
             for s in self.adj[r]:
                 if r < s:
-                    heap.append((self._cap_cost(r, s), r, s, int(self.version[r]), int(self.version[s])))
+                    heap.append((self._cap_cost(r, s), r, s, self.version[r], self.version[s]))
         heapq.heapify(heap)
         while heap and self.alive > target:
             _c, r, s, vr, vs = heapq.heappop(heap)
@@ -932,7 +972,7 @@ class _Graph:
                 continue
             keep = self.unite(r, s)
             for other in self.adj[keep]:
-                heapq.heappush(heap, (self._cap_cost(keep, other), keep, other, int(self.version[keep]), int(self.version[other])))
+                heapq.heappush(heap, (self._cap_cost(keep, other), keep, other, self.version[keep], self.version[other]))
 
 
 # ---------------------------------------------------------------------------

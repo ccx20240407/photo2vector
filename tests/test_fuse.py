@@ -206,3 +206,57 @@ def test_texture_patch_goes_striking_detail_stays():
     # 没有纹理时照旧不并
     flat = _textured(_island(6, (0.36, 0.0, -0.1), outer=(0.30, 0.0, -0.1)), 0.0)
     assert fuse(flat, 0.09, 1.0)["region_count"] == 2
+
+
+# ---- 两样东西不并、不配成同色（C-1：pal_apart）
+
+
+def _apart(part, value):
+    """在每条边界上记「两侧是两样东西」的把握（value：{(a, b): 把握}，缺省 0）。"""
+    for item in part["extraction"]["boundaries"]:
+        p = value.get((item["a"], item["b"]), 0.0)
+        item["apart"], item["apart_px"] = p, p * item["edge_px"]
+    return part
+
+
+def test_two_things_do_not_fuse_even_without_an_edge():
+    colors = [[0.70, 0.0, -0.05], [0.74, 0.0, -0.05], [0.78, 0.0, -0.05]]
+    part = _apart(_partition(_stripes([60, 60, 80]), colors, {(0, 1): 0.05, (1, 2): 0.05}), {(1, 2): 0.9})
+    loose, strict = fuse(part, 0.07), fuse(part, 0.07, 0.0, 0.5)
+    assert loose["region_count"] == 1
+    assert strict["region_count"] == 2
+    assert _region_at(strict, 10) == _region_at(strict, 90) != _region_at(strict, 150)
+    # 并组之后，边界两侧的把握按长度合起来
+    left = strict["extraction"]["boundaries"]
+    assert len(left) == 1 and abs(left[0]["apart"] - 0.9) < 1e-6
+
+
+def test_small_thing_is_not_swallowed_when_it_reads_as_something_else():
+    assert fuse(_island(3, (0.63, 0.0, -0.1)), 0.07, 0.0, 0.5)["region_count"] == 1
+    part = _apart(_island(3, (0.63, 0.0, -0.1)), {(0, 1): 0.9})
+    assert fuse(part, 0.07)["region_count"] == 1  # 关掉时照旧并掉
+    assert fuse(part, 0.07, 0.0, 0.5)["region_count"] == 2
+
+
+def test_palette_keeps_two_close_things_visibly_apart():
+    """两样东西颜色只差 0.03（主要差在明暗，平时会配成同一档）：记了把握之后，配色后仍看得出差别。"""
+    colors = [[0.40, 0.01, 0.02], [0.43, 0.01, 0.02], [0.80, 0.02, 0.03], [0.62, 0.01, 0.02]]
+    base = parse_params({"preset": "flat"})
+
+    def gap(limit):
+        part = _apart(_partition(_stripes([60, 60, 40, 40]), colors, {}), {(0, 1): 0.9})
+        out, _info = design(part, {**base, "pal_apart": limit})
+        fill = np.asarray(out["fill"], np.float64)
+        return float(np.linalg.norm(fill[_region_at(out, 30)] - fill[_region_at(out, 90)]))
+
+    assert gap(0.0) < 0.02
+    assert gap(0.5) >= 0.025 - 1e-6
+
+
+def test_cache_key_follows_pal_apart():
+    from stage3.palette import key
+
+    base = parse_params({"preset": "flat"})
+    assert key({**base, "pal_apart": 0.0}) != key({**base, "pal_apart": 0.5})
+    off = {**base, "palette_mode": "off"}
+    assert key({**off, "pal_apart": 0.0}) != key({**off, "pal_apart": 0.5})

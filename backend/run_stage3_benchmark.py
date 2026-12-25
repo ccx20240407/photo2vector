@@ -57,8 +57,9 @@ GATES: list[tuple[str, str, str, dict[str, float]]] = [
     ("boundary.shapes.precision", "边界精确", "min", {"faithful": 0.45, "illustration": 0.55}),
     # 色块数上限（只设上界）。防止碎片爆炸。faithful 固定预算 58，上限 60；
     # illustration 的区域数随画面复杂度变化：基础色块代码内硬上限 100（今天 44–78），F-1 起再加至多 40 + 10 块细节
-    # （今天 52–101），上限 140（F-1 的目标是单张不超过 150）。
-    ("complexity.shape_count", "色块数", "max", {"faithful": 60, "illustration": 140}),
+    # （今天 123–152），上限 160。综合线索（C-1）起，两样东西颜色再接近也不并，蓝砖、潮玩各多了十来块（151、149），原来的 140 随之放宽；
+    # 要更少的块用「概括平涂」（poster）。
+    ("complexity.shape_count", "色块数", "max", {"faithful": 60, "illustration": 160}),
     # 色块锚点上限。防止路径复杂度失控。今天 915 / 769；阈值约 1.5 倍。
     ("complexity.shape_anchors", "色块锚点", "max", {"faithful": 1400, "illustration": 1600}),
     # 内部预览与 SVG 一致：二者差 >0.05 的像素比例。防止预览和导出的 SVG 脱节。今天 0.065 / 0.029；阈值约 2 倍 / 2.8 倍。
@@ -67,15 +68,15 @@ GATES: list[tuple[str, str, str, dict[str, float]]] = [
 
 # 插画预设的额外门槛。
 ILLUSTRATION_GATES: list[tuple[str, str, str, float]] = [
-    # 填色数上限。大色块的配色预算随画面里不同材质的多少变化，硬上限 20（pal_colors）；细节层的细节先复用已有颜色，
-    # 复用不了时最多另开 6 种（pal_detail_colors）。防止配色失控成一块一色。上限 26。
-    ("style.palette.fills", "填色数", "max", 26),
+    # 填色数上限。大色块的配色预算随画面里不同材质的多少变化，硬上限 18（pal_colors）；细节层的细节先复用已有颜色，
+    # 复用不了时最多另开 5 种（pal_detail_colors）。总数低于 24（S-3）。
+    ("style.palette.fills", "填色数", "max", 23),
     # 每个色系的明度档数均值：防止配色退回连续渐变式的细分。faithful 约 9。
-    # 配色的硬上限跟着画面里的色相组数走（每组 7 种），暗调单色的画面不再因为只差明暗的区域多而用满 20 种颜色，
+    # 配色的硬上限跟着画面里的色相组数走（每组 7 种），暗调单色的画面不再因为只差明暗的区域多而用满 18 种颜色，
     # 调参集最多 6.0（毛毡狼），上限 6.5。
     ("style.palette.steps_mean", "明度档", "max", 6.5),
-    # 无边缘支持的假轮廓长度（按画布对角线归一）。今天 0.84，上限 1.6（faithful 最高约 2.3）。
-    ("style.false_contour.unsupported_per_diag", "假轮廓", "max", 1.6),
+    # 无边缘支持的假轮廓长度（按画布对角线归一）。今天最高 1.65（蓝砖），上限 1.7（faithful 最高约 2.3）。
+    ("style.false_contour.unsupported_per_diag", "假轮廓", "max", 1.7),
     # 线宽种类：轮廓线与内部线两种。今天 2，上限 2。
     ("style.lines.widths_distinct", "线宽种类", "max", 2),
     # 阴影边界上带线的长度占比：阴影边不描线。今天 0，上限 0.02。

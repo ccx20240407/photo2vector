@@ -457,7 +457,10 @@ def build_shapes(partition: dict, shape_fit_tol: float, display_size: tuple[int,
             # 按证据放宽：每段弧每个角点的支持度（有真实边缘为 1）
             opts["support"] = opts["arc_support"](pm)
 
-        fitted, jxy, reg_info = regularize(pm, labels, scale, display_size, opts, lambda arc: fit_arc(arc, tol, scale, opts))
+        fit_all = regularize
+        if int(opts.get("geo_fit", 0)) > 0:
+            from stage3.contour import outline as fit_all  # 新的轮廓规整（S-1）
+        fitted, jxy, reg_info = fit_all(pm, labels, scale, display_size, opts, lambda arc: fit_arc(arc, tol, scale, opts))
     else:
         fitted = [fit_arc(arc, tol, scale, opts) for arc in pm["arcs"]]
     count = int(labels.max()) + 1

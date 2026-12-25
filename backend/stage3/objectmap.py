@@ -46,6 +46,7 @@ APART = 0.25  # 跨物体的两块：色差加上这么多（远高于任何合�
 _KIN = 0.7
 _FREE = 0.35
 _PLAIN = 0.2  # 两侧物体的主体分都低于它：背景对背景，不设墙、不分色
+_SURE, _ALIKE = 0.98, 0.30  # certainty：跨物体、同一主体物体里的把握
 _ALIEN = 0.20  # 越界的一片与物体自己的平均色差得比这多（OKLab）：不是同色相连，是背景从缝里露出来
 _DEPTH = 7.0  # 格子越过物体边界不到这么多工作像素（长边 896）：算边界偏了，不切
 _BACK_WITHIN = 0.45  # ob_budget = 1 时，纯背景物体里的色差再乘 1 − 它
@@ -208,8 +209,9 @@ def standing(objects: np.ndarray, saliency: np.ndarray, parent=()) -> np.ndarray
     return score
 
 
-def mark(regions: list, labels: np.ndarray, owner: np.ndarray, subject: np.ndarray) -> None:
-    """在提取信息的区域上记它属于哪个物体（占得最多的那个）和这个物体有多像主体（原地修改）。owner：每个像素的物体编号。"""
+def mark(regions: list, boundaries: list, labels: np.ndarray, owner: np.ndarray, subject: np.ndarray) -> None:
+    """在提取信息的区域上记它属于哪个物体（占得最多的那个）和这个物体有多像主体，并把跨物体的边界上「是两样东西」的把握
+    （apart，见 cues.mark）改成 1：去无边色块、配色、重绘都看这个把握，不必各自再认物体（原地修改）。owner：每个像素的物体编号。"""
     count, number = int(labels.max()) + 1, int(owner.max()) + 1
     table = np.zeros((count, number), np.int64)
     np.add.at(table, (labels.ravel(), owner.ravel()), 1)
@@ -218,6 +220,19 @@ def mark(regions: list, labels: np.ndarray, owner: np.ndarray, subject: np.ndarr
         k = int(best[int(item["id"])]) if int(item["id"]) < count else 0
         item["object"] = k
         item["subject"] = round(float(subject[k]), 3)
+    side = of_regions({"regions": regions}, count)
+    for item in boundaries:
+        a, b = int(item["a"]), int(item["b"])
+        if 0 <= a < count and 0 <= b < count and side[a] != side[b]:
+            item["apart"] = 1.0
+            item["apart_px"] = float(item.get("edge_px", item.get("length", 0.0)))
+
+
+def certainty(owner_a: int, owner_b: int, apart: float) -> float:
+    """两块是两样东西的把握，按物体图改写：跨物体的几乎肯定；同一个主体物体里的至多算「多半是同一样」；背景里的照线索。"""
+    if owner_a != owner_b:
+        return max(apart, _SURE)
+    return apart if owner_a < 0 else min(apart, _ALIKE)
 
 
 def of_regions(extraction: dict | None, count: int) -> np.ndarray | None:

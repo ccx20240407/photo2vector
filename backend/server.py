@@ -82,6 +82,7 @@ _STAGE3_PRESET_META = {
     "faithful": ("写实", "忠于照片的色块，阶段二笔画描线。"),
     "illustration": ("勾线平涂", "色调分离分区 + 重新设计配色 + 轮廓线，扁平插画。"),
     "flat": ("无线平涂", "与勾线平涂同一套分区和配色，不描线。适合主体干净、颜色分明的图。"),
+    "poster": ("概括平涂", "以无线平涂为底稿再画一遍：碎块并成大块，每样东西只留两档明暗，轮廓按直线、尖角、长弧重画。"),
 }
 _STAGE3_CONTROLS = [
     {
@@ -90,10 +91,25 @@ _STAGE3_CONTROLS = [
         "requires": {"preset": ["illustration", "flat"]},
     },
     {
+        "key": "gen_level", "label": "概括程度", "kind": "range", "step": 0.05,
+        "hint": "在分好的色块上再画一遍，并成更大的块。越大，块越少、轮廓越简单；0 关闭，就是无线平涂的底稿。"
+                "压着线稿的边、分得清的两样东西最后才并，没有线稿的明暗过渡先并。",
+        "requires": {"palette_mode": ["design"]},
+    },
+    {
+        "key": "gen_tones", "label": "明暗档数", "kind": "range", "step": 1, "max": 3,
+        "hint": "概括时每样东西最多用几档明暗：1 只有一个底色，2 是底色加阴影。概括程度为 0 时不起作用。",
+        "requires": {"palette_mode": ["design"]},
+    },
+    {
+        "key": "geo_fit", "label": "规整轮廓", "kind": "toggle",
+        "hint": "轮廓按直线、尖角和长弧重画：直的画直，拐角保持尖，弯的用少量长弧。关闭时贴着色块原来的边。",
+    },
+    {
         "key": "objects", "label": "分物体（实验）", "kind": "toggle",
         "hint": "用一个小模型（MobileSAM，约 45 MB，只用 CPU，每张约 3 秒）认出哪些像素是一样东西：手臂不会和同色的地面并成一块，"
                 "勾线只画物体的轮廓。色块、颜色、线条仍由原来的算法画。默认关闭。",
-        "requires": {"preset": ["illustration", "flat"], "photo_detail": [0]},
+        "requires": {"preset": ["illustration", "flat", "poster"], "photo_detail": [0]},
     },
     {
         "key": "partition_mode", "label": "分区方式", "kind": "choice",
@@ -119,12 +135,12 @@ _STAGE3_CONTROLS = [
     {
         "key": "ts_diffuse_strength", "label": "分区时的光照校正", "kind": "range", "step": 0.01, "advanced": True,
         "hint": "按估计的平缓光照调整分区。0 关闭，1 使用完整估计。可观察同一材质在明暗变化处如何分块。",
-        "requires": {"preset": ["illustration", "flat"], "partition_mode": ["tone", "auto"]},
+        "requires": {"preset": ["illustration", "flat", "poster"], "partition_mode": ["tone", "auto"]},
     },
     {
         "key": "ts_barrier", "label": "材质边界阈值", "kind": "range", "step": 0.001, "advanced": True,
         "hint": "寻找两个尺度上都存在的颜色边界。较小的正值可保留较弱的材质交界，0 关闭。",
-        "requires": {"preset": ["illustration", "flat"], "partition_mode": ["tone", "auto"]},
+        "requires": {"preset": ["illustration", "flat", "poster"], "partition_mode": ["tone", "auto"]},
     },
     {
         "key": "pal_fuse", "label": "平滑处并色", "kind": "range", "step": 0.005, "min": 0.0, "max": 0.15,
@@ -185,7 +201,7 @@ _STAGE3_CONTROLS = [
     },
     {
         "key": "pal_colors", "label": "配色数上限", "kind": "range", "step": 1,
-        "hint": "整幅画最多用几种颜色，超出时先合并最接近的两种。",
+        "hint": "大色块最多用几种颜色，超出时先合并最接近的两种；小细节还可以再加两三成（默认 18 + 5，总共不到 24 种）。",
         "requires": {"palette_mode": ["design"]},
     },
     {

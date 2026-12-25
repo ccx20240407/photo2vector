@@ -65,6 +65,8 @@ TIDY_DEFAULTS = {
     "tidy_crisp": 1,
     # 证据冻结（D-3′）：1 = 有支持的边界、墨线不动；0 = 不看证据
     "tidy_evidence": 0,
+    # 画布边上 tidy_rim × σ 宽的一圈不动：模糊在画布边做镜像延拓，斜着出画的边界会被掰成垂直，直线的末端就翘了；0 = 不管
+    "tidy_rim": 0.0,
 }
 
 TIDY_RANGES = {
@@ -86,6 +88,7 @@ TIDY_RANGES = {
     "tidy_run": (0.0, 20.0),
     "tidy_dev": (0.0, 10.0),
     "tidy_crisp": (0, 1),
+    "tidy_rim": (0.0, 10.0),
 }
 
 TIDY_INTS = {"tidy_iters", "tidy_hidden", "tidy_evidence", "tidy_crisp"}
@@ -209,16 +212,18 @@ def support_map(pm: dict, support: list[np.ndarray], shape: tuple[int, int]) -> 
 
 
 def _mbo(labels: np.ndarray, free: np.ndarray, sigma: float, iters: int, fixed: np.ndarray | None = None,
-         sigma_map: np.ndarray | None = None, area_gain: float = 0.0) -> np.ndarray:
+         sigma_map: np.ndarray | None = None, area_gain: float = 0.0, reach: float = 3.0) -> np.ndarray:
     """多相 MBO：只在 free 像素上换标签，fixed 的标签不参与竞争（不缩也不长）。
     sigma_map 给出每个像素的高斯 σ（按 σ、σ/2 两档取）。area_gain > 0 时保面积：每个标签的得分加一个偏置 λ，
     每轮内迭代几次，按面积亏损 / 周长（需要外推的像素数）换算成得分调 λ——直边上偏置 b 把边界推出
-    b·√(2π)σ/2 像素。这样毛边被抹平，圆的、凸的东西不缩。每个标签只在它的外接框（外扩 3σ）里算模糊，省时。"""
+    b·√(2π)σ/2 像素。这样毛边被抹平，圆的、凸的东西不缩。每个标签只在它的外接框（外扩 3σ）里算模糊，省时。
+    reach：离现在的边界多少个 σ 以内的像素才可能换标签（3 是模糊核够得着的范围）。"""
     from scipy import ndimage
 
     cur = labels.copy()
     height, width = cur.shape
     pad = int(math.ceil(3.0 * sigma)) + 1
+    near = int(math.ceil(reach * sigma)) + 1
     count = int(cur.max()) + 1
     levels = [sigma, 0.5 * sigma]
     level = np.zeros(cur.shape, np.int8)
@@ -230,7 +235,7 @@ def _mbo(labels: np.ndarray, free: np.ndarray, sigma: float, iters: int, fixed: 
     for _ in range(iters):
         # 只有 free 且靠近边界的像素会变：先找出候选区
         edge = _edges4(cur)
-        band = cv2.dilate(edge.astype(np.uint8), np.ones((2 * pad + 1, 2 * pad + 1), np.uint8)) > 0
+        band = cv2.dilate(edge.astype(np.uint8), np.ones((2 * near + 1, 2 * near + 1), np.uint8)) > 0
         active = band & free
         if not active.any():
             break
@@ -589,6 +594,10 @@ def tidy(partition: dict, lab: np.ndarray, params: dict, display_size: tuple[int
         sigma_map = cv2.erode(own, np.ones((win, win), np.uint8))
     sigma_min = max(1.0, 0.5 * sigma)
     frozen |= sigma_map < sigma_min
+    rim = int(math.ceil(float(params.get("tidy_rim", TIDY_DEFAULTS["tidy_rim"])) * sigma))
+    if rim > 0:
+        frozen[:rim] = frozen[-rim:] = True
+        frozen[:, :rim] = frozen[:, -rim:] = True
     free = ~frozen
     new = _mbo(labels, free, sigma, iters, fixed, sigma_map, float(params.get("tidy_area", TIDY_DEFAULTS["tidy_area"])))
     count = int(labels.max()) + 1

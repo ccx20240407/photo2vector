@@ -34,6 +34,7 @@ from scipy import ndimage
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import breadth_first_order, maximum_flow
 
+from stage3.edge_routing import lab_to_hex
 from stage3.material import _pair_lengths
 
 # focus_level：重点区域画不画（绘制层，切换不必重新提取）
@@ -70,7 +71,11 @@ _SLIVER_DE = 0.045  # 薄片的颜色与局部在同一处的颜色差得比这�
 _NEAR = 24  # 局部场景里离洞这么远以外的区域并成一块（只为省时间，它们不输出）
 _SEAM_DE = 0.10  # 跨接缝的区域与洞外全图的颜色相差不超过它，改用全图的颜色
 _SNAP_DE = 0.03  # 离全图调色盘某色不超过它的局部颜色改用那种颜色
+_SEAM_DEEP, _SEAM_TINT, _SNAP_TINT = 0.18, 0.35, 0.012  # 重绘时：跨接缝的面总色差最多第一个，a、b 的差最多是自己色度的第二个倍；别处靠齐 a、b 最多差第三个
 _KEEP_DE = 0.03  # 局部里相邻两块原色差不小于它，对齐后不许同色
+_LIMIT_FOCUS = 6.0  # 凑整幅画的颜色数时，窗口里的面积算这么多倍（五官小，但比背景要紧）
+_LIMIT_TOUCH = 0.01  # 两种颜色挨着的边界到对角线的这么多，才算「相邻的两块」
+_LIMIT_HUE, _LIMIT_TINT = 8.0, 0.04  # 并颜色时 a、b 差的权重；相邻两种的 a、b 差到后者算色味不同
 LINE_SCALE = 0.8  # 局部的线宽相对全图
 LINE_SMALL = 7.0  # 局部里等效边长不到这么多倍线宽的小块不描边（见 outline.py 的 line_small）
 
@@ -508,8 +513,11 @@ def inside_mask(item: dict, size: tuple[int, int]) -> np.ndarray:
 # ---------- 颜色 ----------
 
 
-def align_colors(partition: dict, around: np.ndarray, palette: dict[str, np.ndarray]) -> tuple[dict, dict[int, str]]:
+def align_colors(partition: dict, around: np.ndarray, palette: dict[str, np.ndarray],
+                 loose: bool = False) -> tuple[dict, dict[int, str]]:
     """局部的颜色向全图靠齐。around：局部网格上每个像素在全图里的填色编号（palette 键的序号）；palette：全图填色 {hex: OKLab}。
+    loose（重绘时，见 redraw.py）：全图并得更狠，渐变的天空成了一块，跨接缝的同一个面深浅可以差得更多（_SEAM_DEEP）；
+    但色味要更像才靠齐（_SEAM_TINT、_SNAP_TINT）——块大、颜色少，皮肤换成头发的灰一眼就看得到。
     返回 (新分区, {跨接缝并且改用了洞外颜色的局部区域: 那种颜色})。"""
     labels = partition["labels"]
     below = partition.get("below")
@@ -533,15 +541,19 @@ def align_colors(partition: dict, around: np.ndarray, palette: dict[str, np.ndar
         keys = np.unique(np.minimum(a[hit], b[hit]).astype(np.int64) * count + np.maximum(a[hit], b[hit]))
         touching.update((int(k // count), int(k % count)) for k in keys.tolist())
     gaps = np.sqrt(((fill[:, None, :] - colors[None, :, :]) ** 2).sum(axis=2))
+    tints = np.sqrt(((fill[:, None, 1:] - colors[None, :, 1:]) ** 2).sum(axis=2))
+    # 鲜艳的蓝天色味差 0.03 看不出来，淡的皮肤差 0.03 就换了颜色：跨接缝的按自己的色度算
+    seam_tint = np.maximum(_SEAM_TINT * np.hypot(fill[:, 1], fill[:, 2]), _SNAP_TINT) if loose else np.full(count, np.inf)
+    seam_de, snap_tint = (_SEAM_DEEP, _SNAP_TINT) if loose else (_SEAM_DE, np.inf)
     target = np.full(count, -1, np.int64)
     strength = np.zeros(count)  # 跨接缝的按接缝长度，只是颜色相近的记 0
     for k in np.flatnonzero(~below & (np.asarray(partition["area"]) > 0)).tolist():
         best = int(votes[k].argmax())
-        if votes[k, best] >= 4 and gaps[k, best] <= _SEAM_DE:
+        if votes[k, best] >= 4 and gaps[k, best] <= seam_de and tints[k, best] <= seam_tint[k]:
             target[k], strength[k] = best, votes[k, best]
             continue
-        best = int(gaps[k].argmin())
-        if gaps[k, best] <= _SNAP_DE:
+        best = int(np.where(tints[k] <= snap_tint, gaps[k], np.inf).argmin())
+        if gaps[k, best] <= _SNAP_DE and tints[k, best] <= snap_tint:
             target[k] = best
     # 相邻两块原来分得清的，对齐后不许同色：撤掉接缝短的、离得远的那一个
     for _round in range(6):
@@ -587,11 +599,11 @@ class Canvas:
         self._codes = codes.astype(np.float32)
         self._areas = [(value, float(pixels)) for value, pixels in zip(partition["hex"], partition["area"])]
 
-    def align(self, item: dict, cut: dict) -> tuple[dict, dict[int, str]]:
+    def align(self, item: dict, cut: dict, loose: bool = False) -> tuple[dict, dict[int, str]]:
         """切开的局部分区（cut_local）的颜色向眼前的画面靠齐，见 align_colors。"""
         height, width = cut["labels"].shape
         around = np.rint(to_local(self._codes, item["window"], (width, height), nearest=True)).astype(np.int64)
-        return align_colors(cut, around, self._colors)
+        return align_colors(cut, around, self._colors, loose)
 
     def put(self, item: dict, cut: dict) -> None:
         """把切好、配好色的局部分区并进来。"""
@@ -608,6 +620,64 @@ class Canvas:
 
     def shares(self) -> list[dict]:
         return palette_shares([value for value, _ in self._areas], np.array([pixels for _, pixels in self._areas]))
+
+    def limit(self, most: int, windows: list[np.ndarray]) -> dict[str, str]:
+        """整幅画（全图加窗口）的颜色超过 most 种时，两种两种地并，返回 {原来的颜色: 改成的颜色}（没变的不列）；不超过时为空。
+        并后的颜色取两种按面积的平均（色度取色度的平均，不发灰）：两边各让一小步，比一方照用另一方的（脸借了裙子的粉）看不出来得多。
+        代价 = 并后两边走样的总量（Ward），换色相比只差明暗糟得多，a、b 的差按 _LIMIT_HUE 算；窗口里的面积算 _LIMIT_FOCUS 倍；
+        相邻又分得清的两种：只差明暗的（同一件背心的受光和暗部）加倍，色味也不同的放到最后（并了就少一条轮廓）。"""
+        names = list(self._colors)
+        count = len(names)
+        codes = np.rint(self._codes).astype(np.int64)
+        value = np.ones(codes.shape)
+        for mask in windows:
+            value[mask] = _LIMIT_FOCUS
+        weight = np.bincount(codes.ravel(), weights=value.ravel(), minlength=count)
+        # 很小的色块在全图的网格上可能一个像素都没有：按记下的面积算
+        order = {name: k for k, name in enumerate(names)}
+        noted = np.zeros(count)
+        for name, pixels in self._areas:
+            noted[order[name]] += pixels
+        weight = np.maximum(weight, noted)
+        live = weight > 0
+        if np.count_nonzero(live) <= most:
+            return {}
+        touch = np.zeros((count, count))
+        for a, b in ((codes[:, :-1], codes[:, 1:]), (codes[:-1], codes[1:])):
+            edge = a != b
+            np.add.at(touch, (a[edge], b[edge]), 1.0)
+        touch += touch.T
+        lab = np.array([self._colors[name] for name in names], np.float64)
+        chroma = np.hypot(lab[:, 1], lab[:, 2])
+        reach = _LIMIT_TOUCH * math.hypot(*codes.shape)
+        into = np.arange(count)
+        while np.count_nonzero(live) > most:
+            gap = lab[:, None] - lab[None]
+            tint = (gap[..., 1:] ** 2).sum(axis=2)
+            close = (touch >= reach) & (np.sqrt((gap**2).sum(axis=2)) >= _KEEP_DE)
+            both = weight[:, None] * weight[None] / np.maximum(weight[:, None] + weight[None], 1e-9)
+            cost = both * (gap[..., 0] ** 2 + _LIMIT_HUE * tint) / codes.size
+            cost = cost * np.where(close, 2.0, 1.0) + (close & (tint >= _LIMIT_TINT**2))
+            cost[~live[:, None] | ~live[None]] = np.inf
+            np.fill_diagonal(cost, np.inf)
+            x, y = divmod(int(cost.argmin()), count)
+            x, y = (x, y) if weight[x] <= weight[y] else (y, x)
+            share = weight[x] / (weight[x] + weight[y])
+            lab[y] = share * lab[x] + (1.0 - share) * lab[y]
+            chroma[y] = share * chroma[x] + (1.0 - share) * chroma[y]
+            now = math.hypot(lab[y, 1], lab[y, 2])
+            if now > 1e-6:
+                lab[y, 1:] *= chroma[y] / now
+            weight[y] += weight[x]
+            touch[y] += touch[x]
+            touch[:, y] += touch[:, x]
+            live[x] = False
+            into[into == x] = y
+        merged = set(into[into != np.arange(count)].tolist())
+        final = {k: lab_to_hex(lab[k]) if k in merged else names[k] for k in np.flatnonzero(live).tolist()}
+        moved = {names[k]: final[int(into[k])] for k in range(count) if int(into[k]) in final and final[int(into[k])] != names[k]}
+        self._areas = [(moved.get(name, name), pixels) for name, pixels in self._areas]
+        return moved
 
 
 # ---------- 搬到全图坐标 ----------

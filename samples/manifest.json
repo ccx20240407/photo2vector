@@ -297,6 +297,54 @@
       "orig_sha256": "51cf869927b8dc2f6f1de9ff45a46534a4bf079e9799702148995522e7ce73dc"
     },
     {
+      "id": "mj12_blue_coat",
+      "short": "藍大衣",
+      "file": "samples/mj12_blue_coat.jpg",
+      "split": "holdout",
+      "kind": "photo",
+      "builtin": false,
+      "note": "時裝人像：大塊藍、淺藍、酒紅，手袋和翻領是大幾何形；手指、側臉",
+      "focus": [
+        [0.35, 0.04, 0.75, 0.31],
+        [0.06, 0.67, 0.8, 0.88]
+      ],
+      "size": [1024, 1536],
+      "orig_size": [1792, 2688],
+      "orig_sha256": "3f8de273703af979c219b5346ad57148070ae7b83624c4a7c231a13eff31caa5"
+    },
+    {
+      "id": "mj13_pool_float",
+      "short": "泳池漂浮",
+      "file": "samples/mj13_pool_float.jpg",
+      "split": "holdout",
+      "kind": "photo",
+      "builtin": false,
+      "note": "水面：波紋和光斑鋪滿全圖，手臂半沒在水裡，沒有直邊",
+      "focus": [
+        [0.57, 0.28, 0.91, 0.59]
+      ],
+      "size": [1024, 1024],
+      "orig_size": [1024, 1024],
+      "orig_sha256": "dd8fe4f722a155fd93911419b293455fdd89c5ce9fe3f25d3b21c41d25d71c4b"
+    },
+    {
+      "id": "mj14_toy_trio",
+      "short": "玩偶三怪",
+      "file": "samples/mj14_toy_trio.jpg",
+      "split": "holdout",
+      "kind": "object",
+      "builtin": false,
+      "note": "3D 玩偶：形狀圓潤分明、棋盤格、絨毛、細小文字",
+      "focus": [
+        [0.25, 0.27, 0.73, 0.47],
+        [0.42, 0.45, 0.77, 0.91],
+        [0.08, 0.64, 0.46, 0.84]
+      ],
+      "size": [960, 1200],
+      "orig_size": [960, 1200],
+      "orig_sha256": "0f0d26caf480934c83abdd746b418476fe3b0028fa2b61dadc75397b0fc020e8"
+    },
+    {
       "id": "sci_astronaut",
       "short": "宇航员肖像",
       "file": "samples/sci_astronaut.png",

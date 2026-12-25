@@ -230,6 +230,61 @@ def test_align_colors_makes_the_seam_disappear_without_merging_neighbours():
     assert out["hex"][by_source[0]] != out["hex"][by_source[1]]
 
 
+def test_same_surface_follows_the_picture_further_when_redrawing():
+    """重绘时全图的天空并成了一块，窗口里的天可能浅一档：跨过接缝的同一个面仍改用洞外的颜色，脸旁边才不会露出一个方块。"""
+    part, item = _local_case()
+    cut = focus.cut_local(part, item)
+    palette = {"#8f9fb0": np.array(GREY) - (0.14, 0.0, 0.0)}
+    around = np.zeros(cut["labels"].shape, np.int64)
+    ground = next(k for k, s in enumerate(cut["source"]) if s == 0 and not cut["below"][k])
+    assert focus.align_colors(cut, around, palette)[0]["hex"][ground] == part["hex"][0]
+    assert focus.align_colors(cut, around, palette, loose=True)[0]["hex"][ground] == "#8f9fb0"
+    # 深浅可以差一档，色味不行：皮肤不改用头发的灰
+    skin = next(k for k, s in enumerate(cut["source"]) if s == 1 and not cut["below"][k])
+    greyer = {"#b2b2b2": np.array(GREY), "#a29080": np.array(SKIN) - (0.0, 0.015, 0.010)}
+    assert focus.align_colors(cut, around, greyer)[0]["hex"][skin] == "#a29080"
+    assert focus.align_colors(cut, around, greyer, loose=True)[0]["hex"][skin] == part["hex"][1]
+
+
+# ---------- 总色数 ----------
+
+
+def _canvas(colors, widths, height=60):
+    """竖条拼成的画面：每条一种颜色。"""
+    labels = np.tile(np.repeat(np.arange(len(widths)), widths), (height, 1)).astype(np.int32)
+    fill = np.asarray(colors, np.float32)
+    return focus.Canvas({"labels": labels, "fill": fill, "hex": [f"#{k:06x}" for k in range(len(widths))],
+                         "area": np.bincount(labels.ravel()).astype(np.float64)})
+
+
+def test_limit_caps_the_number_of_colours_and_keeps_the_rest():
+    rng = np.random.default_rng(0)
+    canvas = _canvas(rng.uniform((0.2, -0.1, -0.1), (0.9, 0.1, 0.1), (30, 3)), rng.integers(6, 30, 30))
+    assert canvas.limit(30, []) == {}
+    before = {item["hex"] for item in canvas.shares()}
+    moved = canvas.limit(12, [])
+    left = {item["hex"] for item in canvas.shares()}
+    assert len(left) == 12
+    assert set(moved.values()) <= left and not set(moved) & left
+    assert before - set(moved) == left - set(moved.values())  # 没并的颜色原样不动
+
+
+def test_limit_gives_up_a_shade_before_changing_a_hue():
+    """粉背心的受光、暗部挨着，画面别处有顶橙红的帽子：少一种颜色时暗部并进受光，不借帽子的颜色。"""
+    lit, dark, cap = (0.70, 0.135, 0.015), (0.62, 0.125, 0.030), (0.61, 0.135, 0.085)
+    canvas = _canvas([lit, dark, (0.55, -0.03, -0.12), cap], [60, 30, 60, 40])
+    moved = canvas.limit(3, [])
+    assert set(moved) == {"#000000", "#000001"} and len(set(moved.values())) == 1  # 两边各让一步，帽子和蓝天不动
+
+
+def test_limit_keeps_touching_things_apart():
+    """米白的手挨着浅蓝的天，别处有两种差不多的灰：先并两种灰。"""
+    canvas = _canvas([(0.85, -0.004, -0.035), (0.90, 0.014, 0.017), (0.40, 0.0, 0.0), (0.60, 0.1, 0.1), (0.47, 0.0, 0.0)],
+                     [80, 12, 60, 30, 60])
+    moved = canvas.limit(4, [])
+    assert set(moved) == {"#000002", "#000004"} and len(set(moved.values())) == 1
+
+
 # ---------- 裁线 ----------
 
 
@@ -490,3 +545,13 @@ def test_small_patches_are_not_outlined_when_asked():
     assert boxes({}) == [30, 140]
     assert boxes({"line_small": 12.0}) == [30]  # 边长 10 的小块不到 12 倍线宽
     assert math.isclose(OUTLINE_DEFAULTS["line_small"], 0.0)
+
+
+@pytest.mark.parametrize("preset", ["flat", "poster"])
+def test_whole_picture_with_closeups_stays_below_the_colour_limit(portrait, preset):
+    """窗口里另开的颜色也算在总数里；重绘和底稿都一样。"""
+    params = {**stage3.parse_params({"preset": preset}), "pal_colors": 5, "pal_detail_colors": 1}
+    out = stage3.draw(portrait["focus"], {key: params[key] for key in stage3.DRAW_KEYS})
+    assert len({shape["fill"] for shape in out["shapes"]}) <= 6
+    assert {shape["fill"] for shape in out["shapes"]} <= {item["hex"] for item in out["palette"]}
+    assert out["illustration_stats"]["shape_coverage"] == 1.0
