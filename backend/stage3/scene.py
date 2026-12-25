@@ -44,7 +44,7 @@ def check_scene(scene) -> None:
             raise ValueError("scene 的重点区域缺少字段")
         check_scene(item["scene"])
     for face in scene.get("faces") or []:
-        if not isinstance(face, dict) or any(key not in face for key in ("box", "oval", "skin", "zones", "guards", "parts")):
+        if not isinstance(face, dict) or any(key not in face for key in ("box", "oval", "skin", "zones", "soft", "guards", "parts")):
             raise ValueError("scene 的脸缺少字段")
 
 

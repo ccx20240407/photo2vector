@@ -32,6 +32,8 @@ _BUDGET_MIN = 40
 _LOCK = threading.Lock()
 _SCENES: OrderedDict[tuple, dict] = OrderedDict()
 _LIMIT = 12
+_STUDIES: OrderedDict[tuple, list] = OrderedDict()  # 量过的脸：一张合照几十张，不必每换一个绘制参数都重量
+_STUDY_LIMIT = 4
 
 
 def add_focus(scene: dict, rgb: np.ndarray, boxes, params: dict | None = None, *, stage2: dict | None = None,
@@ -44,7 +46,7 @@ def add_focus(scene: dict, rgb: np.ndarray, boxes, params: dict | None = None, *
     extra = {} if zoom_max is None else {"zoom_max": zoom_max}
     scene = {key: value for key, value in scene.items() if key != "faces"}
     boxes = list(boxes or [])
-    seen = face_layer.study(rgb, faces, size) if faces else []
+    seen = _studied(rgb, faces, size) if faces else []
     if seen:
         scene["faces"] = seen
     windows = focus_layer.plan([*boxes, *face_layer.boxes(seen, boxes)], size, **extra)
@@ -108,6 +110,22 @@ def describe_faces(report: dict) -> str:
     told = [(report["drawn"], "张画了五官"), (report["calmed"], "张五官看不清、只理顺皮肤"), (report["enlarged"], "张侧脸只放大"),
             (report["left"], "张太小或失焦、没有动")]
     return f"自动画脸：找到 {report['found']} 张，" + "，".join(f"{count} {text}" for count, text in told if count)
+
+
+def _studied(rgb: np.ndarray, faces: list[dict], size: tuple[int, int]) -> list[dict]:
+    key = (size, rgb.shape, hashlib.sha1(np.ascontiguousarray(rgb).tobytes()).hexdigest(),
+           hashlib.sha1(b"".join(np.asarray(face["points"]).tobytes() for face in faces)).hexdigest())
+    with _LOCK:
+        found = _STUDIES.get(key)
+        if found is not None:
+            _STUDIES.move_to_end(key)
+            return found
+    found = face_layer.study(rgb, faces, size)
+    with _LOCK:
+        _STUDIES[key] = found
+        while len(_STUDIES) > _STUDY_LIMIT:
+            _STUDIES.popitem(last=False)
+    return found
 
 
 def _window_params(params: dict | None, zoom: float) -> dict:

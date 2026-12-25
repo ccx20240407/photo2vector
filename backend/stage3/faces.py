@@ -4,11 +4,12 @@
 没有脸、或开关没开（faces=0）时，整条管线与没有这个模块时逐字节相同。
 
 - 量（study，提取时，看原图）：把脸摆正、放大到统一大小，逐样问「看得见吗」：太小、失焦的脸整张不管；全侧脸只放大、不画；
-  眼睛周围不是皮肤的颜色，就是戴着墨镜；眉毛要比上下的皮肤暗；嘴唇要和旁边的皮肤分得开；嘴上有一块从外面伸进来的别的颜色
-  （棒棒糖、吸管），这张嘴就不画。看得见的，形状由关键点定：眼皮、唇线各一两段曲线，眉毛是中间粗两头尖的一笔。颜色取自原图。
+  两只眼睛周围都不是皮肤的颜色，就是戴着墨镜；嘴的颜色不像嘴唇，就是口罩；从外面伸到嘴上的东西（棒棒糖、吸管），嘴让开它的轮廓；
+  绕着两只眼各有一圈细线，才是透明镜片的眼镜。看得见的，形状由关键点定：眼皮、唇线各一两段曲线，眉毛是中间粗两头尖的一笔，
+  鼻子是背光的一侧加两小笔鼻孔。颜色取自原图。
 - 理顺皮肤（calm，绘制时，配色之后）：脸上像皮肤的碎块、以及被新画的五官替换掉的碎块，合在一起重新分成两档明暗，交界是一条
   理顺了的长曲线。头发、眼镜、胡子、手和脸以外的地方不动。
-- 画（add，绘制时，几何之后、调色之前）：五官自成一组可编辑的路径，叠在脸上。颜色优先用画面里已有的，不够才另开，
+- 画（shapes，绘制时，几何之后、调色之前）：五官自成一组可编辑的路径，叠在脸上。颜色优先用画面里已有的，不够才另开，
   整幅画（连五官）仍不超过 pal_colors + pal_detail_colors 种。
 """
 
@@ -30,11 +31,13 @@ FACE_INTS = {"faces"}
 
 _OVAL = [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136, 172, 58, 132,
          93, 234, 127, 162, 21, 54, 103, 67, 109]
-# 每只眼：上眼皮、下眼皮（都从外眼角到内眼角）、眼珠中心、眼珠一圈、眼睛周围一圈皮肤
+# 每只眼：上眼皮、下眼皮（都从外眼角到内眼角）、双眼皮的褶（同向）、眼珠中心、眼珠一圈、眼睛周围一圈皮肤
 _EYES = (
-    {"up": [33, 246, 161, 160, 159, 158, 157, 173, 133], "low": [33, 7, 163, 144, 145, 153, 154, 155, 133], "iris": 468, "rim": [469, 470, 471, 472],
+    {"up": [33, 246, 161, 160, 159, 158, 157, 173, 133], "low": [33, 7, 163, 144, 145, 153, 154, 155, 133], "fold": [247, 30, 29, 27, 28, 56, 190],
+     "iris": 468, "rim": [469, 470, 471, 472],
      "ring": [113, 225, 224, 223, 222, 221, 189, 244, 233, 232, 231, 230, 229, 228, 31, 226]},
-    {"up": [263, 466, 388, 387, 386, 385, 384, 398, 362], "low": [263, 249, 390, 373, 374, 380, 381, 382, 362], "iris": 473, "rim": [474, 475, 476, 477],
+    {"up": [263, 466, 388, 387, 386, 385, 384, 398, 362], "low": [263, 249, 390, 373, 374, 380, 381, 382, 362], "fold": [467, 260, 259, 257, 258, 286, 414],
+     "iris": 473, "rim": [474, 475, 476, 477],
      "ring": [342, 445, 444, 443, 442, 441, 413, 464, 453, 452, 451, 450, 449, 448, 261, 446]},
 )
 # 每条眉：上沿、下沿，都从眉头（靠鼻子）到眉尾
@@ -49,6 +52,10 @@ _BARE = ([109, 10, 338, 337, 9, 108], [116, 117, 118, 101, 205, 50, 123], [345, 
          [201, 200, 421, 428, 199, 208])
 # 鼻翼底：左、右，都从外到内
 _WINGS = ([64, 98, 97], [294, 327, 326])
+# 鼻梁的棱线（从上到下）；鼻子左、右两侧的边（从上到鼻翼）；鼻底（从左到右）
+_RIDGE = [6, 197, 195, 5, 4, 1, 94]
+_FLANKS = ([6, 196, 236, 131, 48, 64], [6, 419, 456, 360, 278, 294])
+_TEMPLES = (127, 356)  # 太阳穴：画面左、右
 # 鼻子和上唇之间的一条线，从画面左到右；它中间五个点往上对着的鼻底
 _ABOVE_LIP = [186, 92, 165, 167, 164, 393, 391, 322, 410]
 _NOSE_BASE = [98, 97, 2, 326, 327]
@@ -61,15 +68,21 @@ _BLUR = 0.040  # 细部反差 ÷ 整体反差低于它：失焦的脸（倒影�
 _FINE = 400  # 摆正的脸：每单位多少像素
 _HALF = 0.80  # 取到中心两侧各这么多单位
 _COVER_TINT, _COVER_DARK, _COVER = 0.04, 0.40, 0.45  # 眼睛周围：色味差过第一个、或比皮肤暗过第二个的像素超过第三个，算被遮住
+_COVER_ONE = 0.70  # 另一只眼露着时，超过它才算
 _SHUT = 0.13  # 眼睛张开的高 ÷ 宽低于它，画成闭着的
+_WAVES = 3  # 镜框的形状留几个谐波：近乎椭圆，方框也画得圆一些
+_RAYS, _RIM, _RIM_LOW, _RIM_LINE = 72, 0.80, 0.75, 0.08  # 镜框：绕眼睛一圈看多少个方向；线至少绕满一圈的、下半圈的这么多，中位反差至少这么大
 _HAIRY = 0.20  # 比皮肤暗这么多的像素当作胡子
+_DIM = 0.87  # 平光的脸上，鼻子背光的一侧、眼皮的明度是皮肤的这么多倍
 _HOLLOW = 0.09  # 鼻孔比鼻子底下整块的中位明度至少暗这么多
-_BROW_SEEN = 0.045  # 眉毛比两边的皮肤至少暗这么多（OKLab 明度）
+_BROW_SEEN = 0.045  # 眉毛比两边的皮肤暗这么多（OKLab 明度）才算看得清，再淡就画得淡
 _LIP_SEEN, _LIP_SHOWN = 0.030, 0.06  # 唇色与皮肤差到前者才画唇；画的时候至少拉开到后者
+_LIP_GREENER, _LIP_LIGHTER = 0.015, 0.06  # 嘴唇总比皮肤红、不比皮肤亮；差过这么多就不是嘴唇（量过 74 张人脸：至多 0.010、0.038）
 _BRIGHTEST = 0.87  # 受光的皮肤最亮到这里
 _GAP = 0.045  # 嘴张开的高 ÷ 宽低于它，画一条嘴缝
 _ALL_TEETH = 0.62  # 牙占到嘴里的这么深，就整个画成牙
 _BLOCK_IN, _BLOCK_OUT = 0.030, 0.015  # 嘴前面有东西：同一块异色占嘴唇的、占嘴边皮肤的比例都超过
+_BLOCK_MOST = 0.35  # 挡住整张嘴的这么多以上，就不画嘴
 _GROW = 0.25  # 放大的框比脸的框每边宽这么多：带上头发、下巴
 LEVEL = 0.35  # 脸的窗口里至少概括这么多（gen_level）：放大之后头发、衣服会分出一丝一缕
 
@@ -209,6 +222,15 @@ def _taper(line: np.ndarray, thick, above: float = 1.0, below: float = 0.0) -> l
     return [_fit(line + side * thick * above), _fit((line - side * thick * below)[::-1])]
 
 
+def _band(line: np.ndarray, thick: float, parts: int) -> list:
+    """一样粗细的一条带子，两头是平的；每一边分 parts 段。返回闭合的曲线。"""
+    way = np.gradient(line, axis=0)
+    side = np.stack([way[:, 1], -way[:, 0]], axis=1) / np.maximum(np.linalg.norm(way, axis=1), 1e-12)[:, None] * 0.5 * thick
+    keys = np.linspace(0, len(line) - 1, parts + 1).round().astype(int).tolist()
+    over, under = _through(line + side, keys), _through((line - side)[::-1], keys)
+    return over + [_fit(np.stack([over[-1][3], under[0][0]]))] + under + [_fit(np.stack([under[-1][3], over[0][0]]))]
+
+
 def _circle(center, radius: float) -> list:
     k = 0.5522847498 * radius
     x, y = float(center[0]), float(center[1])
@@ -268,7 +290,8 @@ def _traced(ring: np.ndarray, corner: float = 28.0) -> list:
 def study(rgb: np.ndarray, found: list[dict], size: tuple[int, int]) -> list[dict]:
     """rgb：原图（uint8）；found：find_faces.find 的结果；size：全图的显示尺寸。返回能存进场景的列表，每张脸：
     box 脸的框、oval 脸廓、skin 皮肤的几种颜色（_skin）、masked 眼睛是不是被墨镜遮住、parts 五官的形状（[{"name", "curve", "color"}]）、
-    zones 被五官替换的地方、guards 看不清所以没有重画的五官（原来的碎块不许动）。坐标都是相对画面的（0–1）。
+    zones 被五官替换的地方、soft 鼻子（碎块照样并掉，但深浅仍算数：脸的阴影常沿着鼻梁走）、guards 看不清所以没有重画的五官
+    （原来的碎块不许动）。坐标都是相对画面的（0–1）。
     太小、失焦的不在里面；不能画五官的（全侧脸）skin 为 None、parts 为空，只用来放大。"""
     rgb = np.asarray(rgb)[..., :3]
     scale = np.array([rgb.shape[1], rgb.shape[0]], np.float64)
@@ -286,16 +309,17 @@ def study(rgb: np.ndarray, found: list[dict], size: tuple[int, int]) -> list[dic
             continue
         depth = np.asarray(item["depth"], np.float64) * scale[0]
         yaw = math.degrees(math.atan2(depth[454] - depth[234], float(np.hypot(*(points[454] - points[234])))))
-        parts, zones, guards, skin, masked = [], [], [], None, False
+        parts, zones, guards, soft, skin, masked = [], [], [], [], None, False
         if item["sure"] >= _SURE and abs(yaw) <= _YAW:
-            parts, zones, guards, skin, masked = _features(look, q)
+            parts, zones, guards, soft, skin, masked = _features(look, q)
+            parts = _within_canvas(parts, frame.to(np.array([[0, 0], [1, 0], [1, 1], [0, 1]]) * scale))
 
         def place(points):
             return (frame.back(points) / scale).astype(np.float64)
 
         out.append({
             "box": tuple(float(v) for v in box), "oval": place(q[_OVAL]), "skin": skin, "masked": masked,
-            "zones": [place(zone) for zone in zones], "guards": [place(guard) for guard in guards],
+            "zones": [place(zone) for zone in zones], "guards": [place(guard) for guard in guards], "soft": [place(zone) for zone in soft],
             "parts": [{"name": name, "curve": [place(seg) for seg in curve], "color": [float(v) for v in color]} for name, curve, color in parts],
         })
     return out
@@ -306,18 +330,21 @@ def _softness(look: _Look, oval: np.ndarray) -> float:
     return float((fine - coarse)[oval].std() / max(float(coarse[oval].std()), 1e-6))
 
 
-def _features(look: _Look, q: np.ndarray) -> tuple[list, list, list, dict | None, bool]:
-    """返回 (形状 [(名字, 闭合曲线, 颜色)], 被替换的地方 [多边形], 没有重画的地方 [多边形], 皮肤, 眼睛有没有被遮住)。q：摆正坐标里的关键点。"""
+def _features(look: _Look, q: np.ndarray) -> tuple[list, list, list, list, dict | None, bool]:
+    """返回 (形状 [(名字, 闭合曲线, 颜色)], 被替换的地方, 没有重画的地方, 鼻子的地方（都是 [多边形]）, 皮肤, 眼睛有没有被遮住)。
+    q：摆正坐标里的关键点。"""
     busy = [q[eye["ring"]] for eye in _EYES] + [np.concatenate([q[up], q[low][::-1]]) for up, low in _BROWS] + [q[_LIP_UP + _LIP_LOW[::-1]]]
     skin = _skin(look, look.mask(q[_OVAL], grow=-0.02) & ~look.mask(*busy, grow=0.02), [_hull(q[patch]) for patch in _BARE])
     if skin is None:
-        return [], [], [], None, False
+        return [], [], [], [], None, False
     middle = np.array(skin["middle"])
-    parts, zones, guards = [], [], []
-    open_eyes = [eye for eye in _EYES if not _covered(look, q[eye["ring"]], q[eye["up"] + eye["low"][::-1]], middle)]
+    # 比底色暗一档的皮肤：有阴影的脸就用阴影色，平光的脸另定一种，画鼻子背光的一侧和眼皮
+    shade = np.array([middle[0] * _DIM, *(1.08 * middle[1:])]) if skin["shade"] is None else np.array(skin["shade"])
+    parts, zones, guards, soft = [], [], [], []
+    open_eyes = [eye for eye, hidden in zip(_EYES, _covered(look, q, middle)) if not hidden]
     seen = [_brow(look, q[up], q[low]) if eye in open_eyes else None for eye, (up, low) in zip(_EYES, _BROWS)]
-    dimmest = (skin["shade"] or skin["lit"])[0]
-    mouth = _mouth(look, q, skin)
+    mouth, things = _mouth(look, q, skin)
+    guards += [_hull(thing) for thing in things]
     if mouth:
         parts += mouth
         zones.append(_hull(np.concatenate([q[_LIP_UP + _LIP_LOW], *[_dense(curve) for _name, curve, _color in mouth]])))
@@ -327,23 +354,29 @@ def _features(look: _Look, q: np.ndarray) -> tuple[list, list, list, dict | None
             zones.append(_hull(_dense(hair[1])))
     else:
         guards.append(_hull(q[_LIP_UP + _LIP_LOW]))
-    nose = [] if any(name == "moustache" for name, _curve, _color in parts) else _nose(look, q, skin)
-    parts += nose
+    nose = _nose(look, q, skin, shade)
+    if any(name == "moustache" for name, _curve, _color in parts):
+        nose = [part for part in nose if part[0] != "nose"]  # 胡子盖住鼻孔
+    parts = nose + parts
     if nose:
-        zones.append(_hull(np.concatenate([q[_WINGS[0] + _WINGS[1]], *[_dense(curve) for _name, curve, _color in nose]])))
+        soft.append(_hull(np.concatenate([q[_FLANKS[0] + _FLANKS[1] + _WINGS[0] + _WINGS[1]], *[_dense(curve) for _name, curve, _color in nose]])))
     paint = _eye_colors(look, q, open_eyes, skin)
     for eye, (up, low) in zip(_EYES, _BROWS):
         if eye not in open_eyes or paint is None:
             guards.append(_hull(np.concatenate([q[eye["ring"]], q[up], q[low]])))
             continue
         drawn = _eye(q, eye, paint)
-        parts += drawn
+        parts += _lid(q, eye, shade) + drawn if drawn else []
         zones.append(_hull(np.concatenate([q[eye["ring"]], *[_dense(curve) for _name, curve, _color in drawn]])))
-    for (up, low), curve, color in zip(_BROWS, *_brow_pair(seen, max(dimmest - 0.12, 0.16))):
+    for (up, low), curve, color in zip(_BROWS, *_brow_pair(seen, skin)):
         if curve is not None:
             parts.append(("brow", curve, color))
             zones.append(_hull(np.concatenate([q[up], q[low], _dense(curve)])))
-    return parts, zones, guards, skin, len(open_eyes) < 2
+    if len(open_eyes) == 2:
+        frame = _spectacles(look, q, middle)
+        parts += frame
+        zones += [_hull(np.concatenate([_dense(curve) for _name, curve, _color in frame[k : k + 2]])) for k in (0, 2) if frame]
+    return parts, zones, guards, soft, skin, len(open_eyes) < 2
 
 
 def _hull(points: np.ndarray) -> np.ndarray:
@@ -387,18 +420,26 @@ def _fleshy(color: np.ndarray) -> bool:
     return color[0] > 0.18 and chroma > 0.018 and -10.0 < hue < 105.0
 
 
-def _covered(look: _Look, ring: np.ndarray, opening: np.ndarray, skin: np.ndarray) -> bool:
-    """眼睛周围那一圈是不是皮肤的颜色；不是就是墨镜、头发、手。"""
-    return _foreign(look, look.mask(ring) & ~look.mask(opening, grow=0.02), skin)
+def _covered(look: _Look, q: np.ndarray, skin: np.ndarray) -> list[bool]:
+    """两只眼各有没有被遮住：周围那一圈不是皮肤的颜色，就是墨镜、头发、手。墨镜总是两只一起遮；一只明明露着时，
+    另一只多半只是落在暗处，放宽一些——只剩一只眼的脸很怪。"""
+    odd = [_odd(look, look.mask(q[eye["ring"]]) & ~look.mask(q[eye["up"] + eye["low"][::-1]], grow=0.02), skin) for eye in _EYES]
+    limit = _COVER if min(odd) > _COVER else _COVER_ONE
+    return [part > limit for part in odd]
 
 
 def _foreign(look: _Look, where: np.ndarray, skin: np.ndarray) -> bool:
     """这一片里不是皮肤颜色的像素太多。"""
+    return _odd(look, where, skin) > _COVER
+
+
+def _odd(look: _Look, where: np.ndarray, skin: np.ndarray) -> float:
+    """这一片里不是皮肤颜色的像素占多少；看不到什么像素时为 1。"""
     values = look.lab[where]
     if len(values) < 30:
-        return True
+        return 1.0
     odd = (np.hypot(values[:, 1] - skin[1], values[:, 2] - skin[2]) > _COVER_TINT) | (values[:, 0] < skin[0] - _COVER_DARK)
-    return float(odd.mean()) > _COVER
+    return float(odd.mean())
 
 
 def _eye_colors(look: _Look, q: np.ndarray, eyes: list[dict], skin: dict) -> dict | None:
@@ -435,6 +476,13 @@ def _whitened(color: np.ndarray, skin: dict) -> np.ndarray:
     return out
 
 
+def _lid(q: np.ndarray, eye: dict, shade: np.ndarray) -> list:
+    """上眼皮：从睫毛到褶的一片，用脸的阴影色。没有它，眼睛像贴上去的。"""
+    up = q[eye["up"]]
+    fold = np.concatenate([up[:1], q[eye["fold"]], up[-1:]])
+    return [("lid", _through(fold, [0, 4, 8]) + [_fit(up)[::-1]], shade)]
+
+
 def _eye(q: np.ndarray, eye: dict, paint: dict) -> list:
     up, low = _fit(q[eye["up"]]), _fit(q[eye["low"]])
     width = float(np.hypot(*(up[3] - up[0])))
@@ -444,7 +492,7 @@ def _eye(q: np.ndarray, eye: dict, paint: dict) -> list:
     s = np.linspace(0.0, 1.0, 40)  # 从外眼角到内眼角
     if float((bottom - top)[:, 1].max()) < _SHUT * width:
         line = _reach(0.5 * (top + bottom), width, 0.04)
-        return [("lash", _taper(line, _swell(s, 0.09 * width, 0.42), 0.25, 0.75), paint["lash"])]
+        return [("lash", _taper(line, _swell(s, 0.115 * width, 0.42), 0.25, 0.75), paint["lash"])]
     opening = np.concatenate([top, bottom[::-1]])
     center, radius = q[eye["iris"]], float(np.linalg.norm(q[eye["rim"]] - q[eye["iris"]], axis=1).mean())
     radius = min(radius, 0.30 * width)
@@ -488,72 +536,170 @@ def _brow(look: _Look, upper: np.ndarray, lower: np.ndarray) -> dict | None:
         return None
     shift = float(np.average((dark * reach[None]).sum(axis=1) / np.maximum(mass, 1e-9), weights=mass))
     thick = float(np.median((mass * (reach[1] - reach[0]) / np.maximum(peak, 1e-9))[4:20])) / band
-    line = line + side * shift
-    color = look.color(look.mask(np.concatenate([line + side * 0.3 * band, (line - side * 0.3 * band)[::-1]])), 0.03, 0.4)
-    return None if color is None else {"line": line, "side": side, "band": band, "thick": thick, "seen": float(np.median(peak)), "color": color}
+    core = line + side * shift
+    color = look.color(look.mask(np.concatenate([core + side * 0.3 * band, (core - side * 0.3 * band)[::-1]])), 0.03, 0.4)
+    return None if color is None else {"line": line, "side": side, "band": band, "shift": shift, "thick": thick, "seen": float(np.median(peak)), "color": color}
 
 
-def _brow_pair(seen: list[dict | None], lightest: float) -> tuple[list, list]:
-    """两条眉毛一起定：要画都画，粗细、颜色相同，不亮过 lightest。返回 (每条的曲线或 None, 每条的颜色)。"""
+def _brow_pair(seen: list[dict | None], skin: dict) -> tuple[list, list]:
+    """两条眉毛一起定：粗细、颜色相同。看不清的眉毛（金色的、稀疏的）也画，只是画得淡。返回 (每条的曲线或 None, 每条的颜色)。"""
     here = [item for item in seen if item is not None]
-    if not here or np.mean([item["seen"] for item in here]) < _BROW_SEEN:
+    if not here:
         return [None, None], [None, None]
-    weight = [item["seen"] for item in here]
-    thick = min(max(float(np.average([item["thick"] for item in here], weights=weight)), 0.62), 1.15)
+    weight = [item["seen"] + 1e-3 for item in here]
+    clear = min(1.0, float(np.mean(weight)) / _BROW_SEEN)
+    thick = clear * float(np.average([item["thick"] for item in here], weights=weight)) + (1.0 - clear) * 0.62
+    thick = min(max(thick, 0.62), 1.15)
+    under = np.array(skin["shade"] or skin["lit"])
     color = here[int(np.argmax(weight))]["color"].copy()
-    color[0] = min(color[0], lightest)
+    color[0] = min(color[0], under[0] - 0.12)
+    faint = np.array([0.80 * under[0], *(0.9 * under[1:])])
+    color = np.array([max(value, 0.16) if k == 0 else value for k, value in enumerate(clear * color + (1.0 - clear) * faint)])
     curves = []
     for item in seen:
         if item is None:
             curves.append(None)
             continue
-        # 眉头圆而略窄，前三分之一最粗，到眉尾收尖
+        # 眉头圆而略窄，前三分之一最粗，到眉尾收尖；看不清时位置听关键点的
+        line = item["line"] + item["side"] * item["shift"] * clear
         half = 0.5 * thick * item["band"] * np.interp(np.linspace(0.0, 1.0, 25), [0.0, 0.12, 0.35, 0.7, 1.0], [0.6, 0.88, 1.0, 0.72, 0.05])[:, None]
-        top, bottom = _fit(item["line"] + item["side"] * half), _fit((item["line"] - item["side"] * half)[::-1])
+        top, bottom = _fit(line + item["side"] * half), _fit((line - item["side"] * half)[::-1])
         curves.append([top, _fit(np.stack([top[3], bottom[0]])), bottom, _fit(np.stack([bottom[3], top[0]]))])
     return curves, [color, color]
 
 
-def _nose(look: _Look, q: np.ndarray, skin: dict) -> list:
-    """鼻孔：照片里鼻翼底下看得见暗处，才各画一小笔（两边一起定）；侧过去的那一边太窄时只画近的。"""
-    lit = np.array(skin["lit"])
+def _spectacles(look: _Look, q: np.ndarray, skin: np.ndarray) -> list:
+    """透明镜片的眼镜：绕着每只眼找一圈细线（比里外都暗，或都亮，又不是皮肤的颜色），几乎绕满一圈才是镜框；眉毛、眼袋只占一段。
+    镜框画成上、下两道，上下的粗细、颜色各量各的（眉线框上粗下细），再加鼻梁架和两条镜腿。没有戴时为空。"""
+    way = np.linspace(0.0, 2.0 * np.pi, _RAYS, endpoint=False)
+    ray = np.stack([np.cos(way), np.sin(way)], axis=1) / np.sqrt(np.cos(way) ** 2 + (np.sin(way) / 0.74) ** 2)[:, None]
+    reach = np.arange(0.085, 0.235, 0.004)
+    lower = np.sin(way) > 0.48
+    rings = []
+    for eye in _EYES:
+        center = q[eye["up"] + eye["low"]].mean(axis=0) + [0.0, 0.015]
+
+        def sample(shift: float) -> np.ndarray:
+            at = look.pixel(center + ray[:, None] * (reach[None, :, None] + shift)).astype(np.float32) - 0.5
+            return cv2.remap(look.lab, at[..., 0], at[..., 1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+
+        here, line, thick = sample(0.0), np.zeros((_RAYS, len(reach))), np.zeros((_RAYS, len(reach)))
+        # 眼皮和镜框之间露出来的一条皮肤也比两边亮：不算
+        bare = np.clip((0.11 - np.linalg.norm((here - skin) * [1.0, 1.6, 1.6], axis=2)) / 0.06, 0.0, 1.0)
+        for half in (0.014, 0.024, 0.038):
+            inner, outer = ((here - sample(shift)) * [1.0, 1.6, 1.6] for shift in (-half, half))
+            both = np.minimum(np.linalg.norm(inner, axis=2), np.linalg.norm(outer, axis=2)) * ((inner * outer).sum(axis=2) > 0)
+            both = np.where(inner[..., 0] + outer[..., 0] > 0, both * (1.0 - bare), both)
+            thick = np.where(both > 1.15 * line, half, thick)  # 差不多清楚时取细的
+            line = np.maximum(line, both)
+        path = _closed_path(line)
+        clear = line[np.arange(_RAYS), path]
+        if (clear >= 0.05).mean() < _RIM or (clear[lower] >= 0.05).mean() < _RIM_LOW or np.median(clear) < _RIM_LINE:
+            return []
+        # 只留低频：镜框是规整的
+        wave = np.fft.rfft(reach[path])
+        wave[_WAVES:] = 0.0
+        ring = center + ray * np.fft.irfft(wave, _RAYS)[:, None]
+        rings.append((ring, here[np.arange(_RAYS), path], thick[np.arange(_RAYS), path], clear))
+    out, corners = [], []
+    for ring, color, thick, clear in rings:
+        for part in (np.arange(_RAYS // 2, _RAYS + 1) % _RAYS, np.arange(0, _RAYS // 2 + 1)):  # 上一道（从左到右），下一道（从右到左）
+            good = part[clear[part] >= 0.05]
+            tone = np.median(color[good], axis=0).astype(np.float64)
+            wide = min(max(0.8 * float(np.median(thick[good])), 0.012), 0.034)
+            out.append(("frame", _band(ring[part], wide, 3), tone))
+        corners.append((ring[_RAYS // 2 + 3], ring[-3]))  # 画面左、右两头，比中线高一点
+    tone, wide = out[0][2], 0.018
+    s = np.linspace(0.0, 1.0, 21)
+    bridge = corners[0][1] + (corners[1][0] - corners[0][1]) * s[:, None] - [0.0, 1.0] * (0.02 * np.sin(np.pi * s))[:, None]
+    lines = [bridge]
+    for corner, temple in ((corners[0][0], _TEMPLES[0]), (corners[1][1], _TEMPLES[1])):  # 镜腿：大致水平地伸到太阳穴；侧过去看不见的不画
+        end = np.array([q[temple][0], corner[1] + 0.25 * (q[temple][1] - corner[1])])
+        if (end[0] - corner[0]) * (1.0 if temple == _TEMPLES[1] else -1.0) > 0.03:
+            lines.append(np.linspace(corner, end, 21))
+    return out + [("frame", _band(line, wide, 1), tone) for line in lines]
+
+
+def _closed_path(line: np.ndarray) -> np.ndarray:
+    """极坐标里绕一圈、每一步半径只差一点、经过的线最清楚的一条路（动态规划，头尾相接）。返回每个方向上的半径序号。"""
+    count = line.shape[1]
+    hop = np.abs(np.arange(count)[:, None] - np.arange(count)[None])
+    move = np.where(hop > 2, -np.inf, -0.006 * hop)
+    best = None
+    for start in range(0, count, 3):
+        value = np.full(count, -np.inf)
+        value[start] = line[0, start]
+        back = []
+        for row in line[1:]:
+            way = value[None] + move
+            back.append(way.argmax(axis=1))
+            value = way.max(axis=1) + row
+        value = value + move[start]
+        if best is None or value.max() > best[0]:
+            path = [int(value.argmax())]
+            for step in reversed(back):
+                path.append(int(step[path[-1]]))
+            best = (float(value.max()), np.array(path[::-1]))
+    return best[1]
+
+
+def _nose(look: _Look, q: np.ndarray, skin: dict, shade: np.ndarray) -> list:
+    """鼻子：背光的那一侧画一块从鼻梁到鼻底的影子（那里已经在脸的阴影里时，画的时候会略去，见 visible）；照片里鼻翼底下
+    看得见暗处，再各画一小笔鼻孔（两边一起定）。侧过去的那一边太窄时只画近的。鼻子周围不是皮肤（口罩）时不画。"""
+    lit, middle = np.array(skin["lit"]), np.array(skin["middle"])
+    base = look.mask(_hull(q[_WINGS[0] + _WINGS[1]]), grow=0.05)
+    level = look.color(base)
+    if level is None or _foreign(look, base, middle):
+        return []
+    out = []
+    flanks = []
+    for flank, wing in zip(_FLANKS, _WINGS):
+        edge = [_fit(q[flank]), _fit(q[[flank[-1], *wing[1:], 2]]), _fit(q[[2, *_RIDGE[::-1]]])]
+        found = look.color(look.mask(_dense(edge)))
+        if found is not None and float(np.hypot(*(q[wing[0]] - q[2]))) > 0.05:
+            flanks.append((float(found[0]), edge))
+    if flanks:
+        out.append(("nose-side", min(flanks, key=lambda item: item[0])[1], shade))
     spans = [float(np.hypot(*(q[wing[-1]] - q[wing[0]]))) for wing in _WINGS]
     near = [(q[wing], span) for wing, span in zip(_WINGS, spans) if span >= max(0.45 * max(spans), 0.02)]
-    level = look.color(look.mask(_hull(q[_WINGS[0] + _WINGS[1]]), grow=0.05))
     hollow = []
     for wing, span in near:
-        edge = _along(_fit(wing), 31)
-        found = look.color(look.mask(np.concatenate([edge, edge[::-1] - [0.0, 0.5 * span]]), grow=0.1 * span), 0.0, 0.3)
-        hollow.append(level[0] - found[0] if level is not None and found is not None else 0.0)
-    if not near or float(np.mean(hollow)) < _HOLLOW * min(1.0, lit[0] / 0.75):
-        return []
-    if _foreign(look, look.mask(_hull(q[_WINGS[0] + _WINGS[1]]), grow=0.05), np.array(skin["middle"])):
-        return []
-    color = np.array([max(lit[0] - 0.27, 0.42 * lit[0]), 1.1 * lit[1], 1.0 * lit[2]])
-    return [("nose", _taper(_along(_fit(wing), 31), _swell(np.linspace(0.0, 1.0, 31), 0.26 * span, 0.6), 0.75, 0.25), color) for wing, span in near]
+        line = _along(_fit(wing), 31)
+        found = look.color(look.mask(np.concatenate([line, line[::-1] - [0.0, 0.5 * span]]), grow=0.1 * span), 0.0, 0.3)
+        hollow.append(level[0] - found[0] if found is not None else 0.0)
+    if near and float(np.mean(hollow)) >= _HOLLOW * min(1.0, lit[0] / 0.75):
+        color = np.array([max(lit[0] - 0.27, 0.42 * lit[0]), 1.1 * lit[1], 1.0 * lit[2]])
+        out += [("nose", _taper(_along(_fit(wing), 31), _swell(np.linspace(0.0, 1.0, 31), 0.26 * span, 0.6), 0.75, 0.25), color) for wing, span in near]
+    return out
 
 
-def _mouth(look: _Look, q: np.ndarray, skin: dict) -> list | None:
-    """嘴：看得出唇色就画两片唇，再画嘴缝，或者张开的嘴里和牙。嘴前面有东西时为 None。"""
+def _mouth(look: _Look, q: np.ndarray, skin: dict) -> tuple[list, list]:
+    """嘴：看得出唇色就画两片唇，再画嘴缝，或者张开的嘴里和牙。嘴前面有东西（棒棒糖、吸管）时让出它的轮廓；挡住太多就不画。
+    返回 (形状, 嘴前面的东西的轮廓)；看不清时形状为空。"""
     up, low, gap_up, gap_low = q[_LIP_UP], q[_LIP_LOW], q[_GAP_UP], q[_GAP_LOW]
     width = float(np.hypot(*(up[-1] - up[0])))
     if width < 0.12:
-        return None
+        return [], []
     whole, inner = np.concatenate([up, low[::-1]]), np.concatenate([gap_up, gap_low[::-1]])
     ring = look.mask(whole) & ~look.mask(inner)
-    if _blocked(look, whole, ring, look.mask(q[_OVAL]), np.array(skin["middle"]), width):
-        return None
+    lips = look.color(ring)
+    if lips is None or lips[1] < skin["middle"][1] - _LIP_GREENER or lips[0] > skin["middle"][0] + _LIP_LIGHTER:
+        return [], []  # 不是嘴唇：整张嘴被口罩、杯子挡住，或者是狗的黑嘴
+    things = _in_front(look, whole, ring, look.mask(q[_OVAL]), np.array(skin["middle"]), width)
+    hidden = look.mask(*things) if things else np.zeros_like(ring)
+    if (hidden & look.mask(whole)).sum() > _BLOCK_MOST * look.mask(whole).sum():
+        return [], things
     beside = look.mask(whole, grow=0.18 * width) & ~look.mask(whole, grow=0.06 * width)
     rows = np.arange(look.side)[:, None] < look.pixel(0.5 * (up[0] + up[-1]))[1]
     colors = [look.color(look.mask(np.concatenate([a, b[::-1]])), 0.1, 0.9) for a, b in ((up, gap_up), (gap_low, low))]
     around = [look.color(beside & rows), look.color(beside & ~rows)]
     dark = look.color(look.mask(inner, grow=0.012), 0.0, 0.15)
     if dark is None or any(color is None for color in colors + around):
-        return None
+        return [], things
     dark[0] = max(dark[0], 0.16)
     seen = max(float(np.linalg.norm(color - other)) for color, other in zip(colors, around))
     if seen < 2.0 * _LIP_SEEN and _foreign(look, beside & look.mask(q[_OVAL]), np.array(skin["middle"])):
-        return None  # 嘴边不是皮肤，又看不出唇色：口罩、围巾、手
+        return [], things  # 嘴边不是皮肤，又看不出唇色：口罩、围巾、手
     line = 0.5 * (gap_up + gap_low)
     out = []
     if seen >= _LIP_SEEN:
@@ -584,7 +730,7 @@ def _mouth(look: _Look, q: np.ndarray, skin: dict) -> list | None:
     else:
         line = _along(_fit(_seam(look, line, width)), 41)
         out.append(("mouth", _taper(line, 0.045 * width * np.sin(np.pi * np.linspace(0.0, 1.0, 41)) ** 0.7, 0.5, 0.5), dark))
-    return out
+    return (_without(out, things) if things else out), things
 
 
 def _moustache(look: _Look, q: np.ndarray, skin: np.ndarray) -> tuple | None:
@@ -624,23 +770,63 @@ def _away(color: np.ndarray, other: np.ndarray) -> np.ndarray:
     return color if size >= _LIP_SHOWN else other + gap * _LIP_SHOWN / max(size, 1e-6)
 
 
-def _blocked(look: _Look, whole: np.ndarray, ring: np.ndarray, oval: np.ndarray, skin: np.ndarray, width: float) -> bool:
-    """嘴前面有没有东西：一块又亮又灰、或色味完全不同的颜色，从嘴唇外面连到嘴唇上。"""
+def _in_front(look: _Look, whole: np.ndarray, ring: np.ndarray, oval: np.ndarray, skin: np.ndarray, width: float) -> list[np.ndarray]:
+    """嘴前面的东西：一块又亮又灰、或色味完全不同的颜色，从嘴唇外面连到嘴唇上。返回它们的轮廓（多边形），没有时为空。"""
     near, wide = look.mask(whole, grow=0.10 * width), look.mask(whole, grow=0.35 * width)
     lips = np.median(look.lab[ring], axis=0) if ring.any() else skin
     tint = np.hypot(look.lab[..., 1], look.lab[..., 2])
     pale = (look.lab[..., 0] > max(float(lips[0]) + 0.12, 0.7)) & (tint < 0.55 * math.hypot(skin[1], skin[2]))
     odd = np.minimum(*(np.hypot(look.lab[..., 1] - c[1], look.lab[..., 2] - c[2]) for c in (skin, lips))) > 0.07
     outside = wide & ~near & oval
+    found = []
     for kind in (pale, odd):
         comp, count = ndimage.label(kind & wide)
         if not count:
             continue
-        on = np.bincount(comp[ring], minlength=count + 1)[1:] / max(int(ring.sum()), 1)
-        off = np.bincount(comp[outside], minlength=count + 1)[1:] / max(int(outside.sum()), 1)
-        if np.any((on > _BLOCK_IN) & (off > _BLOCK_OUT)):
-            return True
-    return False
+        on = np.bincount(comp[ring], minlength=count + 1) / max(int(ring.sum()), 1)
+        off = np.bincount(comp[outside], minlength=count + 1) / max(int(outside.sum()), 1)
+        for k in np.flatnonzero((on > _BLOCK_IN) & (off > _BLOCK_OUT)).tolist():
+            if not k:
+                continue
+            # 边缘的过渡像素也算它的；牙可能和它连成一片：细的连接断开，只留碰到嘴外面的那一头
+            body = cv2.morphologyEx((comp == k).astype(np.uint8), cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * round(0.03 * width * _FINE) + 1,) * 2))
+            pieces, number = ndimage.label(body)
+            keep = np.bincount(pieces[outside], minlength=number + 1) > 0
+            keep[0] = False
+            body = cv2.dilate(keep[pieces].astype(np.uint8), np.ones((3, 3), np.uint8))
+            contours, _tree = cv2.findContours(body, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+            found += [contour[:, 0] / _FINE - _HALF for contour in contours if len(contour) > 20]
+    return found
+
+
+def _without(parts: list, things: list[np.ndarray]) -> list:
+    """形状里去掉被挡住的部分。"""
+    from shapely.geometry import Polygon
+    from shapely.ops import unary_union
+
+    cover = unary_union([Polygon(thing).buffer(0.004) for thing in things])
+    return _carved(parts, lambda shape: shape.difference(cover))
+
+
+def _within_canvas(parts: list, corners: np.ndarray) -> list:
+    """伸到画面外面的部分裁掉（脸被画面边切开时）。corners：画面的四角。"""
+    from shapely.geometry import Polygon
+
+    return _carved(parts, Polygon(corners).intersection)
+
+
+def _carved(parts: list, cut) -> list:
+    """每个形状换成 cut(形状) 剩下的部分；没动到的保留原来的曲线，剩得太少的去掉。"""
+    from shapely.geometry import Polygon
+
+    out = []
+    for name, curve, color in parts:
+        shape = Polygon(_dense(curve)).buffer(0)
+        rest = cut(shape)
+        for piece in [rest] if rest.geom_type == "Polygon" else list(getattr(rest, "geoms", [])):
+            if piece.geom_type == "Polygon" and piece.area > 0.06 * shape.area:
+                out.append((name, curve if piece.area > 0.999 * shape.area else _traced(np.asarray(piece.exterior.coords)[:-1]), color))
+    return out
 
 
 def _teeth(look: _Look, top: np.ndarray, bottom: np.ndarray) -> float | None:
@@ -703,7 +889,7 @@ def within(faces: list[dict], window) -> list[dict]:
     for face in faces:
         middle = face["oval"].mean(axis=0)
         if np.all(middle > low) and np.all(middle < low + size):
-            out.append({**face, "oval": (face["oval"] - low) / size, **{name: [(zone - low) / size for zone in face[name]] for name in ("zones", "guards")}})
+            out.append({**face, "oval": (face["oval"] - low) / size, **{name: [(zone - low) / size for zone in face[name]] for name in ("zones", "soft", "guards")}})
     return out
 
 
@@ -730,9 +916,9 @@ def _calm_one(partition: dict, base: dict, lab: np.ndarray, face: dict) -> dict:
     if size < 24.0:
         return partition
     tones = face["skin"]
-    zone, guard = (_cover(face[name], labels.shape, 0.02 * size) for name in ("zones", "guards"))
+    zone, soft, guard = (_cover(face[name], labels.shape, 0.02 * size) for name in ("zones", "soft", "guards"))
     skin = np.array(tones["middle"], np.float64)
-    ours, alike = _skin_regions(base, labels, tones, oval, zone, guard)
+    ours, alike = _skin_regions(base, labels, tones, oval, zone | soft, guard)
     # 大半在脸廓外面的块（背后的浅色条纹、衣领）伸进脸廓里的那一截，颜色像皮肤就也是脸
     held, tone = _parts_of(labels, oval & ~guard & ~zone, lab, len(ours))
     partly = ~ours & (held >= 0.004 * oval.sum()) & _like_skin(tone, tones, 1.0 if face["masked"] else _LOOSE)
@@ -913,8 +1099,8 @@ def _plugged(area: np.ndarray, guard: np.ndarray, mild: np.ndarray, size: float)
 
 # 五官按用途分几类，只在同一类里合用颜色；与画面里已有的颜色差多少以内就用已有的（越小、越暗的地方越看不出）
 _KINDS = {"lash": "dark", "pupil": "dark", "mouth": "dark", "white": "light", "teeth": "light", "iris": "iris", "brow": "brow",
-          "nose": "brow", "moustache": "dark", "lip": "lip", "upper-lip": "upper"}
-_REUSE = {"dark": 0.08, "light": 0.045, "iris": 0.08, "brow": 0.08, "lip": 0.04, "upper": 0.045}
+          "nose": "brow", "frame": "frame", "nose-side": "shade", "lid": "shade", "moustache": "dark", "lip": "lip", "upper-lip": "upper"}
+_REUSE = {"dark": 0.08, "frame": 0.06, "light": 0.045, "iris": 0.08, "brow": 0.08, "lip": 0.04, "upper": 0.045, "shade": 0.03}
 _HUE = np.array([1.0, 1.8, 1.8])  # 比颜色时色味的分量：橄榄和棕、粉和米在 OKLab 里差得不多，画在脸上一眼就看得出
 _CLEAR = 0.7  # 换成已有的颜色后，与皮肤的反差至少留下这么多
 NEW = 8  # 五官最多另开几种颜色
@@ -999,6 +1185,25 @@ def choose(faces: list[dict], have: dict[str, np.ndarray], room: int) -> tuple[l
     return done, fresh
 
 
+def visible(faces: list[dict], picture: np.ndarray) -> list[dict]:
+    """去掉画了也看不见的：鼻子的影子、眼皮，底下已经是脸的阴影时。picture：五官以外都画好的画面（RGB）。"""
+    from stage3.edge_routing import lab_to_hex
+    from stage3.paperstack import _hex_rgb
+
+    out = []
+    for face in faces:
+        parts = []
+        for part in face["parts"]:
+            if _KINDS[part["name"]] == "shade" and face["skin"]["shade"] is not None:
+                shade = lab_to_hex(face["skin"]["shade"])
+                under = picture[_cover([_dense(part["curve"], 8)], picture.shape[:2])]
+                if len(under) and float(np.all(under == _hex_rgb(shade), axis=1).mean()) > 0.5:
+                    continue
+            parts.append(part)
+        out.append({**face, "parts": parts})
+    return out
+
+
 def _area(points: np.ndarray) -> float:
     x, y = points[:, 0], points[:, 1]
     return 0.5 * float(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1)))
@@ -1025,7 +1230,7 @@ def cover(faces: list[dict], shape: tuple[int, int]) -> tuple[np.ndarray, np.nda
     """标签网格上的两张布尔图：画上去的五官占的地方；理顺过的皮肤（脸廓里除去没有重画的五官）。"""
     calm = [face for face in faces if face["skin"] is not None]
     guards = _cover([guard for face in calm for guard in face["guards"]], shape)
-    return _cover([zone for face in calm for zone in face["zones"]], shape), _cover([face["oval"] for face in calm], shape) & ~guards
+    return _cover([zone for face in calm for zone in face["zones"] + face["soft"]], shape), _cover([face["oval"] for face in calm], shape) & ~guards
 
 
 def boxes(faces: list[dict], given) -> list[tuple[float, float, float, float]]:

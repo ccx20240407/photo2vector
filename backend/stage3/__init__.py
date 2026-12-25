@@ -554,6 +554,8 @@ def _named(palette: list[dict]) -> dict[str, np.ndarray]:
 def _add_faces(out: dict, user: dict, size: tuple[int, int], faces: list[dict]) -> dict:
     """五官叠在最上面，自成一组；颜色优先用画面里已有的，总数不超过上限。画了五官的地方线让开，脸上不画内部线（发丝、皱纹）。"""
     partition = out["partition"]
+    picture, _covered = rasterize(out["shapes"], [], size, out["ground"], draw_strokes=False)
+    faces = face_layer.visible(faces, picture)
     have = _named(partition["palette"])
     room = face_layer.NEW
     if user["palette_mode"] == "design":

@@ -170,10 +170,3 @@ def for_params(rgb: np.ndarray, params: dict | None) -> tuple[list[dict] | None,
             while len(_FOUND_CACHE) > 4:
                 _FOUND_CACHE.pop(next(iter(_FOUND_CACHE)))
     return found[0], {"status": "used", "found": len(found[0]), "ms": found[1]}
-
-
-def describe(note: dict) -> str:
-    """说明的一句话版本，给命令行打印；没开时为空。"""
-    if note["status"] == "used":
-        return f"自动找脸：{note['found']} 张，{note['ms'] / 1000.0:.2f} 秒"
-    return f"自动找脸用不了，按不找脸继续：{note['reason']}" if note["status"] == "unavailable" else ""

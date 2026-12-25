@@ -32,10 +32,13 @@ def _points() -> np.ndarray:
 
     turn = np.linspace(0, 2 * np.pi, len(faces._OVAL), endpoint=False)
     put(faces._OVAL, 92 * np.sin(turn), -122 * np.cos(turn))
-    for sign, eye, (upper, lower), wing, eyebrow in ((-1, faces._EYES[0], faces._BROWS[0], faces._WINGS[0], None), (1, faces._EYES[1], faces._BROWS[1], faces._WINGS[1], None)):
+    put(faces._RIDGE, np.zeros(7), np.linspace(-34, 34, 7))
+    put(list(faces._TEMPLES), [-90, 90], [-25, -25])
+    for sign, eye, (upper, lower), wing, flank in zip((-1, 1), faces._EYES, faces._BROWS, faces._WINGS, faces._FLANKS):
         t = np.linspace(-1, 1, 9)  # 外眼角 → 内眼角
         put(eye["up"], sign * (40 - 19 * t), -26 - 8 * (1 - t**2))
         put(eye["low"], sign * (40 - 19 * t), -26 + 6 * (1 - t**2))
+        put(eye["fold"], sign * (40 - 17 * np.linspace(-1, 1, 7)), -32 - 9 * (1 - np.linspace(-1, 1, 7) ** 2))
         put([eye["iris"]], [sign * 40], [-27])
         put(eye["rim"], sign * 40 + np.array([7, 0, -7, 0]), -27 + np.array([0, 7, 0, -7]))
         ring = np.linspace(0, 2 * np.pi, 16, endpoint=False)
@@ -44,6 +47,7 @@ def _points() -> np.ndarray:
         put(upper, sign * (18 + 46 * b), -60 - 5 * np.sin(np.pi * b))
         put(lower, sign * (18 + 46 * b), -52 - 5 * np.sin(np.pi * b))
         put(wing, sign * np.array([17, 12, 5]), [30, 36, 37])
+        put(flank, sign * np.linspace(0, 17, 6), np.linspace(-34, 30, 6))
     x = np.linspace(-1, 1, 11)
     bow = np.array([0, 5, 8, 9, 10, 8, 10, 9, 8, 5, 0])
     put(faces._LIP_UP, 32 * x, 64 - bow)
@@ -60,7 +64,8 @@ def _points() -> np.ndarray:
 
 
 def _photo(**what) -> np.ndarray:
-    """一张画出来的正面照：左边三分之一背光。what：glasses 墨镜、mask 口罩、stick 嘴里叼着白棒、moustache 小胡子。"""
+    """一张画出来的正面照：左边三分之一背光。what：glasses 墨镜、frames 透明镜片的眼镜、mask 口罩、stick 嘴里叼着白棒、
+    fist 拳头挡住嘴、moustache 小胡子。"""
     big = 4
     rgb = np.zeros((H * big, W * big, 3), np.uint8)
     rgb[:] = WALL
@@ -95,10 +100,15 @@ def _photo(**what) -> np.ndarray:
         for sign in (-1, 1):
             blob((sign * 42, -30), (38, 27), (26, 28, 40))
         shape([(-10, -40), (10, -40), (10, -32), (-10, -32)], (26, 28, 40))
+    if what.get("frames"):
+        for sign in (-1, 1):
+            cv2.ellipse(rgb, ((CX + sign * 42) * big, (CY - 26) * big), (36 * big, 26 * big), 0, 0, 360, INK, 4 * big, cv2.LINE_AA)
     if what.get("mask"):
         shape([(-92, 10), (92, 10), (70, 112), (0, 130), (-70, 112)], (22, 22, 24))
     if what.get("stick"):
-        shape([(-140, 70), (-8, 58), (-6, 70), (-140, 84)], (246, 246, 240))
+        shape([(-140, 72), (-18, 60), (-16, 68), (-140, 82)], (246, 246, 240))
+    if what.get("fist"):
+        shape([(-60, 48), (24, 48), (24, 96), (-60, 96)], (246, 246, 240))
     if what.get("moustache"):
         shape([(-40, 62), (-20, 44), (0, 47), (20, 44), (40, 62), (20, 56), (0, 57), (-20, 56)], INK)
     rgb = cv2.resize(rgb, (W, H), interpolation=cv2.INTER_AREA)
@@ -138,7 +148,7 @@ def _scene(params=None, rgb=None, face=None) -> dict:
 def test_a_plain_face_gets_a_few_clean_closed_shapes():
     face = _study()
     names = _names(face)
-    assert sorted(names) == sorted(["lip", "upper-lip", "mouth"] + ["nose"] * 2 + ["white", "iris", "pupil", "lash"] * 2 + ["brow"] * 2)
+    assert sorted(names) == sorted(["lip", "upper-lip", "mouth", "nose-side"] + ["nose", "lid", "white", "iris", "pupil", "lash", "brow"] * 2)
     for part in face["parts"]:
         curve = np.array(part["curve"])
         assert curve.shape[1:] == (4, 2) and len(curve) <= 8  # 每个形状只有几段曲线
@@ -148,6 +158,7 @@ def test_a_plain_face_gets_a_few_clean_closed_shapes():
     assert middle["brow"][1] < middle["lash"][1] < middle["nose"][1] < middle["lip"][1]
     light = {name: np.mean([p["color"][0] for p in face["parts"] if p["name"] == name]) for name in set(names)}
     assert light["white"] > face["skin"]["lit"][0] > light["lip"] > light["upper-lip"] > light["mouth"]
+    assert light["lid"] == light["nose-side"] == face["skin"]["shade"][0]
     assert face["skin"]["shade"][0] < face["skin"]["lit"][0] - 0.1 and not face["masked"] and face["guards"] == []
 
 
@@ -155,11 +166,51 @@ def test_what_cannot_be_seen_is_not_drawn():
     behind = _study(glasses=True)
     assert behind["masked"] and "lip" in _names(behind) and not {"white", "iris", "lash", "brow"} & set(_names(behind))
     assert len(behind["guards"]) == 2  # 墨镜那两处原来的色块不许动
-    held = _study(stick=True)
-    assert "white" in _names(held) and not {"lip", "upper-lip", "mouth", "teeth"} & set(_names(held)) and len(held["guards"]) == 1
+    fist = _study(fist=True)
+    assert "white" in _names(fist) and not {"lip", "upper-lip", "mouth", "teeth"} & set(_names(fist)) and fist["guards"]
     masked = _study(mask=True)
-    assert "white" in _names(masked) and not {"lip", "mouth", "nose"} & set(_names(masked))
+    assert "white" in _names(masked) and not {"lip", "mouth", "nose", "nose-side"} & set(_names(masked))
     assert abs(masked["skin"]["middle"][0] - srgb_to_oklab(np.array([[SKIN]], np.uint8))[0, 0, 0]) < 0.12  # 皮肤没有认成口罩的黑
+
+
+def test_the_mouth_makes_room_for_what_is_in_front_of_it():
+    held = _study(stick=True)
+    assert {"lip", "upper-lip"} <= set(_names(held)) and len(held["guards"]) == 1  # 棒子原来的色块不许动
+    stick = faces._cover(held["guards"], (H, W)) & np.all(_photo(stick=True) > 230, axis=2)
+    lips = [part["curve"] for part in held["parts"] if part["name"] in ("lip", "upper-lip", "mouth")]
+    drawn = faces._cover([faces._dense(curve) for curve in lips], (H, W))
+    whole = faces._cover([faces._dense(part["curve"]) for part in _study()["parts"] if part["name"] == "lip"], (H, W))
+    assert (stick & whole).sum() > 60 and (stick & drawn).sum() < 0.1 * (stick & whole).sum() and drawn.sum() > 0.6 * whole.sum()
+
+
+def test_sunglasses_cover_both_eyes_a_shadow_only_one(monkeypatch):
+    look = type("Look", (), {"mask": lambda self, *polygons, grow=0.0: np.zeros((4, 4), bool)})()
+    for odd, hidden in (((0.95, 0.70), [True, True]), ((0.58, 0.10), [False, False]), ((0.90, 0.10), [True, False])):
+        values = iter(odd)
+        monkeypatch.setattr(faces, "_odd", lambda look, where, skin: next(values))
+        assert faces._covered(look, _points(), None) == hidden
+
+
+def test_clear_glasses_become_regular_rims():
+    face = _study(frames=True)
+    names = _names(face)
+    assert 5 <= names.count("frame") <= 7 and {"white", "iris", "lash"} <= set(names) and not face["masked"]
+    rims = [part for part in face["parts"] if part["name"] == "frame"]
+    assert all(part["color"][0] < 0.4 for part in rims[:4])
+    line = np.concatenate([faces._dense(part["curve"]) for part in rims[:4]]) * [W, H] - [CX, CY + -26]
+    away = np.hypot((np.abs(line[:, 0]) - 42) / 36, line[:, 1] / 26)  # 1 就在画上去的镜框上
+    assert np.percentile(np.abs(away - 1), 90) < 0.15
+    for other in ({}, {"glasses": True}, {"moustache": True}):
+        assert "frame" not in _names(_study(**other))
+
+
+def test_a_face_cut_by_the_edge_stays_on_the_canvas():
+    wide = CX + 48
+    rgb, points = _photo()[:, :wide], _points()
+    face = faces.study(rgb, _found(points=(points / [wide, H]).astype(np.float32)), (wide, H))[0]
+    names = _names(face)
+    assert names.count("iris") == 2 and all(np.array(part["curve"])[..., 0].max() <= 1.0 + 1e-3 for part in face["parts"])
+    assert all(np.array(part["curve"])[..., 0].max() < 1.0 + 0.05 for part in face["parts"])
 
 
 def test_moustache_is_one_stroke_and_hides_the_nostrils():
@@ -230,7 +281,8 @@ def test_features_are_editable_paths_on_top_within_the_colour_budget():
     scene = _scene()
     off, on = stage3.draw(scene, {"faces": 0}), stage3.draw(scene, {"faces": 1})
     drawn = [shape for shape in on["shapes"] if shape["group"] == "face-1"]
-    assert len(drawn) == len(scene["faces"][0]["parts"]) == on["illustration_stats"]["shape_count"]["faces"]
+    # 背光那只眼的眼皮落在脸的阴影里，同一种颜色，不画
+    assert len(drawn) == len(scene["faces"][0]["parts"]) - 1 == on["illustration_stats"]["shape_count"]["faces"]
     assert on["shapes"][-len(drawn) :] == drawn and [shape["id"] for shape in on["shapes"]] == list(range(len(on["shapes"])))
     assert '<g id="fg-face-1-shapes"' in on["svg_text"] and "fg-face" not in off["svg_text"] and "clip" not in on["svg_text"]
     for shape in drawn:
@@ -262,7 +314,7 @@ def test_inner_lines_stay_off_the_face():
     line = {"op": "M", "p": [CX - 60.0, CY + 80.0]}, {"op": "L", "p": [CX + 60.0, CY + 80.0]}
     strokes = [{"commands": list(line), "paint_tier": tier, "closed": False, "index": 0, "mode": "colored", "hex": "#000000", "paint_width": 2.0}
                for tier in ("secondary", "primary")]
-    layers = {"partition": scene["partition"], "shapes": [], "strokes": strokes, "shape_stats": {"shape_count": {"bg": 0, "fg": 0}, "shape_anchors": 0}}
+    layers = {"partition": scene["partition"], "shapes": [], "strokes": strokes, "ground": "#ffffff", "shape_stats": {"shape_count": {"bg": 0, "fg": 0}, "shape_anchors": 0}}
     out = stage3._add_faces(layers, stage3.parse_params({"preset": "illustration", "faces": 1}), (W, H), scene["faces"])
     assert [stroke["paint_tier"] for stroke in out["strokes"]] == ["primary"]  # 皱纹、发丝不画；真正的轮廓线留着
 
