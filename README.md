@@ -85,18 +85,20 @@ npm run build    # 產出 web/dist
 
 ## 分物體（可選，研究分支）
 
-用一個小模型（MobileSAM，45 MB，只用 CPU）回答「哪些像素是一樣東西」；分區、配色、幾何、描線仍由原來的傳統算法做，只是多知道了物體的邊界：手臂不會和同色的地面併成一塊，勾線畫全物體的輪廓、不畫物體裡面的碎線。默認關閉，不開時輸出與沒有這項功能時逐字節相同。做法、數字和對照圖見[研究報告](docs/research/objects/README.md)。
+用一個小模型回答「哪些像素是一樣東西」；分區、配色、幾何、描線仍由原來的傳統算法做，只是多知道了物體的邊界：手臂不會和同色的地面併成一塊，勾線畫全物體的輪廓、不畫物體裡面的碎線，「概括平塗」概括時不把整樣東西併掉。默認關閉，不開時輸出與主線逐字節相同。做法、數字和對照圖見[研究報告](docs/research/objects/README.md)。
 
 ```bash
 .venv/bin/pip install onnxruntime                    # 可選依賴
-.venv/bin/python backend/fetch_models.py             # 下載模型到 models/mobilesam/（不進倉庫），核對 SHA-256
-.venv/bin/python backend/run_draw.py extract 圖片 --out scene.npz --stage3 preset=illustration objects=1
+.venv/bin/python backend/fetch_models.py             # 下載 MobileSAM 到 models/（不進倉庫），核對 SHA-256
+.venv/bin/python backend/run_draw.py extract 圖片 --out scene.npz --stage3 preset=poster objects=1
 .venv/bin/python backend/run_draw.py draw scene.npz --out out.svg
 ```
 
-工作台的階段三面板也有「分物體（實驗）」開關。只對 `illustration` 和 `flat` 起作用。沒裝 onnxruntime 或沒下載模型時會說明缺什麼，並按不分物體繼續。各單項（`ob_walls`、`ob_lines`、`ob_colors`、`ob_contrast` 等）可以分別開關，見 `backend/stage3/objectmap.py`。
+模型可換：`objects_model=mobilesam`（默認）、`fastsam-s`、`fastsam-x`。FastSAM 用 `backend/fetch_models.py --model fastsam-x` 下載官方權重並在本機轉換（另需 `pip install onnx`）；它的權重是 AGPL-3.0，只能自己試用，不能隨本項目分發。比較見研究報告。
 
-物體標籤圖不一定要來自這個模型：`stage3.extract(..., objects=標籤圖)` 收任何二維整數數組。
+工作台的階段三面板也有「分物體（實驗）」開關。只對 `illustration`、`flat`、`poster` 起作用。沒裝 onnxruntime 或沒下載模型時會說明缺什麼，並按不分物體繼續。各單項（`ob_walls`、`ob_lines`、`ob_colors`、`ob_contrast` 等）可以分別開關，見 `backend/stage3/objectmap.py`。
+
+物體標籤圖不一定要來自這些模型：`stage3.extract(..., objects=標籤圖)` 收任何二維整數數組。
 
 ## 提取與繪製兩層
 
@@ -161,7 +163,7 @@ backend/        後端與算法（flat import，backend/ 需在 sys.path 上）
   stage2.py     階段二
   stage3/       階段三
   closeup.py    重點區域：框出的幾處放大後單獨提取（併回全圖在 stage3/focus.py）
-  segment_objects.py、fetch_models.py  分物體（可選）：小模型與它的下載（用法在 stage3/objectmap.py）
+  segment_objects.py、fetch_models.py、convert_fastsam.py  分物體（可選）：小模型、下載、FastSAM 權重的轉換（用法在 stage3/objectmap.py）
   server.py     FastAPI 服務
   run_*benchmark.py  基準腳本
   bench_common.py    基準腳本共用的字體回退與耗時門檻

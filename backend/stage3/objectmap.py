@@ -359,7 +359,8 @@ _SEE_HUE = 0.03  # 其中色度（a、b）最多差这么多：肤色不许换�
 
 def contrast(partition: dict, least: float) -> dict:
     """相邻两个物体的填色相差不到 least 时，挪动较小的一块：先在现有调色盘里找离它原图颜色最近、又与邻居分得开的颜色，
-    没有就把自己的明度往原图里它偏向的那一边推到刚好分得开。只改颜色，不改形状；没有记物体时原样返回。"""
+    没有就把自己的明度往原图里它偏向的那一边推到刚好分得开。挪动不许让它与别的邻居比原来更接近（避开这一个又撞上那一个）；
+    做不到时，取离最近的邻居最远的那种，至少比原来分得开。只改颜色，不改形状；没有记物体时原样返回。"""
     extraction = partition.get("extraction")
     area = np.asarray(partition["area"], np.float64)
     owner = of_regions(extraction, len(area))
@@ -387,25 +388,33 @@ def contrast(partition: dict, least: float) -> dict:
     for _weight, a, b in sorted(pairs, reverse=True):
         if gap(fill[a], fill[b]) >= least:
             continue
+        spare = None  # 退而求其次：(离最近的邻居多远, 哪一块, 颜色)
         for r, s in ((a, b), (b, a)) if area[a] <= area[b] else ((b, a), (a, b)):
-            others = [k for k in near[r] if k == s or gap(fill[r], fill[k]) >= least]  # 原来分得开的邻居换色后也要分得开
-            ok = lambda lab: all(gap(lab, fill[k]) >= least - 1e-6 for k in others)  # noqa: E731
-            reach = [(gap(lab, mean[r]), value) for value, lab in palette.items() if gap(lab[1:], mean[r][1:]) <= _SEE_HUE and ok(lab)]
-            best = min(reach) if reach else None
-            if best is not None and best[0] <= min(_SEE_FAR, gap(fill[r], mean[r]) + least):
-                fill[r], hexes[r] = palette[best[1]], best[1]
-                moved += 1
-                break
+            held = {k: min(least, gap(fill[r], fill[k])) for k in near[r]}  # 与每个邻居至少保住这么远
+            held[s] = least
+            options = [(gap(lab, mean[r]), lab) for lab in palette.values() if gap(lab[1:], mean[r][1:]) <= _SEE_HUE]
+            options = [lab for far, lab in sorted(options, key=lambda item: item[0]) if far <= min(_SEE_FAR, gap(fill[r], mean[r]) + least)]
             lean = 1.0 if mean[r][0] >= mean[s][0] else -1.0
-            tries = [_gamut(fill[s] + np.array([sign * least * step, 0.0, 0.0]) + (fill[r] - fill[s]) * [0.0, 1.0, 1.0])
-                     for sign in (lean, -lean) for step in (1.05, 1.3)]
-            pick = next((lab for lab in tries if 0.02 < lab[0] < 0.99 and ok(lab)), None)
+            tint = np.array([fill[s][0], fill[r][1], fill[r][2]])
+            options += [lab for lab in (_gamut(tint + [sign * least * step, 0.0, 0.0]) for sign in (lean, -lean) for step in (1.05, 1.3, 1.7))
+                        if 0.02 < lab[0] < 0.99]
+            pick = next((lab for lab in options if all(gap(lab, fill[k]) >= far - 1e-6 for k, far in held.items())), None)
             if pick is not None:
-                fill[r], hexes[r] = pick, lab_to_hex(pick)
-                fill[r] = np.asarray(pick, np.float64)
+                fill[r], hexes[r] = np.asarray(pick, np.float64), lab_to_hex(pick)
                 palette.setdefault(hexes[r], fill[r].copy())
                 moved += 1
                 break
+            now = min(gap(fill[r], fill[k]) for k in near[r])
+            for lab in options:
+                clear = min(gap(lab, fill[k]) for k in near[r])
+                if clear > max(now, 0.0 if spare is None else spare[0]) + 1e-6:
+                    spare = (clear, r, lab)
+        else:
+            if spare is not None:
+                _clear, r, lab = spare
+                fill[r], hexes[r] = np.asarray(lab, np.float64), lab_to_hex(lab)
+                palette.setdefault(hexes[r], fill[r].copy())
+                moved += 1
     return _with_colors(partition, fill, hexes) if moved else partition
 
 

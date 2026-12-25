@@ -147,6 +147,11 @@ def test_touch_up_separates_neighbours_without_changing_hue():
     gap = np.linalg.norm(out["fill"][0] - out["fill"][1])
     assert gap >= 0.039 and np.array_equal(part["fill"][0], np.float32(skin))  # 不改传入的分区
     assert np.allclose(out["fill"][:2, 1:], [skin[1:], sand[1:]], atol=0.02)  # 没有换成旁边的粉色
+    # 夹在两个邻居之间：躲开一个不许撞上另一个
+    low, mid, high = (0.30, 0.0, 0.0), (0.325, 0.0, 0.0), (0.345, 0.0, 0.0)
+    tight = objectmap.contrast(_partition([low, mid, high], [low, mid, high], [0, 1, 2], [0.1, 0.9, 0.1]), 0.04)
+    before = min(mid[0] - low[0], high[0] - mid[0])
+    assert min(np.linalg.norm(tight["fill"][1] - tight["fill"][k]) for k in (0, 2)) > before
     # 两边都是背景：不管
     quiet = _partition([skin, sand], [skin, sand], [0, 1], [0.1, 0.1])
     assert objectmap.contrast(quiet, 0.04) is quiet
