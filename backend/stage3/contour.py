@@ -3,12 +3,16 @@
 旧的拟合（regularize.py）先找角、再在两个角之间一段段接弧，前后强制切线连续；转折不到 70° 的角被漏掉时，
 直线只能甩出一道弧去迁就，窗框被弯、尖角被磨圆。这里倒过来：
 
+0. 先看整圈：像椭圆的（杯口、镜片、车轮）先认出来，那一段直接画成椭圆弧（ovals.py）。
 1. 连线：在交汇点上几乎直着穿过去的两段边界连成一条长链一起拟合（桌沿被桌腿隔成三截，仍是一条直线）。
 2. 骨架：每条链用最少的直线和抛物线弧覆盖，偏离不超过容差（顶点之间动态规划）。
+   切完再自下而上并一遍：相邻几段一笔顺滑的曲线就盖得住的，合成一笔；拐角处多切的一小刀收成尖角或圆角。
+   少了这一步，圆的杯口只要有几个像素恰好比较直，就会被切成多边形。
 3. 对齐：长直线的方向对齐到水平、竖直和画面里反复出现的方向（窗格、书脊互相平行）。
 4. 判角：转折集中在几个像素之内、两侧都够长的才是角，落在两条直线的交点上；转折摊开的是曲线。
+   交点离真实边界太远的不是尖角被磨圆，是本来就圆（帽顶、肩膀）：两条直线之间接一段圆角，切线相接。
 5. 曲线：两个角或两条直线之间的弯段，能当一段椭圆弧就画椭圆弧，否则一条三次曲线，放不下才在偏得最远处断开（切线连续）。
-6. 交汇点落在画好的线上：别的边界在这里碰上来时，端点跟着走，不留缝。
+6. 交汇点落在画好的线上：别的边界在这里碰上来时，端点跟着走，不留缝；浅浅地斜着贴上来的，顺着贴过去收尾。
 
 输入输出与 regularize.regularize 相同，arcs.build_shapes 按 geo_fit 选用哪一个。坐标均为显示像素。
 """
@@ -21,6 +25,7 @@ import cv2
 import numpy as np
 from scipy.ndimage import gaussian_filter1d, grey_closing
 
+from stage3 import ovals as rounds
 from stage3.regularize import _bez, _fit_cubic, _unit, area_violations, bounded_smooth, chain_tangents, crossing_arcs, half_widths, interior_distance
 
 _EASE = 0.8  # 偏离容差 = 它 × 概括尺度（geo_scale）在这一点上允许的偏移
@@ -29,12 +34,29 @@ _ARC_TOL = 0.8  # 弧的容差是直线的这么多倍：为了简单可以把�
 _VERTS = 90  # 一条链最多几个候选顶点
 _LINK_DEG = 30.0  # 交汇点上转折不到它的两段边界连成一条
 _LINK_REACH = 9.0  # 量交汇点处方向时看多远
-_CORNER_DEG, _CORNER_SOLID = 22.0, 0.62  # 角：总转折至少这么大，且几个像素内就转过其中的这么多
+_CORNER_NEAR, _CORNER_FAR, _CORNER_SHARE = 7.0, 17.0, 0.6  # 前后看 _CORNER_NEAR 像素的转折，至少是看 _CORNER_FAR 像素时的这么多倍才是角
+_CORNER_DEG, _CORNER_SOLID = 22.0, 0.55  # 角：总转折至少这么大，且几个像素内就转过其中的这么多
 _ARM, _ARM_SURE, _CORNER_SHORT = 1.6, 4.0, 25.0  # 角的两侧至少 _ARM × 尺度长；不到 _ARM_SURE × 尺度的，转折要再大些（最多加 _CORNER_SHORT 度）
-_CALM, _CALM_FIT = 0.7, 0.45  # 弯段先抹平：挪动不超过 _CALM × 容差；抹平之后按 _CALM_FIT × 容差拟合
+_HANDLE = 0.5  # 曲线手柄的下限：同样切线的圆弧该有的手柄长度的这么多倍
+_SEAM = 0.25  # 重点区域的接缝处容差收到 1 像素，每远离 1 像素放宽这么多：全图和局部各画各的，两边的线要对得上
+# 弯段先抹平：挪动不超过 _CALM × 容差；抹平之后按 _CALM_FIT × 容差拟合，没有真实边缘的再放宽 _CALM_SOFT
+_CALM, _CALM_FIT, _CALM_SOFT = 0.5, 0.4, 0.55
+_ROUND_FIT = 0.9  # 两条直线之间的圆角用的 _CALM_FIT
+_LINE_CURLED = 45.0  # 长过它的弧也看看中间是不是直的
 _LINE_MIN, _LINE_FLAT = 18.0, 0.012  # 当作直线的最短长度、最大拱高（占长度）
 _SNAP_DEG, _SNAP_AXIS = 3.0, 1.2  # 长直线的方向吸到画面里反复出现的方向、吸到水平竖直的范围（度）
 _ELLIPSE_SWEEP = 75.0  # 弯过这么多度的弯段才试椭圆弧
+_JOIN, _JOIN_MEAN = 1.0, 0.5  # 几段并成一笔：最大偏离、均方根偏离各不超过容差的这么多倍
+_SHIFT_FROM = 0.22  # 两侧的均方根偏离都不到容差的这么多，接口就不用挪
+_SURE_DEG = 34.0  # 转折集中、又到这么多度的一定是角，不并过去
+_SOFT, _SOFT_DEG = 0.6, 62.0  # 边界上没有真实边缘的比例过了 _SOFT（渐变、柔和的影子）：不画成直线，折到 _SOFT_DEG 度才算角
+_KEEP_LINE = 11.0  # 直线长过它 × 容差的不并进曲线：长直边就该是直的
+_BLUNT, _BLUNT_FREE, _BLUNT_MOST = 1.1, 1.0, 4.5  # 尖角在标签图里最多被磨成半径 _BLUNT × 容差的圆角：交点超出边界比这还多的
+# （或者超过 _BLUNT_MOST 像素），本来就是圆的
+_TIP_DEG = 120.0  # 折过这么多度的是尖端（星形的角、草叶）：延长线的交点会戳出去老远，改成留一个小圆头
+_FILLET = 12.0  # 两条直线浅浅地折一下（不到 _CORNER_DEG）时，圆角两边最多各占多长
+_GRAZE = 32.0  # 交汇点上，两条线的夹角不到这么多度就当作顺着贴上去
+_CHIP, _CHIP_SHARP = 3.2, 1.8  # 拐角处多切的一刀：长度不到前者 × 容差；不到后者的收成尖角，长一些的画成圆角
 
 
 # ---------- 点列 ----------
@@ -125,6 +147,9 @@ def _length(P: np.ndarray) -> np.ndarray:
 
 
 _SAMPLES = np.arange(41)
+_BASIS = np.linspace(0.0, 1.0, 33)[:, None]
+_BASIS = np.hstack([(1 - _BASIS) ** 3, 3 * _BASIS * (1 - _BASIS) ** 2, 3 * _BASIS**2 * (1 - _BASIS), _BASIS**3])  # 三次曲线
+_INNER = np.linalg.pinv(_BASIS[:, 1:3])  # 两端固定时，中间两个控制点的最小二乘解
 
 
 def _covers(P: np.ndarray, tol: np.ndarray, a: int, ends: np.ndarray) -> list[list[tuple[float, str, tuple]]]:
@@ -167,10 +192,10 @@ def _covers(P: np.ndarray, tol: np.ndarray, a: int, ends: np.ndarray) -> list[li
     return out
 
 
-def _straight(s: np.ndarray, h: np.ndarray, length: float) -> tuple[float, float] | None:
+def _straight(s: np.ndarray, h: np.ndarray, length: float, part: float = 0.8) -> tuple[float, float] | None:
     """这一段画成直线时的 (斜率, 截距)（以弦为横轴）；中间拱起来、该当成弯的返回 None。
-    只看中间八成：两头的角常被磨圆，拿首尾连线量，整条直边都会显得是弯的。"""
-    core = np.abs(s - 0.5 * length) <= 0.4 * length
+    只看中间 part（八成）：两头的角常被磨圆，拿首尾连线量，整条直边都会显得是弯的。"""
+    core = np.abs(s - 0.5 * length) <= 0.5 * part * length
     if np.count_nonzero(core) < 5:
         core = np.ones(len(s), bool)
     s, h = s[core], h[core]
@@ -181,8 +206,8 @@ def _straight(s: np.ndarray, h: np.ndarray, length: float) -> tuple[float, float
     hump = 1.0 - v * v
     hump -= hump.mean()
     arch = float(((h - slope * s - shift) * hump).sum() / max(float((hump * hump).sum()), 1e-9))
-    # 同一段弧只看中间八成，拱高是全长的 0.64 倍
-    return (slope, shift) if abs(arch) <= 0.64 * max(_LINE_FLAT * length, 0.45) else None
+    # 同一段弧只看中间 part，拱高是全长的 part² 倍（八成就是 0.64）
+    return (slope, shift) if abs(arch) <= part * part * max(_LINE_FLAT * length, 0.45) else None
 
 
 def skeleton(P: np.ndarray, tol: np.ndarray) -> list[dict]:
@@ -229,7 +254,11 @@ def skeleton(P: np.ndarray, tol: np.ndarray) -> list[dict]:
         lean = math.atan2(4.0 * rise, max(length, 1e-9))
         item = {"a": a, "b": b, "len": length, "u": u, "line": False,
                 "d0": u * math.cos(lean) + n * math.sin(lean), "d1": u * math.cos(lean) - n * math.sin(lean)}
-        straight = _straight(q @ u, q @ n, length) if kind == "L" and length >= _LINE_MIN else None
+        straight = None
+        if kind == "L" and length >= _LINE_MIN:
+            straight = _straight(q @ u, q @ n, length)
+        elif kind == "A" and length >= _LINE_CURLED:  # 两头各带着半个圆角的长直边：只看中间六成，两头交给圆角
+            straight = _straight(q @ u, q @ n, length, 0.6)
         if straight is not None:
             slope, shift = straight
             tilt = math.atan(slope)
@@ -351,7 +380,7 @@ def _ellipse(pts: np.ndarray, q0, q1, t0, t1, tol: np.ndarray, a: int, b: int) -
         return None
     sense = 1.0 if sweep > 0 else -1.0
     for want, have in ((t0, slope(theta[0]) * sense), (t1, slope(theta[-1]) * sense)):
-        if want is not None and _angle(np.asarray(want), _norm(have)) > 14.0:
+        if want is not None and _angle(np.asarray(want), _norm(have)) > 8.0:
             return None
     count = max(1, int(math.ceil(abs(sweep) / (0.5 * math.pi) - 1e-6)))
     step = sweep / count
@@ -365,9 +394,65 @@ def _ellipse(pts: np.ndarray, q0, q1, t0, t1, tol: np.ndarray, a: int, b: int) -
         mix = [d0 * (1 - f) + d1 * f for f in (f0, (2 * f0 + f1) / 3, (f0 + 2 * f1) / 3, f1)]
         out.append(_cubic(*[c + m for c, m in zip(ctrl, mix)], a + round((b - a) * f0), a + round((b - a) * f1), "arc"))
     out[0]["p0"], out[-1]["p1"] = np.asarray(q0, float), np.asarray(q1, float)
+    # 和前后的线切线相接，一点棱都不留
+    if t0 is not None:
+        out[0]["h1"] = out[0]["p0"] + math.hypot(*(out[0]["h1"] - out[0]["p0"])) * np.asarray(t0)
+    if t1 is not None:
+        out[-1]["h2"] = out[-1]["p1"] - math.hypot(*(out[-1]["p1"] - out[-1]["h2"])) * np.asarray(t1)
     for left, right in zip(out[:-1], out[1:]):
         right["p0"] = left["p1"]
     return out
+
+
+def _oval_pieces(item: dict, q0, q1) -> list[dict]:
+    """椭圆上的一段：从 q0 到 q1（两点都在椭圆上，差一点点的摊到整段里），每段三次曲线不超过 90°。"""
+    oval, sweep = item["oval"], item["sweep"]
+    v0, v1 = float(oval.param(q0)[0]), float(oval.param(q1)[0])
+    if abs(sweep) < 2.0 * math.pi - 1e-6 or math.hypot(*(np.asarray(q1) - q0)) > 1e-6:
+        turn = v1 - v0
+        sweep = turn + 2.0 * math.pi * round((sweep - turn) / (2.0 * math.pi))
+    if abs(sweep) < 1e-6:
+        found = _line(q0, q1, item["a"], item["b"])
+        return [] if found is None else [found]
+    count = max(1, int(math.ceil(abs(sweep) / (0.5 * math.pi) - 1e-6)))
+    step = sweep / count
+    k = 4.0 / 3.0 * math.tan(step / 4.0)
+    d0, d1 = np.asarray(q0, float) - oval.at(v0), np.asarray(q1, float) - oval.at(v0 + sweep)
+    out = []
+    for i in range(count):
+        a, b = v0 + step * i, v0 + step * (i + 1)
+        f0, f1 = i / count, (i + 1) / count
+        ctrl = [oval.at(a), oval.at(a) + k * oval.slope(a), oval.at(b) - k * oval.slope(b), oval.at(b)]
+        mix = [d0 * (1 - f) + d1 * f for f in (f0, (2 * f0 + f1) / 3, (f0 + 2 * f1) / 3, f1)]
+        span = item["b"] - item["a"]
+        out.append(_cubic(*[c + m for c, m in zip(ctrl, mix)], item["a"] + round(span * f0), item["a"] + round(span * f1), "ellipse"))
+    out[0]["p0"], out[-1]["p1"] = np.asarray(q0, float), np.asarray(q1, float)
+    for left, right in zip(out[:-1], out[1:]):
+        right["p0"] = left["p1"]
+    return out
+
+
+def _cross_point(p: dict, q: dict) -> np.ndarray | None:
+    """两条直线的交点；几乎平行时没有。"""
+    cross = p["d0"][0] * q["d0"][1] - p["d0"][1] * q["d0"][0]
+    if abs(cross) <= 0.12:
+        return None
+    w = q["mid"] - p["mid"]
+    return p["mid"] + p["d0"] * ((w[0] * q["d0"][1] - w[1] * q["d0"][0]) / cross)
+
+
+def _fair(piece: dict, t0, t1) -> dict:
+    """给定切线的那一头，手柄至少有圆弧该有的一半长。最小二乘常把手柄压得极短：名义上相切，看上去还是一个折角。"""
+    chord = piece["p1"] - piece["p0"]
+    span = math.hypot(chord[0], chord[1])
+    for name, end, t, sign in (("h1", "p0", t0, 1.0), ("h2", "p1", t1, -1.0)):
+        if t is None or span < 1e-6:
+            continue
+        half = 0.5 * math.radians(min(_angle(np.asarray(t, float), chord / span), 100.0))
+        least = _HANDLE * span / (3.0 * math.cos(half) ** 2)
+        if math.hypot(*(piece[name] - piece[end])) < least:
+            piece[name] = piece[end] + sign * least * np.asarray(t, float)
+    return piece
 
 
 def _bend(P, cum, a, b, q0, q1, t0, t1, tol, out, depth=0) -> None:
@@ -397,7 +482,7 @@ def _bend(P, cum, a, b, q0, q1, t0, t1, tol, out, depth=0) -> None:
         if found is not None:
             out.append(found)
         return
-    piece = _cubic(q0, fit["h1"], fit["h2"], q1, a, b)
+    piece = _fair(_cubic(q0, fit["h1"], fit["h2"], q1, a, b), t0, t1)
     rate = _off(pts, piece) / tol[a : b + 1]
     if depth >= 6 or b - a < 10 or float(rate.max()) <= 1.0:
         out.append(piece)
@@ -415,10 +500,14 @@ class _Chain:
     """连起来的一串弧：arcs 每项 (弧号, 是否倒着走, 起点下标, 终点下标)；nodes：内部交汇点 {下标: 交汇点号}；
     ends：两端的交汇点号（闭合的链为 None）。闭合链的 P 首尾是同一点。"""
 
-    def __init__(self, P, tol, arcs, nodes, ends, ease=_EASE):
+    def __init__(self, P, tol, arcs, nodes, ends, ease=_EASE, mark=None, ovals=(), soft=None):
         self.P, self.tol, self.arcs, self.nodes, self.ends = P, tol, arcs, nodes, ends
+        self.mark = np.full(len(P), -1, np.int32) if mark is None else mark
+        self.ovals = ovals
+        self.soft = np.zeros(len(P)) if soft is None else soft
         self.closed = ends is None
         self.ease = ease
+        self.room = np.ones(len(P))  # 每点再打几折：和别的线打架的那一小段收紧（见 tighten）
         if not self.closed:
             self.P = _unhook(P, tol)
         self.cum = _length(self.P)
@@ -427,13 +516,23 @@ class _Chain:
         self.pieces: list[dict] = []
 
     def _rotate(self) -> None:
-        """闭合链从最尖的地方起笔：起点就是角，或者至少是弯得最急处。"""
+        """闭合链从哪里起笔：有真的尖角就从最尖的角；没有就从最平的一段中间，起笔处不落在圆角上。"""
         ring, tol = self.P[:-1], self.tol[:-1]
         count = len(ring)
-        k = max(3, min(count // 6, 9))
-        ahead, behind = np.roll(ring, -k, axis=0) - ring, ring - np.roll(ring, k, axis=0)
-        cos = (ahead * behind).sum(axis=1) / np.maximum(np.hypot(*ahead.T) * np.hypot(*behind.T), 1e-9)
-        s = int(cos.argmin())
+
+        def turn(k: int) -> np.ndarray:
+            ahead, behind = np.roll(ring, -k, axis=0) - ring, ring - np.roll(ring, k, axis=0)
+            return (ahead * behind).sum(axis=1) / np.maximum(np.hypot(*ahead.T) * np.hypot(*behind.T), 1e-9)
+
+        near = turn(max(3, min(count // 6, 7)))
+        s = int(near.argmin())
+        if near[s] > math.cos(math.radians(50.0)) and count > 60:
+            s = int(turn(max(8, count // 14)).argmax())
+        ring_mark = self.mark[:-1]
+        if (ring_mark >= 0).any() and (ring_mark != ring_mark[0]).any():
+            s = int(np.flatnonzero(ring_mark != np.roll(ring_mark, 1))[0])  # 从椭圆和别的边相接的地方起笔
+        self.mark = np.append(np.roll(ring_mark, -s), ring_mark[s])
+        self.soft = np.append(np.roll(self.soft[:-1], -s), self.soft[s])
         self.P = np.vstack([np.roll(ring, -s, axis=0), ring[s : s + 1]])
         self.tol = np.append(np.roll(tol, -s), tol[s])
         self.cum = _length(self.P)
@@ -441,24 +540,283 @@ class _Chain:
         self.nodes = {(i - s) % count: j for i, j in self.nodes.items()}
 
     def limit(self) -> np.ndarray:
-        return np.maximum(self.tol * self.ease, 0.6)
+        return np.maximum(self.tol * self.ease * self.room, 0.6)
+
+    def tighten(self, arc: int, plain: bool) -> None:
+        """弧 arc 和别的线打架：只有这条弧和前后一小截收紧一半，plain 时这一截也不再画成椭圆。
+        整条链一起收紧的话，长长一条轮廓会因为一处细缝全都贴着像素走。"""
+        count = len(self.P)
+        for k, _rev, lo, hi in self.arcs:
+            if k != arc:
+                continue
+            if self.closed and len(self.arcs) > 1:
+                lo, hi = (lo - self.shift) % self.count, (hi - self.shift) % self.count
+            elif self.closed:
+                lo, hi = 0, count - 1
+            low, high = np.searchsorted(self.cum, [self.cum[lo] - 12.0, self.cum[hi] + 12.0])
+            index = np.arange(low, min(high + 1, count)) if low <= high and lo <= hi else np.concatenate([np.arange(low, count), np.arange(0, min(high + 1, count))])
+            self.room[index] *= 0.5
+            if plain:
+                self.mark[index] = -1
 
     def find_skeleton(self) -> None:
-        self.bones = skeleton(self.P, self.limit())
+        self.bones = []
+        limit = self.limit()
+        for a, b, k in self._stretches():
+            if k >= 0:
+                self.bones.append(self._round(a, b, self.ovals[k]))
+                continue
+            part = skeleton(self.P[a : b + 1], limit[a : b + 1])
+            for item in part:
+                item["a"], item["b"] = item["a"] + a, item["b"] + a
+                if float(self.soft[item["a"] : item["b"] + 1].mean()) > _SOFT:
+                    item["line"] = False
+            if len(part) > 1:
+                part = self._shift(self._join(self._chips(part)))
+            self.bones += self._yield_ends(self._fillets(part))
+
+    def _stretches(self) -> list[tuple[int, int, int]]:
+        """按「属于哪个椭圆」把链分成几段 (a, b, 椭圆号或 -1)，相邻两段共用一个点。太短的椭圆段不算。"""
+        mark = self.mark
+        cut = np.concatenate(([0], np.flatnonzero(np.diff(mark)) + 1, [len(mark)]))
+        out: list[list[int]] = []
+        for a, b in zip(cut[:-1], cut[1:]):
+            a, b, k = int(a), int(b) - 1, int(mark[a])
+            if k >= 0 and (b - a < 3 or self.cum[b] - self.cum[a] < 5.0):
+                k = -1
+            if out and out[-1][2] == k == -1:
+                out[-1][1] = b
+            else:
+                out.append([a, b, k])
+        for left, right in zip(out[:-1], out[1:]):  # 中间的一小步归不属于椭圆的那一段
+            if right[2] < 0:
+                right[0] = left[1]
+            else:
+                left[1] = right[0]
+        return [(a, b, k) for a, b, k in out if b > a]
+
+    def _round(self, a: int, b: int, oval) -> dict:
+        t = np.unwrap(oval.param(self.P[a : b + 1]))
+        sweep = float(t[-1] - t[0])
+        if self.closed and a == 0 and b == len(self.P) - 1:
+            sweep = math.copysign(2.0 * math.pi, sweep)
+        sense = 1.0 if sweep > 0 else -1.0
+        chord = self.P[b] - self.P[a]
+        return {"a": a, "b": b, "len": float(self.cum[b] - self.cum[a]), "u": _norm(chord), "line": False, "smooth": True,
+                "oval": oval, "sweep": sweep, "d0": _norm(oval.slope(t[0]) * sense), "d1": _norm(oval.slope(t[-1]) * sense)}
+
+    def _shift(self, bones: list[dict]) -> list[dict]:
+        """挪接口：骨架只保证偏离在容差之内，接口常停在拐弯的前后几个像素，把整条边拖歪。
+        两侧贴得不好的，在附近找一个让两侧都贴得最好的点。"""
+        for p, q in zip(bones[:-1], bones[1:]):
+            if q.get("sharp") or p["b"] - p["a"] < 6 or q["b"] - q["a"] < 6:
+                continue
+            i, cum = p["b"], self.cum
+
+            def cost(j: int) -> float:
+                return sum(self._one(a, b)[1] ** 2 * (cum[b] - cum[a]) for a, b in ((p["a"], j), (j, q["b"])))
+
+            if max(self._one(p["a"], i)[1], self._one(i, q["b"])[1]) < _SHIFT_FROM:
+                continue
+            reach = 2.6 * float(self.tol[i])
+            low = max(float(cum[p["a"]]) + 5.0, float(cum[i]) - reach)
+            high = min(float(cum[q["b"]]) - 5.0, float(cum[i]) + reach)
+            if high - low < 3.0:
+                continue
+            tries = np.unique(np.searchsorted(cum, np.linspace(low, high, 9)))
+            tries = tries[(tries > p["a"] + 2) & (tries < q["b"] - 2)]
+            if not len(tries):
+                continue
+            costs = [cost(int(j)) for j in tries]
+            k = int(np.argmin(costs))
+            if costs[k] > 0.8 * cost(i):
+                continue
+            j = int(tries[k])
+            p["b"], q["a"] = j, j
+            for item in (p, q):
+                if item["line"]:
+                    continue
+                _worst, _mean, t0, t1 = self._one(item["a"], item["b"])
+                chord = self.P[item["b"]] - self.P[item["a"]]
+                item.update(d0=t0, d1=t1, len=math.hypot(chord[0], chord[1]), u=_norm(chord), smooth=True)
+        return bones
+
+    def _fillets(self, bones: list[dict]) -> list[dict]:
+        """两条直线相接的地方：该是尖角的留给 _joint，本来就圆的、只浅浅折一下的，中间插一段圆角（两头与直线相切）。"""
+        out = [bones[0]]
+        for q in bones[1:]:
+            p = out[-1]
+            if not (p["line"] and q["line"]) or q.get("sharp"):
+                out.append(q)
+                continue
+            i, turn = p["b"], abs(self._turn(p, q))
+            size = float(self.tol[i])
+            if turn < 5.0:
+                out.append(q)
+                continue
+            if turn > _TIP_DEG or self._corner(p, q, i, self.limit()):
+                y = _cross_point(p, q)
+                near = self.P[max(p["a"], i - 40) : min(q["b"], i + 40) + 1]
+                blunt = max(_BLUNT * size, 4.0) * (1.0 / math.cos(math.radians(0.5 * min(turn, 179.0))) - 1.0) + _BLUNT_FREE
+                if (y is None and turn <= _TIP_DEG) or (y is not None and float(np.hypot(*(near - y).T).min()) <= min(blunt, _BLUNT_MOST)):
+                    q["sharp"] = True
+                    out.append(q)
+                    continue
+                room = max(0.16 * size, 0.7)
+                a = self._leaves(p, i, -1, room)
+                b = self._leaves(q, i, 1, room)
+            else:
+                reach = min(_FILLET, 0.3 * p["len"], 0.3 * q["len"])
+                a = int(np.searchsorted(self.cum, self.cum[i] - reach))
+                b = int(np.searchsorted(self.cum, self.cum[i] + reach))
+            a, b = min(max(a, p["a"] + 1), i - 1), max(min(b, q["b"] - 1), i + 1)
+            if a <= p["a"] or b >= q["b"]:
+                out.append(q)
+                continue
+            chord = self.P[b] - self.P[a]
+            p["b"], q["a"] = a, b
+            q["round"] = True
+            out += [{"a": a, "b": b, "len": math.hypot(chord[0], chord[1]), "u": _norm(chord), "line": False, "smooth": True, "round": True,
+                     "d0": p["d0"], "d1": q["d0"]}, q]
+        return out
+
+    def _yield_ends(self, bones: list[dict]) -> list[dict]:
+        """直线接弯段、又不是角的地方：接口退到边界刚离开直线的那一点。容差之内直线总想多画一截，圆头就被压扁了。"""
+        for p, q in zip(bones[:-1], bones[1:]):
+            if p["line"] == q["line"] or q.get("sharp"):
+                continue
+            i = p["b"]
+            line, other = (p, q) if p["line"] else (q, p)
+            j = self._leaves(line, i, -1 if line is p else 1, max(0.16 * float(self.tol[i]), 0.7))
+            span = abs(float(self.cum[line["b"]] - self.cum[line["a"]]))
+            if j == i or abs(float(self.cum[j] - self.cum[i])) > 0.45 * span:
+                continue
+            p["b"], q["a"] = j, j
+            _worst, _mean, t0, t1 = self._one(other["a"], other["b"])
+            chord = self.P[other["b"]] - self.P[other["a"]]
+            other.update(d0=t0, d1=t1, len=math.hypot(chord[0], chord[1]), u=_norm(chord), smooth=True)
+        return bones
+
+    def _leaves(self, line: dict, i: int, side: int, room: float) -> int:
+        """从接口 i 沿直线 line 往里走，边界第一次贴住直线（偏离不超过 room）的下标。"""
+        n = np.array([-line["d0"][1], line["d0"][0]])
+        k = i
+        while line["a"] < k < line["b"] or k == i:
+            if abs(float((self.P[k] - line["mid"]) @ n)) <= room and k != i:
+                break
+            k += side
+            if k <= line["a"] or k >= line["b"]:
+                break
+        return k
+
+    def _turn(self, p: dict, q: dict) -> float:
+        """接口处的有向转折（度）。"""
+        a, b = p["d1"], q["d0"]
+        return math.degrees(math.atan2(a[0] * b[1] - a[1] * b[0], a[0] * b[0] + a[1] * b[1]))
+
+    def _chips(self, bones: list[dict]) -> list[dict]:
+        """两条边之间短短的一段、两头往同一边折：拐角被斜切了一刀。很短的去掉，两边的延长线交成尖角；长一些的当圆角画。"""
+        tol = self.limit()
+        out = [bones[0]]
+        for k in range(1, len(bones)):
+            s, last = bones[k], k == len(bones) - 1
+            p, q = out[-1], None if last else bones[k + 1]
+            size = float(tol[max(p["a"], s["a"] - 40) : min(q["b"] if q is not None else s["b"], s["b"] + 40) + 1].max())
+            if q is None or s["len"] > _CHIP * size or min(p["len"], q["len"]) < 1.5 * s["len"]:
+                out.append(s)
+                continue
+            first, second = self._turn(p, s), self._turn(s, q)
+            if first * second <= 0 or min(abs(first), abs(second)) < 10.0 or abs(first + second) < _SURE_DEG:
+                out.append(s)
+            elif s["len"] <= _CHIP_SHARP * size and p["line"] and q["line"] and abs(first + second) < _TIP_DEG:
+                middle = (s["a"] + s["b"]) // 2
+                p["b"], q["a"] = middle, middle
+                q["sharp"] = True
+            else:
+                s["line"], s["round"] = False, True
+                q["round"] = True
+                out.append(s)
+        return out
+
+    def _one(self, a: int, b: int) -> tuple[float, float, np.ndarray, np.ndarray]:
+        """P[a..b] 画成一条三次曲线（两端不动、参数取弧长）：偏离占容差的 (最大, 均方根) 和两端的走向。"""
+        s = np.linspace(self.cum[a], self.cum[b], len(_BASIS))
+        along = self.cum[a : b + 1]
+        pts = np.stack([np.interp(s, along, self.P[a : b + 1, k]) for k in (0, 1)], axis=1)
+        rest = pts - _BASIS[:, :1] * pts[0] - _BASIS[:, 3:] * pts[-1]
+        hands = _INNER @ rest
+        gap = rest - _BASIS[:, 1:3] @ hands
+        rate = np.sqrt((gap * gap).sum(axis=1)) / np.interp(s, along, self.limit()[a : b + 1])
+        return float(rate.max()), float(np.sqrt((rate * rate).mean())), _norm(hands[0] - pts[0]), _norm(pts[-1] - hands[1])
+
+    def _join(self, bones: list[dict]) -> list[dict]:
+        """自下而上：每次并最合得来的相邻两段，直到没有一对能用一笔顺滑的曲线盖住。"""
+        tol = self.limit()
+
+        def keep(item: dict) -> bool:
+            return item["line"] and item["len"] >= _KEEP_LINE * float(tol[item["a"] : item["b"] + 1].mean())
+
+        def price(p: dict, q: dict):
+            if keep(p) or keep(q) or q.get("sharp") or q["b"] - p["a"] < 4:
+                return None
+            if self._corner(p, q, p["b"], tol) and abs(self._turn(p, q)) >= _SURE_DEG:
+                return None
+            worst, mean, t0, t1 = self._one(p["a"], q["b"])
+            return None if worst > _JOIN or mean > _JOIN_MEAN else (mean, t0, t1)
+
+        found = [price(p, q) for p, q in zip(bones[:-1], bones[1:])]
+        while True:
+            live = [k for k, item in enumerate(found) if item is not None]
+            if not live:
+                break
+            k = min(live, key=lambda i: found[i][0])
+            _mean, t0, t1 = found[k]
+            a, b = bones[k]["a"], bones[k + 1]["b"]
+            chord = self.P[b] - self.P[a]
+            length = math.hypot(chord[0], chord[1])
+            item = {"a": a, "b": b, "len": length, "u": _norm(chord), "line": False, "d0": t0, "d1": t1, "smooth": True}
+            if length >= _LINE_MIN and float(self.soft[a : b + 1].mean()) <= _SOFT:  # 两小段其实是一条直线
+                u = item["u"]
+                n = np.array([-u[1], u[0]])
+                rel = self.P[a : b + 1] - self.P[a]
+                straight = _straight(rel @ u, rel @ n, length)
+                if straight is not None and float((np.abs(rel @ n - straight[0] * (rel @ u) - straight[1]) / tol[a : b + 1]).max()) <= 1.0:
+                    d = u * math.cos(math.atan(straight[0])) + n * math.sin(math.atan(straight[0]))
+                    item.update(line=True, d0=d, d1=d, mid=self.P[a] + u * (length / 2) + n * (straight[0] * length / 2 + straight[1]))
+            for flag in ("round", "sharp"):  # 与前一段的接口是什么样，跟着留下
+                if bones[k].get(flag):
+                    item[flag] = True
+            bones[k : k + 2] = [item]
+            found[k : k + 1] = []
+            if k > 0:
+                found[k - 1] = price(bones[k - 1], bones[k])
+            if k < len(found):
+                found[k] = price(bones[k], bones[k + 1])
+        return bones
 
     def _corner(self, p: dict, q: dict, i: int, tol: np.ndarray) -> bool:
-        big = _angle(p["d1"] if p["line"] else p["u"], q["d0"] if q["line"] else q["u"])
+        if q.get("sharp"):
+            return True
+        if q.get("round"):
+            return False
+        big = _angle(p["d1"] if p["line"] or p.get("smooth") else p["u"], q["d0"] if q["line"] or q.get("smooth") else q["u"])
         arm, size = min(p["len"], q["len"]), float(self.tol[i])
         short = min(max((_ARM_SURE * size - arm) / ((_ARM_SURE - _ARM) * size), 0.0), 1.0)
         if arm < _ARM * size or big < _CORNER_DEG + _CORNER_SHORT * short:
             return False
-        reach = max(2.5, min(9.0, 0.45 * arm))
+        if float(self.soft[i]) > _SOFT and big < _SOFT_DEG:
+            return False
         P, cum = self.P, self.cum
-        if self.closed and (i == 0 or i == len(P) - 1):
-            small = _angle(_toward(P, cum, len(P) - 1, reach, -1), _toward(P, cum, 0, reach, 1))
-        else:
-            small = _angle(_toward(P, cum, i, reach, -1), _toward(P, cum, i, reach, 1))
-        return small >= max(_CORNER_SOLID * big, 18.0)
+        seam = self.closed and (i == 0 or i == len(P) - 1)
+
+        def bend(reach: float) -> float:
+            return _angle(_toward(P, cum, len(P) - 1 if seam else i, reach, -1), _toward(P, cum, 0 if seam else i, reach, 1))
+
+        small = bend(max(2.5, min(_CORNER_NEAR, 0.45 * arm)))
+        if small < max(_CORNER_SOLID * big, 18.0):
+            return False
+        # 真的角在几个像素里就转完了；圆弧是一路匀着转，看得越远转得越多
+        return arm < 1.6 * _CORNER_NEAR or small >= _CORNER_SHARE * bend(min(_CORNER_FAR, arm))
 
     def _joint(self, p: dict, q: dict, tol: np.ndarray):
         """相邻两段接在哪里、是不是角、不是角时的公共切线。"""
@@ -469,14 +827,19 @@ class _Chain:
         def foot(item):
             return item["mid"] + item["d0"] * float((x - item["mid"]) @ item["d0"])
 
+        if p.get("oval") is not None or q.get("oval") is not None:
+            item = p if p.get("oval") is not None else q
+            oval = item["oval"]
+            v = float(oval.param(x)[0])
+            x = oval.at(v)
+            if self._corner(p, q, i, tol):
+                return x, True, None
+            return x, False, _norm(oval.slope(v) * (1.0 if item["sweep"] > 0 else -1.0))
         if self._corner(p, q, i, tol):
             if p["line"] and q["line"]:
-                cross = p["d0"][0] * q["d0"][1] - p["d0"][1] * q["d0"][0]
-                if abs(cross) > 0.12:
-                    w = q["mid"] - p["mid"]
-                    y = p["mid"] + p["d0"] * ((w[0] * q["d0"][1] - w[1] * q["d0"][0]) / cross)
-                    if math.hypot(*(y - x)) <= reach:
-                        x = y
+                y = _cross_point(p, q)
+                if y is not None and math.hypot(*(y - x)) <= reach:
+                    x = y
             elif p["line"]:
                 x = foot(p)
             elif q["line"]:
@@ -499,7 +862,7 @@ class _Chain:
         joints = [self._joint(p, q, tol) for p, q in zip(bones[:-1], bones[1:])]
         x0, x1, t0, t1 = P[0].copy(), P[-1].copy(), None, None
         if self.closed:
-            x, corner, tangent = self._joint(bones[-1], bones[0], tol) if len(bones) > 1 else (P[0].copy(), False, None)
+            x, corner, tangent = self._joint(bones[-1], bones[0], tol) if len(bones) > 1 or bones[0].get("oval") is not None else (P[0].copy(), False, None)
             x0 = x1 = x
             if not corner:
                 reach = max(6.0, 1.6 * float(tol[0]))
@@ -511,6 +874,10 @@ class _Chain:
                 x0 = bones[0]["mid"] + bones[0]["d0"] * float((x0 - bones[0]["mid"]) @ bones[0]["d0"])
             if bones[-1]["line"]:
                 x1 = bones[-1]["mid"] + bones[-1]["d0"] * float((x1 - bones[-1]["mid"]) @ bones[-1]["d0"])
+            if bones[0].get("oval") is not None:
+                x0 = bones[0]["oval"].at(float(bones[0]["oval"].param(x0)[0]))
+            if bones[-1].get("oval") is not None:
+                x1 = bones[-1]["oval"].at(float(bones[-1]["oval"].param(x1)[0]))
         out: list[dict] = []
         i = 0
         while i < len(bones):
@@ -522,8 +889,12 @@ class _Chain:
                     out.append(found)
                 i += 1
                 continue
+            if bones[i].get("oval") is not None:
+                out += _oval_pieces(bones[i], start, x1 if i == len(bones) - 1 else joints[i][0])
+                i += 1
+                continue
             j = i
-            while j + 1 < len(bones) and not joints[j][1] and not bones[j + 1]["line"]:
+            while j + 1 < len(bones) and not joints[j][1] and not bones[j + 1]["line"] and bones[j + 1].get("oval") is None:
                 j += 1
             stop, tb = (x1, t1) if j == len(bones) - 1 else (joints[j][0], joints[j][2])
             a, b = bones[i]["a"], bones[j]["b"]
@@ -536,7 +907,9 @@ class _Chain:
                 if b - a >= 8:
                     size = float(self.tol[a : b + 1].mean())
                     calm[a : b + 1] = bounded_smooth(P[a : b + 1], np.zeros(b + 1 - a, bool), False, max(1.3, size), _CALM * tol[a : b + 1])
-                _bend(calm, self.cum, a, b, start, stop, ta, tb, np.maximum(_CALM_FIT * tol, 0.6), out)
+                # 两条直线之间的圆角、圆头一笔画完：标签图常把它切成方头，贴着走就成了两个小折角
+                fit = _ROUND_FIT if i == j and bones[i].get("round") else _CALM_FIT
+                _bend(calm, self.cum, a, b, start, stop, ta, tb, np.maximum((fit + _CALM_SOFT * self.soft) * tol, 0.6), out)
             i = j + 1
         self.corners = sum(1 for item in joints if item[1])
         self.pieces = out
@@ -628,26 +1001,32 @@ def _link(pm: dict, pts: list[np.ndarray], frame: list[bool]) -> dict:
     return link
 
 
-def _chains(pm: dict, pts: list[np.ndarray], tols: list[np.ndarray], frame: list[bool], ease: float) -> list[_Chain]:
+def _chains(pm: dict, pts: list[np.ndarray], tols: list[np.ndarray], frame: list[bool], ease: float, ovals=(), marks=None, softs=None) -> list[_Chain]:
     link = _link(pm, pts, frame)
     arcs = pm["arcs"]
+    marks = [np.full(len(p), -1, np.int32) for p in pts] if marks is None else marks
+    softs = [np.zeros(len(p)) for p in pts] if softs is None else softs
     done: set[int] = set()
     out = []
 
     def build(first: tuple[int, int], loop: bool) -> _Chain:
         """从弧端 first 起笔（端 0：正着走这条弧）。"""
-        members, nodes, xs, ts = [], {}, [], []
+        members, nodes, xs, ts, ms, ss = [], {}, [], [], [], []
         cur, at = first, 0
         while True:
             k, end = cur
             done.add(k)
-            P, tol = (pts[k], tols[k]) if end == 0 else (pts[k][::-1], tols[k][::-1])
+            P, tol, mark, soft = [item[k] if end == 0 else item[k][::-1] for item in (pts, tols, marks, softs)]
             if xs:
                 nodes[at] = arcs[k]["start"] if end == 0 else arcs[k]["end"]
-                P, tol = P[1:], tol[1:]
+                if mark[0] >= 0:  # 交汇点两侧的标记可能不同：属于椭圆的说了算
+                    ms[-1] = np.append(ms[-1][:-1], mark[0])
+                P, tol, mark, soft = P[1:], tol[1:], mark[1:], soft[1:]
             members.append((k, end == 1, at, at + len(pts[k]) - 1))
             xs.append(P)
             ts.append(tol)
+            ms.append(mark)
+            ss.append(soft)
             at += len(pts[k]) - 1
             ahead = link.get((k, 1 - end))
             if ahead is None or ahead[0] in done:
@@ -658,13 +1037,13 @@ def _chains(pm: dict, pts: list[np.ndarray], tols: list[np.ndarray], frame: list
         tail = arcs[last]["start"] if rev else arcs[last]["end"]
         if loop:
             nodes[0] = head
-        return _Chain(np.vstack(xs), np.concatenate(ts), members, nodes, None if loop else (head, tail), ease)
+        return _Chain(np.vstack(xs), np.concatenate(ts), members, nodes, None if loop else (head, tail), ease, np.concatenate(ms), ovals, np.concatenate(ss))
 
     for arc in arcs:
         k = arc["id"]
         if arc["closed"]:
             done.add(k)
-            out.append(_Chain(pts[k], tols[k], [(k, False, 0, len(pts[k]) - 1)], {}, None, ease))
+            out.append(_Chain(pts[k], tols[k], [(k, False, 0, len(pts[k]) - 1)], {}, None, ease, marks[k].copy(), ovals, softs[k]))
     for arc in arcs:
         k = arc["id"]
         for end in (0, 1):
@@ -680,8 +1059,10 @@ def _chains(pm: dict, pts: list[np.ndarray], tols: list[np.ndarray], frame: list
 # ---------- 总装 ----------
 
 
-def _tolerances(pm: dict, labels: np.ndarray, scale, display_size, opts: dict) -> list[np.ndarray]:
-    """每条弧每个点允许的偏离：概括尺度，细的地方不超过半宽的一个比例，小区域不超过边长的一个比例（同 regularize）。"""
+def _tolerances(pm: dict, labels: np.ndarray, scale, display_size, opts: dict) -> tuple[list[np.ndarray], list[np.ndarray]]:
+    """每条弧每个点允许的偏离：概括尺度，细的地方不超过半宽的一个比例，小区域不超过边长的一个比例（同 regularize）；
+    没有真实边缘的边（天空的渐变、柔和的影子）放宽到 1 + tidy_boost 倍，大胆概括。
+    返回 (容差, 软的程度)：后者 0 = 有清楚的边缘，1 = 完全没有；没有给支持度时都是 0。"""
     sx, sy = scale
     msc = 0.5 * (sx + sy)
     size = float(opts["geo_scale"]) * max(display_size) / 1024.0
@@ -690,19 +1071,31 @@ def _tolerances(pm: dict, labels: np.ndarray, scale, display_size, opts: dict) -
     reach = int(math.ceil(size / msc / max(thin, 1e-3))) + 2
     win = 2 * int(math.ceil(float(opts["geo_thin_len"]) * size / msc)) + 1
     side = np.sqrt(np.bincount(labels.ravel()) * (sx * sy))
-    out = []
+    support, boost = opts.get("support"), float(opts.get("tidy_boost", 0.0))
+    seam = opts.get("seam")
+    out, soft = [], []
     for arc in pm["arcs"]:
         raw = arc["pts"].astype(np.float64)
         ring = raw[:-1] if arc["closed"] else raw
+        room, loose = size, np.zeros(len(ring))
+        if support is not None and boost > 0:
+            sure = np.asarray(support[arc["id"]], np.float64)[: len(ring)]
+            if len(sure) == len(ring):
+                loose = 1.0 - gaussian_filter1d(sure, 4.0, mode="wrap" if arc["closed"] else "nearest")
+                room = size * (1.0 + boost * loose)
         h = half_widths(ring, chain_tangents(ring, bool(arc["closed"]), 3), labels, dist, arc["left"], arc["right"], reach)
         if win > 1 and len(h) > 2:
             finite = np.where(np.isfinite(h), h, 1.0e6)
             h = grey_closing(finite, size=min(win, len(h) if len(h) % 2 else len(h) - 1), mode="wrap" if arc["closed"] else "nearest")
         cap = min(side[k] if 0 <= k < len(side) else np.inf for k in (arc["left"], arc["right"])) * float(opts["geo_small"])
-        tol = np.minimum(np.minimum(size, thin * h * msc), max(cap, 0.6))
+        tol = np.minimum(np.minimum(room, thin * h * msc), max(cap, 0.6))
+        if seam is not None:
+            x, y = np.minimum(ring.astype(np.int64), np.array(seam.shape[::-1]) - 1).T
+            tol = np.minimum(tol, 1.0 + _SEAM * msc * seam[y, x])
         tol = np.maximum(tol, 1.0)
         out.append(np.append(tol, tol[0]) if arc["closed"] else tol)
-    return out
+        soft.append(np.append(loose, loose[0]) if arc["closed"] else loose)
+    return out, soft
 
 
 def outline(pm: dict, labels: np.ndarray, scale: tuple[float, float], display_size: tuple[int, int], opts: dict, base_fit=None):
@@ -719,14 +1112,16 @@ def outline(pm: dict, labels: np.ndarray, scale: tuple[float, float], display_si
             pts.append(np.vstack([ring, ring[:1]]))
         else:
             pts.append(_smooth(raw, False))
-    chains = _chains(pm, pts, _tolerances(pm, labels, scale, display_size, opts), frame, float(opts.get("geo_ease", _EASE)))
+    tols, softs = _tolerances(pm, labels, scale, display_size, opts)
+    ovals, marks = rounds.find(pm, pts, tols, frame)
+    chains = _chains(pm, pts, tols, frame, float(opts.get("geo_ease", _EASE)), ovals, marks, softs)
     owner = {k: chain for chain in chains for k, *_rest in chain.arcs}
     raw_jxy = pm["junctions"].astype(np.float64) * factor
     jc = pm["junctions"]
     # 画布边上的交汇点只能沿着边滑：axis = 固定的坐标轴，2 = 两个都固定（画布角）
     on_x, on_y = (jc[:, 0] <= 0) | (jc[:, 0] >= width), (jc[:, 1] <= 0) | (jc[:, 1] >= height)
     pinned = np.where(on_x & on_y, 2, np.where(on_x, 0, np.where(on_y, 1, -1)))
-    info = {"circle": 0, "ellipse": 0, "quad": 0, "through": 0, "fallback": 0, "unsafe": 0, "chains": len(chains)}
+    info = {"circle": 0, "ellipse": len(ovals), "quad": 0, "through": 0, "fallback": 0, "unsafe": 0, "chains": len(chains)}
     directions = None
     redo = list(chains)
     fitted: list[dict] = []
@@ -759,10 +1154,27 @@ def outline(pm: dict, labels: np.ndarray, scale: tuple[float, float], display_si
         redo = []
         for k in sorted(bad):
             level[k] += 1 if _round < 2 else 3
-            chain = owner[k]
-            if chain not in redo:
-                chain.ease *= 0.5
-                redo.append(chain)
+            owner[k].tighten(k, _round > 0)
+            if owner[k] not in redo:
+                redo.append(owner[k])
+    # 交汇点上顺接；接完反而和别的线打架的，那里还原
+    before = [[dict(piece) for piece in chain.pieces] for chain in chains]
+    skip: set[int] = set()
+    known = crossing_arcs(pm, fitted, None, rounded)
+    for _round in range(3):
+        if not _graze(chains, pinned, skip):
+            break
+        smooth = _export(arcs, chains, frame, jxy)
+        for k in range(len(arcs)):
+            if level[k] >= 3:
+                smooth[k] = fitted[k]
+        worse = crossing_arcs(pm, smooth, None, rounded) - known
+        if not worse:
+            fitted = smooth
+            break
+        skip |= {j for k in worse for j in (arcs[k]["start"], arcs[k]["end"])}
+        for chain, pieces in zip(chains, before):
+            chain.pieces = [dict(piece) for piece in pieces]
     info["fallback"] = sum(1 for v in level if v >= 3)
     info["through"] = sum(len(c.nodes) for c in chains)
     return fitted, jxy, info
@@ -809,7 +1221,7 @@ def _settle(chains: list[_Chain], raw: np.ndarray, pinned: np.ndarray) -> np.nda
         near = raw[j]
         tips = [(chain, chain.tip(start)) for chain, start in stops.get(j, ()) if chain.pieces]
         tips = [(chain, tip) for chain, tip in tips if tip is not None]
-        reach = 2.5 + 2.0 * max([float(c.tol[0 if s else -1] * c.ease) for c, s in stops.get(j, ())] + [float(c.tol[i] * c.ease) for c, i in through.get(j, ())])
+        reach = 2.5 + 2.0 * max([float(c.limit()[0 if s else -1]) for c, s in stops.get(j, ())] + [float(c.limit()[i]) for c, i in through.get(j, ())])
         if pinned[j] >= 0:
             if pinned[j] < 2 and tips:
                 axis = int(pinned[j])
@@ -864,6 +1276,69 @@ def _settle(chains: list[_Chain], raw: np.ndarray, pinned: np.ndarray) -> np.nda
     for chain in chains:
         _cut(chain, sorted(cuts.get(id(chain), ())), jxy)
     return jxy
+
+
+def _heading(piece: dict, start: bool) -> np.ndarray:
+    """从这一段的一头往里走的方向。"""
+    p, q = (piece["p0"], piece["p1"]) if start else (piece["p1"], piece["p0"])
+    if piece["kind"] == "C":
+        for near in (piece["h1"], piece["h2"]) if start else (piece["h2"], piece["h1"]):
+            if math.hypot(*(near - p)) > 0.05:
+                return _norm(near - p)
+    return _norm(q - p)
+
+
+def _graze(chains: list[_Chain], pinned: np.ndarray, skip: set[int]) -> set[int]:
+    """交汇点上的顺接：一条线浅浅地斜着碰上穿过去的线，顺着它贴过去收尾；三岔口里两条快连成一线的，接成一条顺的。
+    只转线头的切线，端点不动。返回动过的交汇点。"""
+    lanes: dict[int, list] = {}
+    stops: dict[int, list] = {}
+    for chain in chains:
+        count = len(chain.pieces)
+        if not count:
+            continue
+        for index, j in chain.nodes.items():
+            lanes.setdefault(j, []).append(_heading(chain.pieces[chain.marks.get(index, 0) % count], True))
+        if chain.ends is not None:
+            stops.setdefault(chain.ends[0], []).append((chain, True))
+            stops.setdefault(chain.ends[1], []).append((chain, False))
+    moved = set()
+    for j, items in stops.items():
+        if pinned[j] >= 0 or j in skip:
+            continue
+        heads = [_heading(chain.pieces[0 if start else -1], start) for chain, start in items]
+        if j in lanes:
+            for (chain, start), d in zip(items, heads):
+                t = max((side for lane in lanes[j] for side in (lane, -lane)), key=lambda side: float(side @ d))
+                if 1.0 < _angle(d, t) <= _GRAZE and _bow(chain, start, t, _angle(d, t)):
+                    moved.add(j)
+        elif len(items) >= 2:
+            turn, a, b = min((_angle(heads[a], -heads[b]), a, b) for a in range(len(items)) for b in range(a + 1, len(items)))
+            if 1.0 < turn <= _GRAZE:
+                axis = _norm(heads[a] - heads[b])
+                done = [_bow(*items[a], axis, 0.5 * turn), _bow(*items[b], -axis, 0.5 * turn)]
+                if any(done):
+                    moved.add(j)
+    return moved
+
+
+def _bow(chain: _Chain, start: bool, d: np.ndarray, turn: float) -> bool:
+    """把链的一头转到方向 d（从这一头往里）。长直线不弯；曲线的手柄缩短到偏离不超过容差。"""
+    piece = chain.pieces[0 if start else -1]
+    near, far = (piece["p0"], piece["p1"]) if start else (piece["p1"], piece["p0"])
+    span = math.hypot(*(far - near))
+    if span < 1.0:
+        return False
+    if piece["kind"] == "L":
+        if span > 24.0 and turn > 6.0:
+            return False
+        a, b = near + (far - near) / 3.0, far - (far - near) / 3.0
+        piece.update(kind="C", name="curve", **({"h1": a, "h2": b} if start else {"h1": b, "h2": a}))
+    name = "h1" if start else "h2"
+    size = max(math.hypot(*(piece[name] - near)), 0.15 * span)
+    room = float(chain.limit()[0 if start else -1])
+    piece[name] = near + d * min(size, max(1.9 * room / math.sin(math.radians(max(turn, 1.0))), 2.0))
+    return True
 
 
 def _cut(chain: _Chain, stops: list, jxy: np.ndarray) -> None:

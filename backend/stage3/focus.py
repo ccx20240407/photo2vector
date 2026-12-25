@@ -462,13 +462,19 @@ def carve_main(partition: dict, windows: list[dict], flats: list[np.ndarray]) ->
         drop = hole
     _dist, (iy, ix) = ndimage.distance_transform_edt(drop, return_indices=True)
     new, source = _compact(labels[iy, ix])
-    return regroup(partition, new, source)
+    return {**regroup(partition, new, source), "seam": _from_seam(hole)}
+
+
+def _from_seam(inside: np.ndarray) -> np.ndarray:
+    """每个像素离接缝多远（标签像素，两侧都算）：全图和局部各画各的，越靠近接缝越要贴着边界走，两边的线才对得上。"""
+    grown = [cv2.distanceTransform(side.astype(np.uint8), cv2.DIST_L2, 5) for side in (inside, ~inside) if side.any()]
+    return np.maximum.reduce(grown).astype(np.float32)
 
 
 def digest(partition: dict) -> str:
     """切过的分区的内容标识，给几何缓存当键。"""
     blob = hashlib.sha1(np.ascontiguousarray(partition["labels"]).tobytes())
-    for name in ("fill", "area", "saliency", "chroma", "below"):
+    for name in ("fill", "area", "saliency", "chroma", "below", "seam"):
         if partition.get(name) is not None:
             blob.update(np.ascontiguousarray(partition[name]).tobytes())
     return "focus:" + blob.hexdigest()[:24]
@@ -513,7 +519,8 @@ def cut_local(partition: dict, item: dict) -> dict:
         big = int(np.bincount(labels[far], minlength=count).argmax())
         split[far] = big + count
     new, used = _compact(split)
-    return regroup(partition, new, origin[used], below=(used >= count) & (used < 2 * count))
+    out = regroup(partition, new, origin[used], below=(used >= count) & (used < 2 * count))
+    return {**out, "seam": _from_seam(inside)} if inside.any() and not inside.all() else out
 
 
 def inside_mask(item: dict, size: tuple[int, int]) -> np.ndarray:

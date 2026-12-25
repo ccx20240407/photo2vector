@@ -139,10 +139,13 @@ _ILLUSTRATION = {"partition_mode": "tone", "palette_mode": "design", "line_mode"
                  # 纹理区的分界与碎块（T-4，绘制层）：厚涂的笔触、碎石里的小块不单独画，见 stage3/palette.py 的 pal_tex
                  "pal_tex": 1.0,
                  # 调色（S-3b）：照片取平均的颜色发闷，最后统一提纯一点；0 = 照片原来的颜色
-                 "grade_vivid": 0.7}
+                 "grade_vivid": 0.7,
+                 # 形状整理（S-5）：不并块，只整理边——圆的画圆、直的画直、尖角留住（contour.py、ovals.py），
+                 # 去夹层、抹顺没有真实边缘的明暗交界（redraw.neaten）
+                 "geo_fit": 1, "geo_ease": 0.85, "gen_neat": 1}
 _FLAT = {**_ILLUSTRATION, "line_mode": "strokes", "line_color_mode": "none"}
 # 块大、颜色少，色味一偏就很显眼：配色多一条色味界限；暗的、灰的颜色照原样，不往彩色提
-_POSTER = {**_FLAT, "gen_level": 0.35, "geo_fit": 1, "pal_tint": 0.03, "pal_chroma_floor": 0.02, "tidy_rim": 1.5}
+_POSTER = {**_FLAT, "gen_level": 0.35, "geo_ease": 0.8, "pal_tint": 0.03, "pal_chroma_floor": 0.02, "tidy_rim": 1.5}
 PRESETS = {
     "faithful": {},
     "illustration": dict(_ILLUSTRATION),
@@ -157,6 +160,7 @@ _PHOTO_DETAIL = {
     "rd_edge": 2.0, "rd_edge_light": 1.65, "rd_light": 1.3, "rd_sal_floor": 0.35,
     "dust_scale": 0.22, "palette_mode": "off", "line_mode": "strokes", "solid_line_gate": 0.45, "gradients": 0,
     "geo_scale": 3.6, "geo_curved": False, "tidy_scale": 2.0, "tidy_boost": 0.4, "shape_fit_tol": 2.1,
+    "geo_fit": 0, "gen_neat": 0,
 }
 
 # 分物体总开关（objects=1）的推荐值，只对用色调分离分区的插画预设起作用
@@ -471,7 +475,7 @@ def draw_params(scene: dict, params: dict | None = None) -> dict:
     if bad:
         raise ValueError("draw 只接受绘制层参数，这些是提取层参数（要改请重新 extract）：" + ", ".join(bad))
     return parse_params({"photo_detail": 0, "geo_curved": False, "gradients": 0, "geo_fit": 0, "gen_level": 0.0,
-                         "grade_vivid": 0.0, **scene["params"], **given})
+                         "gen_neat": 0, "grade_vivid": 0.0, **scene["params"], **given})
 
 
 def _styled(scene: dict, user: dict, faces=()) -> tuple[dict, dict | None]:
@@ -484,6 +488,10 @@ def _styled(scene: dict, user: dict, faces=()) -> tuple[dict, dict | None]:
         user = {**user, "pal_fuse": min(float(user["pal_fuse"]), 1e-6)}
     base = partition
     partition, design = design_palette(partition, user)
+    if float(user["gen_level"]) <= 0:
+        # 理边（S-5）：去夹层、抹顺没有真实边缘的明暗交界；不并块、不换颜色。配色前的分区跟着挪边界，下面认皮肤时两份才对得上
+        partition = redraw.neaten(partition, base, scene["partition"], scene["lab"], user)
+        base = {**base, "labels": partition.get("pieces", base["labels"])}
     if int(user["ob_colors"]) > 0 or float(user["ob_contrast"]) > 0:
         partition = objectmap.touch_up(partition, user)
     if faces:

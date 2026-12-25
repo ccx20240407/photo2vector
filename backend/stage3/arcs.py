@@ -460,6 +460,8 @@ def build_shapes(partition: dict, shape_fit_tol: float, display_size: tuple[int,
         fit_all = regularize
         if int(opts.get("geo_fit", 0)) > 0:
             from stage3.contour import outline as fit_all  # 新的轮廓规整（S-1）
+
+            opts["seam"] = partition.get("seam")  # 重点区域：离接缝越近，偏离越要小（见 stage3/focus.py）
         fitted, jxy, reg_info = fit_all(pm, labels, scale, display_size, opts, lambda arc: fit_arc(arc, tol, scale, opts))
     else:
         fitted = [fit_arc(arc, tol, scale, opts) for arc in pm["arcs"]]

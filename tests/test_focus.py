@@ -453,10 +453,11 @@ def test_focus_works_with_the_other_profiles(portrait, params):
     assert stats["shape_coverage"] == 1.0
     assert "nan" not in out["svg_text"].lower()
     assert [item["status"] for item in closeup.report(FACE, scene, stats)] == ["used"]
-    # 局部确实更接近原图，框外不变
+    # 局部确实更接近原图，框外不变（和原图比，都在调色之前量）
     photo = portrait["rgb"].astype(np.int32)
+    out = stage3.draw(scene, {"grade_vivid": 0})
     x0, y0, x1, y1 = (int(v * side) for v, side in zip(FACE[0], (photo.shape[1], photo.shape[0]) * 2))
-    plain, close = (_render(item["svg_text"], photo.shape[1]) for item in (stage3.draw(scene, {"focus_level": 0}), out))
+    plain, close = (_render(item["svg_text"], photo.shape[1]) for item in (stage3.draw(scene, {"focus_level": 0, "grade_vivid": 0}), out))
     assert np.abs(close - photo)[y0:y1, x0:x1].mean() < np.abs(plain - photo)[y0:y1, x0:x1].mean()
     assert np.abs(plain - close)[:60].max() <= 2
 

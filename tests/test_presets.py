@@ -60,8 +60,11 @@ def test_poster_redraws_the_flat_scene_and_nothing_else_changes():
     for key in EXTRACT_KEYS:
         assert poster[key] == flat[key], key
     changed = {key for key in poster if poster[key] != flat[key]}
-    assert changed == {"preset", "gen_level", "geo_fit", "pal_tint", "pal_chroma_floor", "tidy_rim"}
-    assert flat["gen_level"] == 0 and flat["geo_fit"] == 0
+    assert changed == {"preset", "gen_level", "geo_ease", "pal_tint", "pal_chroma_floor", "tidy_rim"}
+    assert flat["gen_level"] == 0 and flat["geo_fit"] == 1 and flat["gen_neat"] == 1  # 底稿也整理形状，但不并块
+    # 照片细节档照旧贴着照片画
+    detail = parse_params({"preset": "flat", "photo_detail": 1})
+    assert detail["geo_fit"] == 0 and detail["gen_neat"] == 0
     # 照片细节档要更多的色面，与概括相反：不同时开
     assert parse_params({"preset": "poster", "photo_detail": 1})["photo_detail"] == 0
 

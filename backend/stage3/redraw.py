@@ -23,11 +23,12 @@ import cv2
 import numpy as np
 
 from stage3 import cues, objectmap
+from stage3.regularize import interior_distance
 
-# gen_level 概括程度（0 关闭，1 最概括）；gen_tones 每样东西最多几档明暗
-GEN_DEFAULTS = {"gen_level": 0.0, "gen_tones": 2}
-GEN_RANGES = {"gen_level": (0.0, 1.0), "gen_tones": (1, 4)}
-GEN_INTS = {"gen_tones"}
+# gen_level 概括程度（0 关闭，1 最概括）；gen_tones 每样东西最多几档明暗；gen_neat 理边（见 neaten，0 关闭、1 打开，只在不概括时起作用）
+GEN_DEFAULTS = {"gen_level": 0.0, "gen_tones": 2, "gen_neat": 0}
+GEN_RANGES = {"gen_level": (0.0, 1.0), "gen_tones": (1, 4), "gen_neat": (0, 1)}
+GEN_INTS = {"gen_tones", "gen_neat"}
 
 FOCUS = 0.35  # 重点区域是特意留细节的地方：窗口里的概括程度只用这么多倍
 _REACH = 0.6  # gen_level = 1 时的代价门槛；门槛按 gen_level 的平方走，低处好微调
@@ -37,11 +38,16 @@ _THINGS, _THINGS_FROM, _THINGS_SURE = 0.14, 0.40, 0.75  # 两样东西颜色再�
 _SOFT = 0.08  # 交界上完全没有明显的边（天空的渐变、柔和的光影）时，代价只算这么多
 _SUBJECT = 2.0  # 主体的分量：代价 × (1 + _SUBJECT × 主体度)
 _SLIVER, _SLIVER_MORE = 5.0, 4.0  # 夹层的最大宽度（长边 1024 时的像素），概括程度满时再加这么多
+_SLIVER_THIN = 4.0  # 不并块时（neaten）的 _SLIVER：窄一点，车灯的镀铬圈、杯沿的亮边要留住
 _SAME, _SAME_HUE = 0.35, 0.05  # 归成同一样东西：把握低于前者，且 a、b 相差不到后者（相邻的两块、两组的平均）
 _LEAST = 12  # 概括到只剩这么多块就停：整张都是一种纹理的图（草地、碎石）不至于并成一块空白
 _DRAWN = 0.6  # 交界上线稿压住这么多，就是画出来的边（眼眶、眉毛、衣褶）：两侧不算同一样东西的明暗，交界也不挪
 _CALM, _CALM_OWN, _CALM_MOST = 0.06, 0.18, 18.0  # 理顺明暗交界的尺度：_CALM × 这样东西的边长（√面积）、_CALM_OWN × 这一块的边长取小，不超过 _CALM_MOST（长边 1024 时的像素）
 _CALM_ITERS = 5
+_CRISP_THIN = 1.0  # 不并块时（neaten）的 _CRISP：只挪没有真实边缘的交界，反差低但清楚的边也不动
+_CALM_ONCE = 2  # 不并块时的轮数
+_CALM_FIRM = 1.3  # 不并块时用高阶核（见 tidy._mbo 的 firm）：只磨毛刺，不缩弯处；它磨得轻，尺度放大这么多倍
+_CALM_THIN = 0.45  # 也不超过这一块最宽处半宽的这么多倍：细长的条一抹就断
 _CRISP = 2.2  # 交界上的边缘证据（反差 ÷ 周边的杂乱程度，见 tidy.arc_evidence）到这么多，就是清楚的明暗边（窗格投下的光斑），也不挪；
 # 格子外套、毛毡、柔光过渡只有 0.6–1，插画里的光影边在 6 以上
 _TONE_GAP = 0.09  # 两档明暗至少差这么多（OKLab 明度）
@@ -296,8 +302,8 @@ def _tones(light: np.ndarray, weight: np.ndarray, most: int) -> np.ndarray:
     return out
 
 
-def _crisp_edges(labels: np.ndarray, lab: np.ndarray) -> np.ndarray:
-    """边界上边缘证据够强（_CRISP）的像素。"""
+def _crisp_edges(labels: np.ndarray, lab: np.ndarray, least: float) -> np.ndarray:
+    """边界上边缘证据够强（least）的像素。"""
     from stage3.arcs import planar_map
     from stage3.tidy import arc_evidence, edge_fields, region_busyness, support_map
 
@@ -307,12 +313,13 @@ def _crisp_edges(labels: np.ndarray, lab: np.ndarray) -> np.ndarray:
     pm = planar_map(labels)
     blur, busy, mag = edge_fields(lab)
     found = arc_evidence(pm, blur, busy, region_busyness(labels, mag))
-    return support_map(pm, [(item >= _CRISP).astype(np.float32) for item in found], labels.shape) >= 0.5
+    return support_map(pm, [(item >= least).astype(np.float32) for item in found], labels.shape) >= 0.5
 
 
-def _calm_tones(labels: np.ndarray, groups: list[list[int]], drawn: set[tuple[int, int]], lab: np.ndarray) -> np.ndarray:
+def _calm_tones(labels: np.ndarray, groups: list[list[int]], drawn: set[tuple[int, int]], lab: np.ndarray, thin: bool = False) -> np.ndarray:
     """同一样东西里几档明暗的交界：用曲率流（tidy._mbo，保面积）按这样东西的大小理顺；外轮廓、画出来的边（drawn）、
-    清楚的明暗边不动，小块旁边用小块自己的尺度。掉下来的零碎小片并给周围。"""
+    清楚的明暗边不动，小块旁边用小块自己的尺度。掉下来的零碎小片并给周围。
+    thin：细长的条再按它自己的宽度收小尺度（不并块的底稿里细条多，不收会被抹断）。"""
     from skimage.measure import label as label_parts
 
     from stage3.tidy import _mbo
@@ -324,7 +331,11 @@ def _calm_tones(labels: np.ndarray, groups: list[list[int]], drawn: set[tuple[in
     out = labels.copy()
     most = _CALM_MOST * max(labels.shape) / 1024.0
     size = np.bincount(labels.ravel())
-    pinned = _crisp_edges(labels, lab)
+    wide = np.full(len(size), np.inf)  # 每块最宽处的半宽
+    if thin:
+        wide = np.zeros(len(size))
+        np.maximum.at(wide, labels.ravel(), interior_distance(labels).ravel())
+    pinned = _crisp_edges(labels, lab, _CRISP_THIN if thin else _CRISP)
     if drawn:
         keys = np.array([a * len(size) + b for a, b in drawn])
         for p, q, at in ((labels[:, :-1], labels[:, 1:], np.s_[:, :-1]), (labels[:-1], labels[1:], np.s_[:-1])):
@@ -333,7 +344,7 @@ def _calm_tones(labels: np.ndarray, groups: list[list[int]], drawn: set[tuple[in
     pinned[[0, 1, -2, -1]] = True  # 画布边：曲率流会把斜着出画的边界掰成垂直（见 tidy_rim）
     pinned[:, [0, 1, -2, -1]] = True
     for group in groups:
-        sigma = min(_CALM * math.sqrt(float(size[group].sum())), most)
+        sigma = min(_CALM * math.sqrt(float(size[group].sum())), most) * (_CALM_FIRM if thin and _CALM_FIRM > 0 else 1.0)
         if sigma < 1.5:
             continue
         lut = np.zeros(len(size), np.int32)
@@ -345,14 +356,16 @@ def _calm_tones(labels: np.ndarray, groups: list[list[int]], drawn: set[tuple[in
         inside = local > 0
         still = np.zeros(len(group) + 1, bool)
         still[0] = True
-        own = np.concatenate(([np.inf], _CALM_OWN * np.sqrt(size[group]))).astype(np.float32)[local]
+        own = np.concatenate(([np.inf], np.minimum(_CALM_OWN * np.sqrt(size[group]), _CALM_THIN * wide[group]))).astype(np.float32)[local]
         new = local
         for step in (sigma, 0.5 * sigma):
             if step < 1.2:
                 break
             win = 2 * int(math.ceil(2.0 * step)) + 1
             free = inside & ~pinned[box] & (cv2.erode(own, np.ones((win, win), np.uint8)) >= step)
-            new = _mbo(new, free, step, _CALM_ITERS, still, None, 0.5, 1.5)
+            if not free.any():
+                continue
+            new = _mbo(new, free, step, _CALM_ONCE if thin and _CALM_FIRM > 0 else _CALM_ITERS, still, None, 0.5, 1.5, thin and _CALM_FIRM > 0)
         parts = label_parts(new, connectivity=1, background=0)
         extent = np.bincount(parts.ravel())
         belongs = np.zeros(len(extent), np.int64)
@@ -369,6 +382,38 @@ def _calm_tones(labels: np.ndarray, groups: list[list[int]], drawn: set[tuple[in
                 new[here] = np.bincount(around).argmax()
         view = out[box]
         view[inside] = np.asarray(group)[new[inside] - 1]
+    return out
+
+
+def neaten(designed: dict, partition: dict, base: dict, lab: np.ndarray, params: dict) -> dict:
+    """理边（S-5，gen_neat）：不并块、不换颜色，只挪边界。designed：配好色的分区；其余同 generalise。
+
+    1. 去夹层：边缘过渡像素形成的一两个像素宽的碎条，并给颜色更近的一侧——它们会和旁边画得规整的线打架。
+    2. 抹顺明暗交界：同一样东西里，没有真实边缘的那种（手指状的高光、锯齿状的影子）理成一道顺的边。
+    概括（gen_level > 0）自己就做这两步，这里不重复。"""
+    extraction = partition.get("extraction")
+    if float(params.get("gen_neat", 0.0)) <= 0 or extraction is None or not any(int(item["b"]) >= 0 for item in extraction["boundaries"]):
+        return designed
+    from stage3.focus import palette_shares
+
+    labels = np.asarray(partition["labels"])
+    canvas = _Canvas(partition, _cue_table(partition, base, lab))
+    _drop_slivers(canvas, max(_SLIVER_THIN * max(labels.shape) / 1024.0, 1.2))
+    count = len(canvas.area)
+    root = np.array([canvas.find(r) for r in range(count)], np.int64)
+    drawn = {(r, s) for r in canvas.living() for s in canvas.adj[r] if r < s and canvas.drawn(r, s)}
+    smooth = _calm_tones(root[labels], _things(canvas), drawn, lab, True)
+    # 配色时同色的相邻块已经并过：原来的编号 → 配色后的编号
+    after = np.zeros(count, np.int64)
+    seen, first = np.unique(labels, return_index=True)
+    after[seen] = np.asarray(designed["labels"]).ravel()[first]
+    out = dict(designed)
+    out["labels"] = after[smooth].astype(np.asarray(designed["labels"]).dtype)
+    out["pieces"] = smooth  # 同样的边界，编号还是配色前的（画脸时认皮肤用，见 faces.calm）
+    area = np.bincount(out["labels"].ravel(), minlength=len(designed["area"]))
+    out["area"] = area.astype(np.asarray(designed["area"]).dtype)
+    if "palette" in designed and "hex" in designed:
+        out["palette"] = palette_shares(designed["hex"], area)
     return out
 
 
