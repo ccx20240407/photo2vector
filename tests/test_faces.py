@@ -258,7 +258,7 @@ def test_users_own_box_replaces_the_automatic_one():
 def test_skin_becomes_two_calm_pieces_and_nothing_else_moves():
     face, scene = _study(), _scene()
     base = scene["partition"]
-    styled, _design = stage3._styled(scene, scene["params"])
+    _source, styled, _design = stage3._styled(scene, scene["params"])
     out = faces.calm(styled, base, scene["lab"], [face])
     labels, oval = out["labels"], faces._cover([face["oval"]], out["labels"].shape)
     lit, shade = lab_to_hex(face["skin"]["lit"]), lab_to_hex(face["skin"]["shade"])
@@ -282,7 +282,7 @@ def test_a_bubble_beside_the_mouth_is_not_taken_for_skin():
     photo, face = _photo(), _study()
     cv2.circle(photo, (CX + 128, CY + 60), 46, (224, 176, 190), -1, cv2.LINE_AA)
     scene = _scene(rgb=photo)
-    styled, _design = stage3._styled(scene, scene["params"])
+    _source, styled, _design = stage3._styled(scene, scene["params"])
     base = scene["partition"]
     labels = np.asarray(base["labels"])
     x, y = labels.shape[1] / W, labels.shape[0] / H

@@ -1,6 +1,6 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type ReactNode } from "react"
 import paper from "paper"
-import { readPalette } from "./api"
+import { readPalette, readStyle } from "./api"
 import type {
   IllustrationShape,
   IllustrationStats,
@@ -36,8 +36,9 @@ export function stage3Request(preset: string, overrides: Stage3Overrides) {
   return { preset, ...overrides }
 }
 
-/** 阶段二笔画的配色是否为「不描线」，显示开关要据此隐藏笔画层。 */
+/** 线的配色是否为「不描线」，显示开关要据此隐藏笔画层。照参考图画、参考图又有描线时，后端照它描，不管预设描不描。 */
 export function stage3LineColorMode(meta: Stage3Meta | null, preset: string, overrides: Stage3Overrides): string {
+  if (Number(/line=([\d.]+)/.exec(String(overrides.ink_ref ?? ""))?.[1] ?? 0) > 0) return "black"
   const control = meta?.params.find((item) => item.key === "line_color_mode")
   return control ? String(stage3Value(control, preset, overrides)) : "colored"
 }
@@ -369,8 +370,17 @@ function Control({
       </label>
     )
   }
-  if (control.kind === "palette") {
-    return <ReferencePalette label={label} hint={control.hint} changed={changed} value={String(value)} onChange={onChange} />
+  if (control.kind === "palette" || control.kind === "style") {
+    return (
+      <ReferencePalette
+        label={label}
+        hint={control.hint}
+        changed={changed}
+        read={control.kind === "style" ? readStyle : readPalette}
+        value={String(value)}
+        onChange={onChange}
+      />
+    )
   }
   if (control.kind === "choice") {
     return (
@@ -401,31 +411,42 @@ function Control({
   )
 }
 
-/** 参考图：选一张图，取出它的几种颜色当参考色。图片只送去取色，不保存。 */
+/** 参考图的画法里除了颜色还量了什么，写成一句话；只有颜色时为空。 */
+function styleNote(value: string): string {
+  const straight = /straight=([\d.]+)/.exec(value)
+  const line = /line=([\d.]+)/.exec(value)
+  if (!straight || !line) return ""
+  return `长直边占 ${Math.round(Number(straight[1]) * 100)}%，${Number(line[1]) > 0 ? "有描线" : "不描线"}`
+}
+
+/** 参考图：选一张图，量出它的几种颜色（和画法）。图片只送去量，不保存。 */
 function ReferencePalette({
   label,
   hint,
   changed,
+  read,
   value,
   onChange,
 }: {
   label: ReactNode
   hint: string
   changed: boolean
+  read: (file: File) => Promise<string>
   value: string
   onChange: (value: Stage3Value) => void
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
-  const colors = value ? value.split(",") : []
+  const colors: string[] = value.match(/#[0-9a-f]{6}/gi) ?? []
+  const note = styleNote(value)
   const pick = async (file: File | undefined) => {
     if (!file) return
     setBusy(true)
     setError("")
     try {
-      onChange((await readPalette(file)).join(","))
+      onChange(await read(file))
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "没有取到颜色")
+      setError(reason instanceof Error ? reason.message : "没有量出来")
     } finally {
       setBusy(false)
     }
@@ -436,7 +457,7 @@ function ReferencePalette({
         {label}
         <span className="s3-ref-actions">
           <label className="s3-ref-pick">
-            {busy ? "取色中…" : colors.length > 0 ? "换一张" : "选参考图"}
+            {busy ? "正在量…" : colors.length > 0 ? "换一张" : "选参考图"}
             <input
               type="file"
               accept="image/*"
@@ -461,6 +482,7 @@ function ReferencePalette({
           ))}
         </span>
       )}
+      {note && <p className="hint">{note}</p>}
       {error && <p className="hint s3-ref-error">{error}</p>}
     </div>
   )

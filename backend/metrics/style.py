@@ -264,6 +264,27 @@ def false_contours(labels: np.ndarray, label_lab: np.ndarray, reference: np.ndar
     return out, maps
 
 
+# 碎斑：同一种颜色、只差明暗的分界（a、b 相差不到 _PATCH_HUE，看得见：色差不小于 _PATCH_STEP）挤在一起
+_PATCH_HUE, _PATCH_STEP = 0.06, 0.015
+_PATCH_NEAR = 14.0  # 看多大一片：高斯的 σ（长边 1024 时的像素）
+_PATCH_LINES, _PATCH_DENSE = 1.8, 2.6  # 附近挤着相当于几条直线的分界，算碎斑、算很碎
+
+
+def patches(labels: np.ndarray, label_lab: np.ndarray) -> dict:
+    """碎斑占画面多少：卷发、格子布、石头被纹理切成迷彩似的一片，分界挤成一团。单独一个影子、一道明暗交界不算。
+    只看成品，不分是纹理还是真有那么多细节（驾驶舱、盔甲也会高），所以只拿来比同一张图的两种画法。"""
+    line = np.zeros(labels.shape, np.float32)
+    for a, b in ((np.s_[:, :-1], np.s_[:, 1:]), (np.s_[:-1], np.s_[1:])):
+        d = label_lab[labels[a]] - label_lab[labels[b]]
+        half = 0.5 * ((np.hypot(d[..., 1], d[..., 2]) <= _PATCH_HUE) & (np.linalg.norm(d, axis=-1) >= _PATCH_STEP))
+        line[a] += half
+        line[b] += half
+    sigma = _PATCH_NEAR * max(labels.shape) / 1024.0
+    # 像素边长 → 线长（斜线的台阶多算四分之一）→ 折成附近有几条直线
+    dense = cv2.GaussianBlur(line / 1.27, (0, 0), sigma, borderType=cv2.BORDER_REFLECT) * math.sqrt(2.0 * math.pi) * sigma
+    return {"area": round(float((dense > _PATCH_LINES).mean()), 4), "dense_area": round(float((dense > _PATCH_DENSE).mean()), 4)}
+
+
 def false_contour_panel(reference: np.ndarray, shapes_rgb: np.ndarray, maps: dict) -> np.ndarray:
     """两栏：平滑原图 | 只看色块渲染（淡化）上的边界：绿 = 原图有边缘，蓝 = 只有墨线支持，红 = 无支持（假轮廓）。"""
     ref_u8 = np.clip(np.round(reference * 255.0), 0, 255).astype(np.uint8)
@@ -639,6 +660,7 @@ def style_metrics(svg_text: str, size: tuple[int, int], reference: np.ndarray, c
     record = {
         "palette": pal,
         "false_contour": fc,
+        "patches": patches(labels, label_lab),
         "geometry": geo,
         "lines": lines,
         "flat": flatness(svg_text, els),
