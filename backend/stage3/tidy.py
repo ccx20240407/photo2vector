@@ -212,12 +212,14 @@ def support_map(pm: dict, support: list[np.ndarray], shape: tuple[int, int]) -> 
 
 
 def _mbo(labels: np.ndarray, free: np.ndarray, sigma: float, iters: int, fixed: np.ndarray | None = None,
-         sigma_map: np.ndarray | None = None, area_gain: float = 0.0, reach: float = 3.0) -> np.ndarray:
+         sigma_map: np.ndarray | None = None, area_gain: float = 0.0, reach: float = 3.0, firm: bool = False) -> np.ndarray:
     """多相 MBO：只在 free 像素上换标签，fixed 的标签不参与竞争（不缩也不长）。
     sigma_map 给出每个像素的高斯 σ（按 σ、σ/2 两档取）。area_gain > 0 时保面积：每个标签的得分加一个偏置 λ，
     每轮内迭代几次，按面积亏损 / 周长（需要外推的像素数）换算成得分调 λ——直边上偏置 b 把边界推出
     b·√(2π)σ/2 像素。这样毛边被抹平，圆的、凸的东西不缩。每个标签只在它的外接框（外扩 3σ）里算模糊，省时。
-    reach：离现在的边界多少个 σ 以内的像素才可能换标签（3 是模糊核够得着的范围）。"""
+    reach：离现在的边界多少个 σ 以内的像素才可能换标签（3 是模糊核够得着的范围）。
+    firm：用高阶核 2·G(σ) − G(√2·σ)，曲率的一阶项正好抵消。普通的高斯核会让所有弯的地方都往里收（长椭圆变圆、手指缩短）；
+    高阶核只磨掉比 σ 小的毛刺，本来就顺的大弧线留在原地。"""
     from scipy import ndimage
 
     cur = labels.copy()
@@ -257,7 +259,10 @@ def _mbo(labels: np.ndarray, free: np.ndarray, sigma: float, iters: int, fixed: 
             for k, sig in enumerate(levels):
                 sel = sub_active & (sub_level == k)
                 if sel.any():
-                    score[sel] = cv2.GaussianBlur(ind, (0, 0), sig, borderType=cv2.BORDER_REFLECT)[sel]
+                    soft = cv2.GaussianBlur(ind, (0, 0), sig, borderType=cv2.BORDER_REFLECT)
+                    if firm:
+                        soft = 2.0 * soft - cv2.GaussianBlur(ind, (0, 0), math.sqrt(2.0) * sig, borderType=cv2.BORDER_REFLECT)
+                    score[sel] = soft[sel]
             # 平分时保留原标签：原标签加一个极小的偏置
             score += 1e-4 * ind
             keep = sub_active & (score > 1e-3)

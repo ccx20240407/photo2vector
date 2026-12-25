@@ -131,14 +131,17 @@ _ILLUSTRATION = {"partition_mode": "tone", "palette_mode": "design", "line_mode"
                  # 纹理区的分界与碎块（T-4，绘制层）：厚涂的笔触、碎石里的小块不单独画，见 stage3/palette.py 的 pal_tex
                  "pal_tex": 1.0,
                  # 调色（S-3b）：照片取平均的颜色发闷，最后统一提纯一点；0 = 照片原来的颜色
-                 "grade_vivid": 0.7}
+                 "grade_vivid": 0.7,
+                 # 形状整理（S-5）：不并块，只整理边——圆的画圆、直的画直、尖角留住（contour.py、ovals.py），
+                 # 去夹层、抹顺没有真实边缘的明暗交界（redraw.neaten）
+                 "geo_fit": 1, "geo_ease": 0.85, "gen_neat": 1}
 _FLAT = {**_ILLUSTRATION, "line_mode": "strokes", "line_color_mode": "none"}
 PRESETS = {
     "faithful": {},
     "illustration": dict(_ILLUSTRATION),
     "flat": dict(_FLAT),
     # 块大、颜色少，色味一偏就很显眼：配色多一条色味界限；暗的、灰的颜色照原样，不往彩色提
-    "poster": {**_FLAT, "gen_level": 0.35, "geo_fit": 1, "pal_tint": 0.03, "pal_chroma_floor": 0.02, "tidy_rim": 1.5},
+    "poster": {**_FLAT, "gen_level": 0.35, "geo_ease": 0.8, "pal_tint": 0.03, "pal_chroma_floor": 0.02, "tidy_rim": 1.5},
 }
 
 # 两个插画预设共用提取；无线继续由 line_color_mode 隐藏笔画。
@@ -148,6 +151,7 @@ _PHOTO_DETAIL = {
     "rd_edge": 2.0, "rd_edge_light": 1.65, "rd_light": 1.3, "rd_sal_floor": 0.35,
     "dust_scale": 0.22, "palette_mode": "off", "line_mode": "strokes", "solid_line_gate": 0.45, "gradients": 0,
     "geo_scale": 3.6, "geo_curved": False, "tidy_scale": 2.0, "tidy_boost": 0.4, "shape_fit_tol": 2.1,
+    "geo_fit": 0, "gen_neat": 0,
 }
 
 _MODES = {"material", "tone", "auto", "rd", "legacy"}
@@ -431,7 +435,7 @@ def draw_params(scene: dict, params: dict | None = None) -> dict:
     if bad:
         raise ValueError("draw 只接受绘制层参数，这些是提取层参数（要改请重新 extract）：" + ", ".join(bad))
     return parse_params({"photo_detail": 0, "geo_curved": False, "gradients": 0, "geo_fit": 0, "gen_level": 0.0,
-                         "grade_vivid": 0.0, **scene["params"], **given})
+                         "gen_neat": 0, "grade_vivid": 0.0, **scene["params"], **given})
 
 
 def _styled(scene: dict, user: dict) -> tuple[dict, dict | None]:
@@ -441,7 +445,10 @@ def _styled(scene: dict, user: dict) -> tuple[dict, dict | None]:
         partition = redraw.generalise(partition, scene["partition"], scene["lab"], user)
         # 合并归重绘管：配色里的「平滑处并色」只看边缘支持，会把浅色的手并进浅色的天空。留一个极小值，同色相邻的照旧并成一块
         user = {**user, "pal_fuse": min(float(user["pal_fuse"]), 1e-6)}
-    return design_palette(partition, user)
+        return design_palette(partition, user)
+    designed, info = design_palette(partition, user)
+    # 理边（S-5）：去夹层、抹顺没有真实边缘的明暗交界；不并块、不换颜色
+    return redraw.neaten(designed, partition, scene["partition"], scene["lab"], user), info
 
 
 def _layers(scene: dict, user: dict, partition: dict, token: str | None = None) -> dict:
