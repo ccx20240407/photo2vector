@@ -578,3 +578,18 @@ summary { cursor: pointer; color: var(--muted); margin-bottom: 8px; }
 .focus-list .used { color: var(--ok); }
 .focus-list button { border: 0; background: none; color: var(--muted); padding: 0; font-size: 15px; }
 .focus-list button:hover { color: var(--danger); }
+.s3-ref-actions { display: flex; gap: 6px; }
+.s3-ref-pick {
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.s3-ref-pick:hover, .s3-ref-pick:focus-within { color: var(--text); border-color: var(--accent); }
+.s3-ref-pick input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.s3-ref-colors { margin: 6px 0 2px; }
+.s3-ref-error { color: #ff9b8a; }

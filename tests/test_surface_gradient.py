@@ -16,7 +16,8 @@ def _ramp_scene():
     lab[..., 0] = 0.40 + 0.35 * (x + 0.4 * y) / (width + 0.4 * height)
     lab[..., 1:] = (-0.02, -0.045)
     source = np.round(np.clip(oklab_to_srgb(lab), 0, 1) * 255).astype(np.uint8)
-    scene = extract(lab, [], {"preset": "illustration"}, source_rgb=source,
+    # 这里量的是渐变像不像原图，不调色
+    scene = extract(lab, [], {"preset": "illustration", "grade_vivid": 0}, source_rgb=source,
                     source_key="test_gradient_source", paths_key="none")
     return scene, source
 

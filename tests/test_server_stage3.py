@@ -50,6 +50,8 @@ def test_meta_lists_presets_and_parameters():
                 assert item["min"] <= value <= item["max"], (key, preset_id)
             elif item["kind"] == "choice":
                 assert value in {choice["value"] for choice in item["choices"]}
+            elif item["kind"] == "palette":
+                assert value == ""  # 参考色：预设里都不带
             else:
                 assert item["kind"] == "toggle" and value in (0, 1), (key, preset_id)
         if item["kind"] == "range":
@@ -57,7 +59,7 @@ def test_meta_lists_presets_and_parameters():
         elif item["kind"] == "choice":
             assert len(item["choices"]) >= 2
         else:
-            assert item["kind"] == "toggle"
+            assert item["kind"] in {"toggle", "palette"}
         for dep, values in item["requires"].items():
             assert dep in stage3.DEFAULTS and values
     layers = {item["layer"] for item in meta["params"] if not item["advanced"]}

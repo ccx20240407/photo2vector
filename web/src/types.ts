@@ -211,7 +211,8 @@ export interface Stage3Control {
   key: string
   label: string
   hint: string
-  kind: "range" | "choice" | "toggle"
+  /** palette：几种参考色，值是逗号隔开的十六进制，空串 = 不用 */
+  kind: "range" | "choice" | "toggle" | "palette"
   layer: "extract" | "draw"
   advanced: boolean
   requires: Record<string, Stage3Value[]>

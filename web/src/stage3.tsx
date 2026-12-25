@@ -1,5 +1,6 @@
-import { forwardRef, useEffect, useImperativeHandle, useRef, type ReactNode } from "react"
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type ReactNode } from "react"
 import paper from "paper"
+import { readPalette } from "./api"
 import type {
   IllustrationShape,
   IllustrationStats,
@@ -236,7 +237,9 @@ export function Stage3Panel({
     return control ? stage3Value(control, preset, overrides) : undefined
   }
   const active = (control: Stage3Control) =>
-    Object.entries(control.requires).every(([key, allowed]) => allowed.includes(effective(key) as Stage3Value))
+    Object.entries(control.requires).every(
+      ([key, allowed]) => allowed.includes(effective(key) as Stage3Value) || (allowed.includes("*") && Boolean(effective(key))),
+    )
   const set = (control: Stage3Control, value: Stage3Value) =>
     onOverride(control.key, sameValue(value, stage3Default(control, preset, overrides)) ? undefined : value)
   const render = (control: Stage3Control) => (
@@ -361,6 +364,9 @@ function Control({
       </label>
     )
   }
+  if (control.kind === "palette") {
+    return <ReferencePalette label={label} hint={control.hint} changed={changed} value={String(value)} onChange={onChange} />
+  }
   if (control.kind === "choice") {
     return (
       <label className={changed ? "field changed" : "field"} title={control.hint}>
@@ -387,6 +393,71 @@ function Control({
       value={Number(value)}
       onChange={onChange}
     />
+  )
+}
+
+/** 参考图：选一张图，取出它的几种颜色当参考色。图片只送去取色，不保存。 */
+function ReferencePalette({
+  label,
+  hint,
+  changed,
+  value,
+  onChange,
+}: {
+  label: ReactNode
+  hint: string
+  changed: boolean
+  value: string
+  onChange: (value: Stage3Value) => void
+}) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState("")
+  const colors = value ? value.split(",") : []
+  const pick = async (file: File | undefined) => {
+    if (!file) return
+    setBusy(true)
+    setError("")
+    try {
+      onChange((await readPalette(file)).join(","))
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "没有取到颜色")
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className={changed ? "field changed" : "field"} title={hint}>
+      <span className="field-top">
+        {label}
+        <span className="s3-ref-actions">
+          <label className="s3-ref-pick">
+            {busy ? "取色中…" : colors.length > 0 ? "换一张" : "选参考图"}
+            <input
+              type="file"
+              accept="image/*"
+              disabled={busy}
+              onChange={(event) => {
+                void pick(event.target.files?.[0])
+                event.target.value = ""
+              }}
+            />
+          </label>
+          {colors.length > 0 && (
+            <button type="button" className="s3-ref-pick" onClick={() => onChange("")}>
+              不用
+            </button>
+          )}
+        </span>
+      </span>
+      {colors.length > 0 && (
+        <span className="palette-row s3-ref-colors">
+          {colors.map((color) => (
+            <i key={color} className="palette-chip" style={{ background: color }} title={color} />
+          ))}
+        </span>
+      )}
+      {error && <p className="hint s3-ref-error">{error}</p>}
+    </div>
   )
 }
 
