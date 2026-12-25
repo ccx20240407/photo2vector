@@ -77,6 +77,7 @@ _KEEP_DE = 0.03  # 局部里相邻两块原色差不小于它，对齐后不许�
 _LIMIT_FOCUS = 6.0  # 凑整幅画的颜色数时，窗口里的面积算这么多倍（五官小，但比背景要紧）
 _LIMIT_TOUCH = 0.01  # 两种颜色挨着的边界到对角线的这么多，才算「相邻的两块」
 _FIXED_DE = 0.02  # 与不许变的颜色差不到这么多，才并给它
+_ACCENT = 0.09  # 色度到它的算鲜艳（点睛的小块：樱桃、口红、纽扣）
 _LIMIT_HUE, _LIMIT_TINT = 8.0, 0.04  # 并颜色时 a、b 差的权重；相邻两种的 a、b 差到后者算色味不同
 EASE = 2.0  # 轮廓的容差跟着放大倍数放宽，最多这么多倍：不放宽的话，缩回全图只剩几分之一，头发、衣领的边比别处碎得多
 LINE_SCALE = 0.8  # 局部的线宽相对全图
@@ -644,18 +645,19 @@ class Canvas:
     def shares(self) -> list[dict]:
         return palette_shares([value for value, _ in self._areas], np.array([pixels for _, pixels in self._areas]))
 
-    def limit(self, most: int, windows: list[np.ndarray], fixed=()) -> dict[str, str]:
+    def limit(self, most: int, windows: list[np.ndarray], fixed=(), accent: float = 0.0) -> dict[str, str]:
         """整幅画（全图加窗口）的颜色超过 most 种时，两种两种地并，返回 {原来的颜色: 改成的颜色}（没变的不列）；不超过时为空。
         并后的颜色取两种按面积的平均（色度取色度的平均，不发灰）：两边各让一小步，比一方照用另一方的（脸借了裙子的粉）看不出来得多。
         代价 = 并后两边走样的总量（Ward），换色相比只差明暗糟得多，a、b 的差按 _LIMIT_HUE 算；窗口里的面积算 _LIMIT_FOCUS 倍；
         相邻又分得清的两种：只差明暗的（同一件背心的受光和暗部）加倍，色味也不同的放到最后（并了就少一条轮廓）。
-        fixed：不许变的颜色（脸上的皮肤）：几乎一样的并给它，其余的不和它并。"""
+        fixed：不许变的颜色（脸上的皮肤）：几乎一样的并给它，其余的不和它并。
+        accent：鲜艳的颜色至少按画面的这么大一份算（0 = 不管）：按面积算，樱桃的大红永远是最先被并掉的那个。"""
         names = list(self._colors)
         count = len(names)
         codes = np.rint(self._codes).astype(np.int64)
         value = np.ones(codes.shape)
-        for mask in windows:
-            value[mask] = _LIMIT_FOCUS
+        for mask in windows:  # 布尔图：整片都要紧；数值图：各处要紧多少（0–1）
+            value = np.maximum(value, _LIMIT_FOCUS * np.asarray(mask, np.float64))
         weight = np.bincount(codes.ravel(), weights=value.ravel(), minlength=count)
         # 很小的色块在全图的网格上可能一个像素都没有：按记下的面积算
         order = {name: k for k, name in enumerate(names)}
@@ -674,6 +676,8 @@ class Canvas:
         touch += touch.T
         lab = np.array([self._colors[name] for name in names], np.float64)
         chroma = np.hypot(lab[:, 1], lab[:, 2])
+        if accent > 0:
+            weight = np.where(live & (chroma >= _ACCENT), np.maximum(weight, accent * codes.size), weight)
         reach = _LIMIT_TOUCH * math.hypot(*codes.shape)
         into = np.arange(count)
         still = np.array([name in fixed for name in names], bool)

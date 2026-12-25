@@ -285,6 +285,14 @@ def test_limit_keeps_touching_things_apart():
     assert set(moved) == {"#000002", "#000004"} and len(set(moved.values())) == 1
 
 
+def test_limit_can_be_told_to_spare_a_small_vivid_accent():
+    """奶昔上的一小颗樱桃：按面积算，它最先被并进粉色；说好鲜艳的小块算大一点，就先并两种差不多的褐色。"""
+    pink, cherry, brown, tan = (0.66, 0.115, 0.045), (0.50, 0.150, 0.085), (0.45, 0.030, 0.050), (0.495, 0.030, 0.052)
+    colors, widths = [pink, (0.5, -0.03, -0.1), cherry, brown, (0.9, 0.0, 0.0), tan], [120, 200, 1, 90, 300, 90]
+    assert "#000002" in _canvas(colors, widths).limit(5, [])
+    assert set(_canvas(colors, widths).limit(5, [], accent=0.004)) == {"#000003", "#000005"}
+
+
 # ---------- 裁线 ----------
 
 

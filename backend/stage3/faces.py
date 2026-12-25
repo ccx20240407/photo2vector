@@ -879,6 +879,7 @@ _STEP = 0.19  # 两档明暗至少差皮肤明度的这么多倍，才画阴影�
 _PATCH, _GLOW = 0.07, 0.28  # 阴影至少占看得见的皮肤的第一个；暗脸上的一块光至少占第二个，再小就是反光
 _WINDING = 3.2  # 两档明暗的交界最多有多长（看得见的皮肤的边长的倍数）
 _ISLAND = 0.14  # 阴影里、或阴影与边之间剩下的一块不到看得见的皮肤的这么多，填上
+_BESIDE, _THICK = 0.6, 0.06  # 脸旁边的东西：看脸廓外多远；两张图对不上的地方至少这么厚才作数（都是脸廓大小的倍数），薄的只是边界没对齐
 
 
 def within(faces: list[dict], window) -> list[dict]:
@@ -893,17 +894,37 @@ def within(faces: list[dict], window) -> list[dict]:
     return out
 
 
-def calm(partition: dict, base: dict, lab: np.ndarray, faces: list[dict]) -> dict:
+def beside(base: dict, faces: list[dict]) -> np.ndarray | None:
+    """脸旁边和皮肤差不多亮、色味却不是皮肤的东西占的像素（吹起来的泡泡糖），在 base 的网格上；没有脸时为 None。
+    全图上它是完整的一块；放大之后分得更细，粉的一半和皮肤颜色相近，会被并进脸里，所以窗口要参考这张图。
+    暗的不算：头发、脖子上的影子放大之后分得更准，听窗口自己的。"""
+    labels = np.asarray(base["labels"], np.int64)
+    out = None
+    for face in faces:
+        if face["skin"] is None:
+            continue
+        oval = _cover([face["oval"]], labels.shape)
+        whole = np.maximum(np.bincount(labels.ravel(), minlength=len(base["area"])), 1)
+        fill = np.asarray(base["fill"], np.float64)
+        darkest = (face["skin"]["shade"] or face["skin"]["middle"])[0] - 0.05
+        other = ~_like_skin(fill, face["skin"]) & (fill[:, 0] >= darkest) & (np.bincount(labels[oval], minlength=len(whole)) < 0.5 * whole)
+        near = _cover([face["oval"]], labels.shape, _BESIDE * math.sqrt(float(oval.sum()))) & ~oval
+        found = other[labels] & near
+        out = found if out is None else out | found
+    return out
+
+
+def calm(partition: dict, base: dict, lab: np.ndarray, faces: list[dict], others: np.ndarray | None = None) -> dict:
     """脸上的皮肤理成一块底色加至多一块阴影。partition：配好色的分区；base：配色之前的（块更细、颜色还是照片的，靠它认皮肤）；
-    lab：分区用的去纹理图（OKLab）。faces：坐标相对这份分区的画面。
+    lab：分区用的去纹理图（OKLab）。faces：坐标相对这份分区的画面。others：可选，同一网格上不是皮肤的像素（见 beside）。
     配色照旧做完，再把脸上像皮肤的、和被五官替换掉的地方挖出来换成两块，所以脸以外的地方与不画脸时一样。没有可动的时候原样返回。"""
     for face in faces:
         if face["skin"] is not None:
-            partition = _calm_one(partition, base, lab, face)
+            partition = _calm_one(partition, base, lab, face, others)
     return partition
 
 
-def _calm_one(partition: dict, base: dict, lab: np.ndarray, face: dict) -> dict:
+def _calm_one(partition: dict, base: dict, lab: np.ndarray, face: dict, others: np.ndarray | None) -> dict:
     from stage3.edge_routing import lab_to_hex
     from stage3.focus import palette_shares, regroup
 
@@ -933,6 +954,18 @@ def _calm_one(partition: dict, base: dict, lab: np.ndarray, face: dict) -> dict:
     thick = cv2.morphologyEx(area.astype(np.uint8), cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * reach + 1, 2 * reach + 1))) > 0
     strands = area & ~thick & ~_cover([face["oval"]], labels.shape, reach)
     area &= ~strands
+    if others is not None:
+        # 脸廓外面，全图说是别的东西的：厚的一整块让出去
+        apart, count = ndimage.label(area & others & ~oval)
+        if count:
+            def disc(share: float) -> np.ndarray:
+                reach = max(1, int(round(share * size)))
+                return cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * reach + 1, 2 * reach + 1))
+
+            core = cv2.erode((apart > 0).astype(np.uint8), disc(_THICK)) > 0
+            thick = np.bincount(apart[core], minlength=count + 1) > 0
+            # 全图的边界粗一些：连着周围一圈让出去，免得沿着它的边留下一圈皮肤色的碎屑
+            area &= oval | (cv2.dilate(thick[apart].astype(np.uint8), disc(0.5 * _THICK)) == 0)
     known = area & ~zone & (alike | partly)[labels]
     if known.sum() < 0.1 * oval.sum():
         return partition
@@ -1104,6 +1137,8 @@ _REUSE = {"dark": 0.08, "frame": 0.06, "light": 0.045, "iris": 0.08, "brow": 0.0
 _HUE = np.array([1.0, 1.8, 1.8])  # 比颜色时色味的分量：橄榄和棕、粉和米在 OKLab 里差得不多，画在脸上一眼就看得出
 _CLEAR = 0.7  # 换成已有的颜色后，与皮肤的反差至少留下这么多
 NEW = 8  # 五官最多另开几种颜色
+AROUND = 0.4  # 脸的窗口里、脸廓以外（头发、衣领）的要紧程度
+ACCENT = 0.004  # 给五官腾颜色时，鲜艳的小块至少按画面的这么大一份算（见 focus.Canvas.limit）
 
 
 def active(scene: dict, params: dict) -> list[dict]:
@@ -1231,6 +1266,16 @@ def cover(faces: list[dict], shape: tuple[int, int]) -> tuple[np.ndarray, np.nda
     calm = [face for face in faces if face["skin"] is not None]
     guards = _cover([guard for face in calm for guard in face["guards"]], shape)
     return _cover([zone for face in calm for zone in face["zones"] + face["soft"]], shape), _cover([face["oval"] for face in calm], shape) & ~guards
+
+
+def matters(faces: list[dict], item: dict) -> np.ndarray:
+    """收总色数时，窗口 item 里各处有多要紧（0–1，全图网格）。你框的窗口整个都要紧；自动放大的脸，画了五官的只有脸廓里面算数，
+    别处打折：五官另有颜色，头发、衣领的十来种深浅不该把画面别处的颜色（奶昔上的樱桃）挤掉。"""
+    inside = within(faces, item["window"]) if item.get("face") else []
+    if not inside or any(face["skin"] is None for face in inside):
+        return item["mask"].astype(np.float64)
+    oval = _cover([face["oval"] for face in faces if face["skin"] is not None], item["mask"].shape)
+    return item["mask"] * np.where(oval, 1.0, AROUND)
 
 
 def boxes(faces: list[dict], given) -> list[tuple[float, float, float, float]]:

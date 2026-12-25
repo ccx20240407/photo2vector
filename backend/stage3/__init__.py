@@ -478,9 +478,10 @@ def draw_params(scene: dict, params: dict | None = None) -> dict:
                          "gen_neat": 0, "grade_vivid": 0.0, **scene["params"], **given})
 
 
-def _styled(scene: dict, user: dict, faces=()) -> tuple[dict, dict | None]:
+def _styled(scene: dict, user: dict, faces=(), others=None) -> tuple[dict, dict | None]:
     """细节层按层级取舍（叠纸：去掉的细节并回父区域，露出父区域的颜色），再配色。返回 (分区, 配色设计)。
-    faces：要画的脸（坐标相对这份场景的画面）：脸上的皮肤先理成一块底色加至多一块阴影。"""
+    faces：要画的脸（坐标相对这份场景的画面）：脸上的皮肤先理成一块底色加至多一块阴影。
+    others：窗口里，全图认出来的脸旁边的东西（见 faces.beside）；画全图时不给，结果里记下 "beside" 供窗口用。"""
     partition = detail_layer.at_level(scene["partition"], int(user["detail_level"]))
     if float(user["gen_level"]) > 0:
         partition = redraw.generalise(partition, scene["partition"], scene["lab"], user)
@@ -495,7 +496,9 @@ def _styled(scene: dict, user: dict, faces=()) -> tuple[dict, dict | None]:
     if int(user["ob_colors"]) > 0 or float(user["ob_contrast"]) > 0:
         partition = objectmap.touch_up(partition, user)
     if faces:
-        partition = face_layer.calm(partition, base, scene["lab"], faces)
+        partition = face_layer.calm(partition, base, scene["lab"], faces, others)
+        if others is None:
+            partition = {**partition, "beside": face_layer.beside(base, faces)}
     return partition, design
 
 
@@ -545,7 +548,7 @@ def _fit_colors(out: dict, canvas, masks: list, user: dict, faces=()):
     most = int(user["pal_colors"]) + int(user["pal_detail_colors"])
     for room in range(face_layer.NEW + 1 if faces else 1):
         done = copy.copy(canvas)
-        moved = done.limit(most - room, masks, face_layer.skins(faces))
+        moved = done.limit(most - room, masks, face_layer.skins(faces), face_layer.ACCENT if faces else 0.0)
         if not faces or face_layer.choose(faces, _named(done.shares()), face_layer.NEW)[1] <= room:
             break
     out["shapes"] = [{**shape, "fill": moved.get(shape["fill"], shape["fill"])} for shape in out["shapes"]]
@@ -605,7 +608,11 @@ def _focus_layers(scene: dict, user: dict, partition: dict, windows: list[dict],
             params.update({"gen_level": max(params["gen_level"], face_layer.LEVEL), "pal_tint": params["pal_tint"] or _POSTER["pal_tint"],
                            "pal_chroma_floor": min(params["pal_chroma_floor"], _POSTER["pal_chroma_floor"])})
         params = draw_params(item["scene"], params)
-        parts.append((params, _styled(item["scene"], params, face_layer.within(faces, item["window"]) if faces else ())[0]))
+        others = None
+        if faces and partition.get("beside") is not None:
+            grid = item["scene"]["work_size"]
+            others = focus_layer.to_local(partition["beside"].astype(np.uint8), item["window"], (grid["width"], grid["height"]), nearest=True) > 0
+        parts.append((params, _styled(item["scene"], params, face_layer.within(faces, item["window"]) if faces else (), others)[0]))
     # 接缝按配好色的结果求；局部处处不更好的窗口不用
     cuts = focus_layer.seams(partition, windows, [part for _params, part in parts], scene["focus_photo"])
     used = [({**windows[k], "index": k, "mask": cut[0], "gain": cut[1]}, *parts[k]) for k, cut in enumerate(cuts) if cut is not None]
@@ -635,7 +642,7 @@ def _focus_layers(scene: dict, user: dict, partition: dict, windows: list[dict],
     out["shapes"] = shapes
     if user["palette_mode"] == "design":
         # 窗口里对不上全图的颜色会另开：整幅画的总色数再收一次
-        canvas = _fit_colors(out, canvas, masks, user, faces)
+        canvas = _fit_colors(out, canvas, [face_layer.matters(faces, item) for item, _params, _part in used], user, faces)
     shapes = out["shapes"]
     strokes = focus_layer.keep_outside(out["strokes"], masks, size) + strokes
     strokes.sort(key=lambda stroke: stroke["paint_tier"] == "primary")  # 内部线在下、轮廓线在上

@@ -277,6 +277,36 @@ def test_skin_becomes_two_calm_pieces_and_nothing_else_moves():
     assert np.array_equal(np.asarray(out["fill"])[labels][away], np.asarray(styled["fill"])[styled["labels"]][away])
 
 
+def test_a_bubble_beside_the_mouth_is_not_taken_for_skin():
+    """全图上完整的一块泡泡糖，放大之后有一半和皮肤并成一块：窗口参考全图，把它整个让出来。"""
+    photo, face = _photo(), _study()
+    cv2.circle(photo, (CX + 128, CY + 60), 46, (224, 176, 190), -1, cv2.LINE_AA)
+    scene = _scene(rgb=photo)
+    styled, _design = stage3._styled(scene, scene["params"])
+    base = scene["partition"]
+    labels = np.asarray(base["labels"])
+    x, y = labels.shape[1] / W, labels.shape[0] / H
+    disc = np.zeros(labels.shape, np.uint8)
+    cv2.circle(disc, (round((CX + 128) * x), round((CY + 60) * y)), round(40 * x), 1, -1)
+    disc = (disc > 0) & ~faces._cover([face["oval"]], labels.shape, 3)
+    seen = faces.beside(base, [face])
+    assert seen[disc].mean() > 0.95 and not seen[faces._cover([face["oval"]], labels.shape)].any()
+    # 装作窗口里没分清：泡泡和脸颊是同一块
+    cheek = labels[round(CY * y), round((CX + 60) * x)]
+    merged = {**base, "labels": np.where(disc | (labels == labels[round((CY + 60) * y), round((CX + 140) * x)]), cheek, labels)}
+
+    def skin(others):
+        out = faces.calm(styled, merged, scene["lab"], [face], others)
+        return np.asarray(out["pinned"])[out["labels"]]
+
+    assert skin(None)[disc].mean() > 0.9
+    kept = skin(seen)
+    assert kept[disc].mean() < 0.02 and kept[faces._cover([face["oval"]], labels.shape, 0)].mean() > 0.9
+    # 暗的（头发）不归它管：听窗口自己的
+    hair = np.all(np.abs(cv2.resize(photo, labels.shape[::-1], interpolation=cv2.INTER_AREA).astype(int) - HAIR) < 10, axis=2)
+    assert seen[hair].mean() < 0.02
+
+
 def test_flat_light_gives_one_tone():
     rgb = _photo()
     bright = np.all(np.abs(rgb.astype(int) - SHADE) < 12, axis=2)
@@ -346,6 +376,18 @@ def test_colours_are_shared_only_within_one_kind():
     skin = lab_to_hex(face["skin"]["lit"])
     fills, _fresh = faces.choose([face], {skin: np.array(face["skin"]["lit"])}, faces.NEW)
     assert skin not in fills[0]
+
+
+def test_only_the_face_itself_weighs_in_full_when_colours_run_short():
+    """自动放大的窗口里，画了五官的脸只有脸廓里面全算要紧，头发、衣领打折；你框的窗口、只放大的脸整个都算。"""
+    face, mask = _study(), np.ones((H, W), bool)
+    mask[:20] = False
+    item = {"window": (0.0, 0.0, 1.0, 1.0), "mask": mask, "face": True}
+    inside = faces._cover([face["oval"]], mask.shape)
+    found = faces.matters([face], item)
+    assert (found[inside] == 1.0).all() and (found[~inside & mask] == faces.AROUND).all() and not found[~mask].any()
+    for whole in (faces.matters([face], {**item, "face": False}), faces.matters([{**face, "skin": None}], item), faces.matters([], item)):
+        assert np.array_equal(whole, mask.astype(float))
 
 
 def test_window_keeps_the_whole_face_in_one_piece(monkeypatch, tmp_path):
