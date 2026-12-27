@@ -58,7 +58,7 @@
 6. **放大的脸直接用全图的肤色**，不另配；窗口的接缝按收拢之前的颜色找，不然会从鼻子、嘴中间穿过去。
 7. **照参考图画时**（`ink_ref`）皮肤也是一套：先一个色样一种墨派一遍，只为定下皮肤的，再让别的东西照旧一块一块地挑。皮肤的明暗、冷暖、鲜艳程度都更要像自己。
 
-**扁平**（`swatches.py` 的 `calmed`，`sk_flat`，默认 1，纯算法、没有新模型）：扁平插画的影子都有一条清楚的边。照片上的天空、墙、脸颊是慢慢变亮变暗的，切成两片，那条边是凭空画出来的。
+**扁平**（`swatches.py` 的 `calmed`，`sk_flat`，默认 0.4，纯算法、没有新模型；刚做完时默认 1，影子丢得多、显得空，后来调低，照参考图画时自动加到 1）：扁平插画的影子都有一条清楚的边。照片上的天空、墙、脸颊是慢慢变亮变暗的，切成两片，那条边是凭空画出来的。
 
 1. **量分界是真是软**：看紧挨着分界的两侧跳了多少，不看两片整体差多少。渐变隔得远才看得出差别，紧挨着几乎不跳；影子、杯沿、眼白一挨着就跳。毛茸茸的料自己就有起伏，先扣掉。
 2. **软的并成一整块**，从最软的并起，用受光那一面的颜色，不取平均（平均了发灰）。两条腿都和胳膊是软的，腿和腿之间有清楚的边，不许借胳膊连成一块。
@@ -66,6 +66,8 @@
 4. **一张脸还是一张脸**：小模型有时把一张脸拆给「脸」「人」「领口」三样东西，额头那段没有边，下巴那段有。只要有一段是软的、颜色又像，就是同一套皮肤。
 5. **放大的脸和全图画得一样概括**：以前窗口里的轮廓只重画六成，扁平时和全图一样。
 6. **照参考图画时**（`ink_ref`）：同一样东西里同一个颜色的，隔开了也派同一种墨。派法重新写了一个（`inks.py` 的 `_search`）：块又大又少以后，原来一块块换的办法容易卡住，白的星星和背景都成了白的，谁单独换都更贵。现在每一步先换省得最多的，挨着的两块可以一起换，再把最大的 12 块、同色的每一群轮流顶到别的墨上试；分得清的边一律加重。小例子上和穷举的最优解一致；33 张样张平均半秒，最慢约 2 秒。
+
+**概括乱处、重新配色**（`masses.py` 的 `sk_broad`，`scheme.py` 的 `sk_color`，都默认 1，纯算法、没有新模型）：石头、树叶、皱布、机器这样满是碎块的，画成两三种颜色的几大块；整幅画的颜色和明暗照插画的办法重新设计一遍，背景让开，主体跳出来，肤色自然。做法、数字、对照图见 [../scheme.md](../scheme.md)。
 
 ## 怎么用
 
@@ -76,13 +78,15 @@ python backend/run_draw.py extract 图片 --out scene.npz --stage3 preset=flat s
 python backend/run_draw.py draw scene.npz --out out.svg
 python backend/run_draw.py draw scene.npz --out loose.svg --stage3 sk_bold=0                      # 不重画轮廓；0 到 2，越大越概括
 python backend/run_draw.py draw scene.npz --out flat.svg --stage3 sk_tones=1                      # 每样东西只有一个底色；0 关闭，2 底色加影子（默认），3 再多一档
-python backend/run_draw.py draw scene.npz --out soft.svg --stage3 sk_flat=0                       # 不抹平柔光；0 到 2，越大抹得越多
+python backend/run_draw.py draw scene.npz --out soft.svg --stage3 sk_flat=0                       # 不抹平柔光；0 到 2，默认 0.4，越大抹得越多
+python backend/run_draw.py draw scene.npz --out photo.svg --stage3 sk_color=0                     # 不重新配色，用照片的颜色；0 到 1，默认 1，中间按比例掺
+python backend/run_draw.py draw scene.npz --out busy.svg --stage3 sk_broad=0                      # 乱的地方不概括；0 到 2，默认 1，越大越容易算作乱
 python backend/run_draw.py draw scene.npz --out like.svg --like 喜欢的扁平插画.png                  # 颜色、配比、描线照这张画，扁平时效果最明显
 python backend/run_metrics.py --set all --stage3 preset=flat sketch=1                              # 本地写的草稿
 python backend/run_metrics.py --set all --stage3 preset=flat sketch=1 --sketches samples/sketches  # 云端写的
 ```
 
-工作台：阶段三面板的「先认东西再画（实验）」，下面有「自动放大脸和字」开关，「轮廓重画」「颜色收拢」「扁平」三条滑杆。参考图在「照参考图画」那一栏传。
+工作台：阶段三面板的「先认东西再画（实验）」，下面有「自动放大脸和字」开关，「轮廓重画」「颜色收拢」「扁平」「概括乱处」「重新配色」五条滑杆。参考图在「照参考图画」那一栏传。
 
 ## 结果
 
