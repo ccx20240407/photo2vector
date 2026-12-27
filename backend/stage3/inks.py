@@ -44,6 +44,7 @@ _PIECE = 0.0008  # 小于画面这么多的色块不量直线
 _STRAIGHT = (0.35, 0.55)  # 长直边占轮廓的比例到前者开始用直刀，到后者全用直刀
 _LINE_LONG, _LINE_WIDE = 3.0, 0.008  # 有描线：细暗线总长过对角线的这么多倍；宽过长边的 _LINE_WIDE 不算线
 _LINE_DARK = 0.38  # 线的明度不过它
+_FLATTER = (2.5, 2.0)  # 照草稿画时，扁平的力度加到这么多倍，最多到后者（见 swatches.calmed）
 _INNER_LONG = 0.06  # 内部线至少长过对角线的这么多才画
 _OUTER, _OUTER_SEEN = 0.5, 0.25  # 边两侧是两样东西的把握到前者就描；到后者、又大半有真实边缘的也描
 
@@ -256,6 +257,8 @@ def adapt(params: dict, shade: float) -> dict:
     out = {**params, "grade_vivid": 0.0, "grade_ref": "",  # 颜色就用参考图的，不再调
            "gen_shade": max(float(params.get("gen_shade", 0.0)), shade),
            "gen_blade": max(float(params.get("gen_blade", 0.0)), float(np.clip((style["straight"] - _STRAIGHT[0]) / (_STRAIGHT[1] - _STRAIGHT[0]), 0.0, 1.0)))}
+    if "sk_flat" in params:  # 墨少、颜色跳，块越少越清楚：柔光多抹一些（关着的还是关着）
+        out["sk_flat"] = min(_FLATTER[1], _FLATTER[0] * float(params["sk_flat"]))
     if style["line"] > 0:
         out.update({"line_mode": "outline", "line_color_mode": "black", "line_color": "black", "line_width": 1024.0 * style["line"],
                     "line_gate": 0.0})  # 该描的边（两样东西之间）整圈都描，毛茸茸的、虚的地方也不断开

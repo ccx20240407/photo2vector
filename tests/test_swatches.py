@@ -521,7 +521,7 @@ def test_a_zoomed_face_is_drawn_as_boldly_as_the_rest_when_flat():
 
 
 def test_flat_is_checked_and_belongs_to_the_drawing_layer():
-    assert parse_params({"preset": "flat"})["sk_flat"] == 1.0 and "sk_flat" in stage3.DRAW_KEYS
+    assert parse_params({"preset": "flat"})["sk_flat"] == 0.4 and "sk_flat" in stage3.DRAW_KEYS
     assert parse_params({"preset": "flat", "sk_flat": 9})["sk_flat"] == K.SKETCH_RANGES["sk_flat"][1]
 
 

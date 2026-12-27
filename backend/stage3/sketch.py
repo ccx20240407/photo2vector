@@ -30,15 +30,17 @@ import numpy as np
 from scipy.ndimage import distance_transform_edt, find_objects, gaussian_filter1d
 
 from color_space import srgb_to_oklab
-from stage3 import shading, silhouette, swatches
+from stage3 import masses, shading, silhouette, swatches
 
 # sketch 照场景里带的草稿画（scene["sketch"]；没带就照常画）；sk_fit 轮廓往照片的分界上对准的力度（0 不挪，1 全力）；
 # sk_follow 跟边：照片上边缘清楚的地方用照片的边（0 全听草稿的）；sk_zoom 自己找到脸和字、放大了细画（要先提取，见 backend/auto_focus.py）；
 # sk_bold 轮廓重画：外形和里面的块整条重画成几段长弧和直线，零碎的小块不留（0 关闭；见 silhouette.py）；
 # sk_tones 颜色收拢：每样东西几档颜色（1 只有底色，2 底色加一档影子，3 再多一档；0 关闭，颜色跟着照片走；见 swatches.py）；
-# sk_flat 扁平：照片里没有真边界的明暗（天空、墙、脸上的柔光）抹平成一整块（0 关闭，越大抹得越多；见 swatches.calmed）
-SKETCH_DEFAULTS = {"sketch": 0, "sk_fit": 1.0, "sk_follow": 1.0, "sk_zoom": 1, "sk_bold": 1.0, "sk_tones": 2, "sk_flat": 1.0}
-SKETCH_RANGES = {"sketch": (0, 1), "sk_fit": (0.0, 1.0), "sk_follow": (0.0, 1.0), "sk_zoom": (0, 1), "sk_bold": (0.0, 2.0), "sk_tones": (0, 3), "sk_flat": (0.0, 2.0)}
+# sk_flat 扁平：照片里没有真边界的明暗（天空、墙、脸上的柔光）抹平成一整块（0 关闭，越大抹得越多；见 swatches.calmed）；
+# sk_broad 概括乱处：石头、树叶、盔甲、机器这样满是碎块的东西，画成两三种颜色的几大块；干净的不动（0 关闭，越大越容易算作乱；见 masses.py）；
+# sk_color 重新配色：整幅画的颜色和明暗重新设计一遍（0 关闭，用照片的颜色提纯一点；1 全用新配的；见 scheme.py）
+SKETCH_DEFAULTS = {"sketch": 0, "sk_fit": 1.0, "sk_follow": 1.0, "sk_zoom": 1, "sk_bold": 1.0, "sk_tones": 2, "sk_flat": 0.4, "sk_broad": 1.0, "sk_color": 1.0}
+SKETCH_RANGES = {"sketch": (0, 1), "sk_fit": (0.0, 1.0), "sk_follow": (0.0, 1.0), "sk_zoom": (0, 1), "sk_bold": (0.0, 2.0), "sk_tones": (0, 3), "sk_flat": (0.0, 2.0), "sk_broad": (0.0, 2.0), "sk_color": (0.0, 1.0)}
 SKETCH_INTS = {"sketch", "sk_zoom", "sk_tones"}
 
 # 照草稿画时别的绘制参数跟着改：草稿的形状已经概括好了，不再概括；同色的两样东西也不并；块大、颜色少，色味一偏就很显眼（同概括平涂）
@@ -715,9 +717,9 @@ def partition(scene: dict, source: dict, params: dict) -> dict:
     cells, follow = np.asarray(source["labels"]), float(params.get("sk_follow", 1.0))
     evidence = _clearness(cells, lab) if follow > 0 or any(thing["fill"] == "auto" for thing in plan["things"]) else None
     owner = _follow(_stack(shapes, (height, width)), cells, lab, plan, follow, evidence)
-    bold, clear, flat = float(params.get("sk_bold", 0.0)), None, float(params.get("sk_flat", 0.0))
-    if bold > 0 and silhouette.inked(lab):
-        bold = 0.0
+    bold, clear, flat, broad = float(params.get("sk_bold", 0.0)), None, float(params.get("sk_flat", 0.0)), float(params.get("sk_broad", 0.0))
+    if (bold > 0 or broad > 0) and silhouette.inked(lab):  # 原图本身就是线稿：一笔都不概括
+        bold = broad = 0.0
     if bold > 0:
         owner, clear, (cells, lab, evidence) = _redrawn(owner, plan, bold, cells, lab, _clearness(cells, lab) if evidence is None else evidence)
     labels = np.full((height, width), -1, np.int64)
@@ -729,7 +731,7 @@ def partition(scene: dict, source: dict, params: dict) -> dict:
             continue
         mask = owner[box] == k
         thing = plan["things"][k]
-        pieces, groups = _pieces(thing, mask, lab[box], cells[box], None if evidence is None else evidence[box], max(height, width), float(params.get("gen_blade", 0.0)), bold)
+        pieces, groups = _pieces(thing, mask, lab[box], cells[box], None if evidence is None else evidence[box], max(height, width), float(params.get("gen_blade", 0.0)), bold, broad)
         for part, where, color in _colors(thing, mask, pieces, lab, box):
             labels[box][where] = len(fill)
             fill.append(color)
@@ -940,7 +942,7 @@ def layered(shapes: list[dict], partition: dict, plan: dict, name: str = "") -> 
     return [{**shape, "layer": name + names[int(thing[shape["region"]])]} for shape in shapes]
 
 
-def _pieces(thing: dict, mask: np.ndarray, lab: np.ndarray, source: np.ndarray, evidence: np.ndarray | None, long_side: int, blade: float, bold: float = 0.0) -> tuple[np.ndarray, np.ndarray]:
+def _pieces(thing: dict, mask: np.ndarray, lab: np.ndarray, source: np.ndarray, evidence: np.ndarray | None, long_side: int, blade: float, bold: float = 0.0, broad: float = 0.0) -> tuple[np.ndarray, np.ndarray]:
     """这样东西里面怎么分：(从 1 起编号，外面是 0；每一片属于里面的哪一处，同一处的几片只差明暗)。"""
     from skimage.measure import label as label_parts
 
@@ -949,7 +951,9 @@ def _pieces(thing: dict, mask: np.ndarray, lab: np.ndarray, source: np.ndarray, 
         tones = shading.cut(lab[..., 0], mask, long_side, blade, islands + int(thing.get("tones", _TONES)) - 1)
         return tones, np.zeros(int(tones.max()) + 1, np.int64)
     if thing["fill"] == "auto":
-        return _sorted_out(mask, lab, source, evidence, long_side, blade, bold)
+        plain = _sorted_out(mask, lab, source, evidence, long_side, blade, bold)
+        big = masses.masses(mask, lab, long_side, broad)
+        return plain if big is None else masses.with_loud(*big, plain[0], mask, lab, long_side)
     if thing["fill"] == "pattern":
         inner = np.where(mask, source, -1)
         parts = label_parts(inner, connectivity=1, background=-1)

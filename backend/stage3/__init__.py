@@ -19,6 +19,7 @@ from stage3 import faces as face_layer
 from stage3 import focus as focus_layer
 from stage3 import objectmap, sketch, swatches
 from stage3 import grade as grading
+from stage3 import scheme
 from stage3.edge_routing import dam_polylines, measure, select, stroke_hex
 from stage3.focus import FOCUS_DEFAULTS, FOCUS_INTS, FOCUS_RANGES
 from stage3.material import MT_DEFAULTS
@@ -101,6 +102,8 @@ DEFAULTS = {
     **inks.INK_DEFAULTS,
     # 调色（S-3b，见 stage3/grade.py）：最后一步，只换颜色不改形状；grade_vivid=0 且 grade_ref 为空（默认）关闭，与之前逐位相同
     **grading.GRADE_DEFAULTS,
+    # 重新配色（S-15，见 stage3/scheme.py）：分好块之后、画轮廓之前，把整幅画的颜色和明暗重新设计一遍；开了就不再提纯。0（默认）关闭，与之前逐位相同
+    **scheme.SCHEME_DEFAULTS,
     # 可选照片细节档：用轻度保边的原图分出较多的真实色面。
     "photo_detail": 0,
     # 分物体（可选，研究分支）：调用方另给一张物体标签图时才起作用；全部为 0 / 1.0（默认）时与没有这些参数逐位相同。
@@ -263,6 +266,7 @@ _RANGES = {
     **face_layer.FACE_RANGES,
     **sketch.SKETCH_RANGES,
     **grading.GRADE_RANGES,
+    **scheme.SCHEME_RANGES,
 }
 
 _INTS = {"photo_detail", "palette_k", "rd_regions", "rd_palette", "rd_seeds", "rd_refine", "rd_min_regions",
@@ -391,6 +395,7 @@ DRAW_KEYS = frozenset(
     | set(shading.SHADE_DEFAULTS)
     | set(inks.INK_DEFAULTS)
     | set(grading.GRADE_DEFAULTS)
+    | set(scheme.SCHEME_DEFAULTS)
 )
 
 
@@ -490,7 +495,7 @@ def draw_params(scene: dict, params: dict | None = None) -> dict:
     if bad:
         raise ValueError("draw 只接受绘制层参数，这些是提取层参数（要改请重新 extract）：" + ", ".join(bad))
     return parse_params({"photo_detail": 0, "geo_curved": False, "gradients": 0, "geo_fit": 0, "gen_level": 0.0,
-                         "gen_neat": 0, "gen_spots": 0.0, "gen_shade": 0.0, "grade_vivid": 0.0, **scene["params"], **given})
+                         "gen_neat": 0, "gen_spots": 0.0, "gen_shade": 0.0, "grade_vivid": 0.0, "scheme": 0.0, **scene["params"], **given})
 
 
 def _styled(scene: dict, user: dict, faces=(), others=None, book=None) -> tuple[dict, dict, dict | None]:
@@ -550,6 +555,41 @@ def _inked(scene: dict, user: dict, source: dict, designed: dict, around: tuple 
     """照参考图画（S-8）：每块换成参考图的一种墨，同墨相邻的并成一块。没给参考图时原样返回。
     around：重点区域的窗口用，见 _inks_around。"""
     return inks.repaint(designed, source, scene["lab"], user, around) if inks.active(user) else designed
+
+
+def _coloured(scene: dict, user: dict, partition: dict, windows=()) -> tuple[dict, list[dict]]:
+    """重新配色（S-15，见 scheme.py）：全图和用上的窗口摊在一张图上一起配，窗口里外才是同一套。windows：[(窗口, 它配好色的分区)]。
+    返回换好颜色的 (全图, [各窗口])。"""
+    plan = scene["sketch"]["things"] if sketch.active(scene, user) else None
+    names = [thing["name"] for thing in plan] if plan else []
+    board = np.asarray(partition["labels"], np.float32)
+    parts, who, fills = [partition, *(part for _item, part in windows)], [], []
+    for index, part in enumerate(parts):
+        if plan is None:  # 没有草稿：一种颜色当一样东西
+            mine = [value.lower() for value in part["hex"]]
+            names += [value for value in dict.fromkeys(mine) if value not in names]
+            who += [names.index(value) for value in mine]
+        else:
+            place = list(range(len(plan)))
+            if index:  # 窗口里的东西：和全图是同一样的用同一个编号，五官、补上的脸另起
+                place = []
+                for thing in windows[index - 1][0]["scene"]["sketch"]["things"]:
+                    of = thing.get("of")
+                    if of is None or plan[of]["name"] != thing["name"]:
+                        of = len(names)
+                        names.append(thing["name"])
+                    place.append(of)
+            who += [place[k] for k in np.asarray(part["thing"]).tolist()]
+        if index:
+            item = windows[index - 1][0]
+            local = np.asarray(part["labels"], np.float32) + len(fills)
+            board = np.where(item["mask"], focus_layer.to_main(local, item["window"], board.shape[::-1], board, nearest=True), board)
+        fills += list(part["hex"])
+    most = int(user["pal_colors"]) + int(user["pal_detail_colors"]) if user["palette_mode"] == "design" else len(fills)
+    color = scheme.design(board.astype(np.int64), np.array(who), [""] * len(names) if plan is None else names, fills, scene["lab"], scene["saliency"], most, float(user["scheme"]))
+    ends = np.cumsum([len(part["hex"]) for part in parts])
+    done = [scheme.repaint(part, color[end - len(part["hex"]) : end]) for part, end in zip(parts, ends.tolist())]
+    return done[0], done[1:]
 
 
 def _layers(scene: dict, user: dict, partition: dict, token: str | None = None) -> dict:
@@ -676,8 +716,12 @@ def _focus_layers(scene: dict, user: dict, partition: dict, windows: list[dict],
         if cut is not None:
             item, (params, source, part) = {**windows[k], "index": k, "mask": cut[0], "gain": cut[1]}, parts[k]
             used.append((item, params, _inked(item["scene"], params, source, part, _inks_around(user, partition, item))))
+    book = plain.get("book")
+    if scheme.active(user):
+        partition, painted = _coloured(scene, user, partition, [(item, part) for item, _params, part in used])
+        used, book = [(item, params, part) for (item, params, _old), part in zip(used, painted)], partition.get("book")
     if not used:
-        out = {**_layers(scene, user, partition, focus_layer.digest(partition) if faces or sketched else None), "focus": []}
+        out = {**_layers(scene, user, partition, focus_layer.digest(partition) if faces or sketched or scheme.active(user) else None), "focus": []}
         return {**out, "shapes": sketch.layered(out["shapes"], out["partition"], scene["sketch"])} if sketched else out
     masks = [item["mask"] for item, _params, _part in used]
     main = focus_layer.carve_main(partition, [item for item, _params, _part in used], [focus_layer.flat_colors(part) for _item, _params, part in used])
@@ -710,7 +754,7 @@ def _focus_layers(scene: dict, user: dict, partition: dict, windows: list[dict],
     if user["palette_mode"] == "design":
         # 窗口里对不上全图的颜色会另开：整幅画的总色数再收一次
         canvas = _fit_colors(out, canvas, [face_layer.matters(faces, item) for item, _params, _part in used], user, faces,
-                             face_layer.ACCENT if sketched else 0.0, plain.get("book"), loud)
+                             face_layer.ACCENT if sketched else 0.0, book, loud)
     shapes = out["shapes"]
     strokes = focus_layer.keep_outside(out["strokes"], masks, size) + strokes
     strokes.sort(key=lambda stroke: stroke["paint_tier"] == "primary")  # 内部线在下、轮廓线在上
@@ -770,7 +814,7 @@ def draw(scene: dict, params: dict | None = None) -> dict:
         user = {**inks.adapt(user, SHADE), "faces": 0}
     sketched = sketch.active(scene, user)
     if sketched:  # 照草稿画：形状已经是概括好的，不再概括、不另外画脸；线只描两样东西之间的轮廓，照片里的笔画不要
-        user, scene = {**user, **sketch.ADAPT}, sketch.unlined(scene)
+        user, scene = {**user, **sketch.ADAPT, "scheme": float(user["sk_color"])}, sketch.unlined(scene)
     disp_w, disp_h = scene["size"]["width"], scene["size"]["height"]
     measured = scene["measured"]
     t0 = time.perf_counter()
@@ -779,10 +823,12 @@ def draw(scene: dict, params: dict | None = None) -> dict:
     partition = _inked(scene, user, source, plain)
     palette_ms = (time.perf_counter() - t0) * 1000.0
     windows = focus_layer.active(scene, user)
+    fresh = scheme.active(user)
     if windows:
         layers = _focus_layers(scene, user, partition, windows, plain, faces)
     else:
-        layers = _layers(scene, user, partition, focus_layer.digest(partition) if faces or sketched else None)
+        partition = _coloured(scene, user, partition)[0] if fresh else partition
+        layers = _layers(scene, user, partition, focus_layer.digest(partition) if faces or sketched or fresh else None)
     if sketched and not windows:
         layers["shapes"] = sketch.layered(layers["shapes"], layers["partition"], scene["sketch"])
     if faces:
@@ -794,7 +840,7 @@ def draw(scene: dict, params: dict | None = None) -> dict:
         layers = _add_faces(layers, user, (disp_w, disp_h), faces)
     partition, shapes, ground, kept = layers["partition"], layers["shapes"], layers["ground"], layers["strokes"]
     shape_stats, arc_data = layers["shape_stats"], layers["arcs"]
-    if grading.active(user):
+    if grading.active(user) and not scheme.active(user):
         shapes, ground, kept, shades = _graded(shapes, ground, kept, partition["palette"], user)
         partition = {**partition, "palette": shades}
     if inks.active(user) and user["line_color_mode"] == "black":

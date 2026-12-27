@@ -209,6 +209,10 @@ def test_sketch_switch_is_reported_and_falls_back(monkeypatch):
     tones = controls["sk_tones"]
     assert tones["kind"] == "range" and tones["requires"]["sketch"] == [1] and tones["defaults"]["flat"] == 2 and (tones["min"], tones["max"], tones["step"]) == (0, 3, 1)
     flat = controls["sk_flat"]
-    assert flat["kind"] == "range" and flat["requires"]["sketch"] == [1] and flat["defaults"]["flat"] == 1.0 and (flat["min"], flat["max"]) == (0.0, 2.0)
+    assert flat["kind"] == "range" and flat["requires"]["sketch"] == [1] and flat["defaults"]["flat"] == 0.4 and (flat["min"], flat["max"]) == (0.0, 2.0)
+    broad, color = controls["sk_broad"], controls["sk_color"]
+    assert broad["kind"] == color["kind"] == "range" and broad["requires"]["sketch"] == color["requires"]["sketch"] == [1]
+    assert broad["defaults"]["flat"] == color["defaults"]["flat"] == 1.0 and (broad["max"], color["max"]) == (2.0, 1.0)
+    assert color["requires"]["ink_ref"] == [""] and color["requires"]["grade_ref"] == [""]  # 照参考图来时颜色听参考图的
     bold = controls["sk_bold"]
     assert bold["kind"] == "range" and bold["requires"]["sketch"] == [1] and bold["defaults"]["flat"] == 1.0 and (bold["min"], bold["max"]) == (0.0, 2.0)
