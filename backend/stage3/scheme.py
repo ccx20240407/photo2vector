@@ -64,7 +64,7 @@ _SHADED = 0.035  # 比底色暗不到这么多的看不出是影子，用底色�
 _GLINT, _GLEAM, _BIT = 0.40, 0.05, 0.10  # 亮的一块不到暗的第一个那么大、也不到画面的第二个：是高光、浪花，不是底色；暗的一块不到亮的第三个那么大：不值得另算一档
 _ALIKE, _ALIKE_OWN, _VERY = 0.05, 0.03, 0.012  # 隔开的两样东西、同一样东西里、挨着的两样东西，颜色差不到这么多就是同一种料
 _TOUCHING = 0.08  # 共有的边占到小的那块周长的这么多，才算挨着
-_FLESH_ALIKE, _FLESH_SHADE = 0.09, 0.06  # 两处皮肤差不到前者是一套；暗过后者的一处是影子
+_FLESH_ALIKE, _FLESH_SHADE, _FLESH_FAR = 0.09, 0.06, 0.13  # 两处皮肤差不到第一个是一套；一样东西里暗过第二个的是影子；两样东西（脸和手）之间暗过第三个才算，差一点的还是一个肤色
 _TOE = 0.30  # 暗处的深浅差压小：黑衣服上的反光不算另一种料
 
 # ---- 明暗、色系 ----
@@ -210,7 +210,7 @@ def _stuffs(color: np.ndarray, area: np.ndarray, own: np.ndarray, back: np.ndarr
     for at, k in enumerate(flesh):
         for j in flesh[:at]:
             if base[j] == j and np.linalg.norm((color[k] - color[j]) * [0.5, 0.9, 0.9]) < _FLESH_ALIKE:
-                dark[base == k] |= light[j] - light[k] > _FLESH_SHADE
+                dark[base == k] |= light[j] - light[k] > _FLESH_FAR
                 base[base == k] = j
                 break
     return base, dark

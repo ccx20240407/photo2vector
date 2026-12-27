@@ -166,6 +166,17 @@ def test_skin_is_never_as_strong_as_paint():
     assert 0.06 < _chroma(after)[1] < 0.11 and np.allclose(after[1], after[2])
 
 
+def test_face_and_hand_share_a_tone_unless_one_is_in_shadow():
+    """脸和手差一点点，还是一个肤色，大的那块说了算；暗得多的胳膊才是影子。"""
+    names = ["背景", "person-脸", "左手"]
+    for face, hand in (("#d09b7c", "#e8b395"), ("#e8b395", "#d09b7c")):
+        fills = ["#3cd9d6", face, hand]
+        after = _design(*_people(fills, names))
+        assert 0.06 < abs(_lab(fills)[2, 0] - _lab(fills)[1, 0]) < 0.13 and np.allclose(after[1], after[2])
+    after = _design(*_people(["#3cd9d6", "#e8b395", "#b98a6c"], names))
+    assert _light(after)[2] < _light(after)[1] - 0.05
+
+
 def test_a_covered_face_filed_as_an_accessory_is_still_skin():
     """戴着墨镜的脸算成了配饰：颜色和手几乎一样，也按皮肤画，不提成橙的。"""
     fills = ["#3cd9d6", "#dfa884", "#e8b395"]
