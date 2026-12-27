@@ -1,4 +1,5 @@
-"""颜色收拢（S-12，stage3/swatches.py）：怎么认料、怎么分档、色样怎么并，放大的窗口怎么用全图的颜色，接进照草稿画。小合成图，不碰模型。"""
+"""颜色收拢（S-12，stage3/swatches.py）：怎么认料、怎么分档、色样怎么并，放大的窗口怎么用全图的颜色，接进照草稿画；
+扁平（S-13）：柔光怎么抹平。小合成图，不碰模型。"""
 
 import numpy as np
 import pytest
@@ -231,6 +232,129 @@ def test_a_big_wall_moves_a_little_at_most():
     assert 0.02 < moved <= K._FAR * K._FIRM + 1e-6
 
 
+# ---------- 抹平柔光 ----------
+
+
+def _greys(*light):
+    return np.array([(value, 0.0, 0.0) for value in light])
+
+
+def _jumps(*pairs):
+    return [{"a": a, "b": b, "length": float(n), "jump": jump} for a, b, n, jump in pairs]
+
+
+def _calm(light, sides, area=None, thing=None, amount=1.0, exact=(False, False)):
+    area = np.ones(len(light)) if area is None else np.asarray(area, float)
+    into, color, lead = W.calmed(_greys(*light), area, np.zeros(len(light), int) if thing is None else np.asarray(thing), sides, amount, list(exact))
+    assert len(color) == len(lead) == into.max() + 1
+    return into.tolist(), color[:, 0].round(3).tolist(), lead
+
+
+def test_soft_light_is_ironed_out_and_real_edges_stay():
+    """天空一头亮一头暗，中间没有边：一整块，用亮面的颜色；下面影子的边是真的：留着。力度 0.3 时，稍微有点边的也留着。"""
+    into, light, lead = _calm([0.80, 0.68, 0.45], _jumps((0, 1, 90, 0.004), (1, 2, 90, 0.12)), [50, 30, 40])
+    assert into == [0, 0, 1] and light == [0.80, 0.45] and lead == [0, 2]
+    assert _calm([0.80, 0.68], _jumps((0, 1, 90, 0.004)), exact=(True,))[0] == [0, 1]  # 量准的五官不动
+    faint = _jumps((0, 1, 90, 0.026))
+    assert _calm([0.80, 0.68], faint)[0] == [0, 0] and _calm([0.80, 0.68], faint, amount=0.3)[0] == [0, 1]
+
+
+def test_a_real_edge_is_not_crossed_by_a_detour():
+    """两条腿都和胳膊是软的，腿和腿之间有清楚的边：不能借胳膊连成一块。"""
+    sides = _jumps((0, 1, 20, 0.004), (1, 2, 20, 0.006), (0, 2, 120, 0.15))
+    assert _calm([0.80, 0.72, 0.60], sides)[0] == [0, 0, 1]
+    assert _calm([0.80, 0.72, 0.60], sides[:2])[0] == [0, 0, 0]
+
+
+def test_a_step_seen_at_a_glance_is_an_edge_however_different_the_sides():
+    """毛茸茸的狼，眼白和深色的毛：紧挨着只跳了整体差的两成，可是那一跳本身就很显眼。"""
+    assert W.real({"a": 0, "b": 1, "jump": 0.071}, _greys(0.36, 0.69), 1.0) >= 1.0 > W.real({"a": 0, "b": 1, "jump": 0.035}, _greys(0.36, 0.69), 1.0)
+    assert W.real({"a": 0, "b": 1, "jump": 0.035}, _greys(0.60, 0.63), 1.0) < 1.0  # 差得少，占得再多也得跳够
+    assert W.real({"a": 0, "b": 1, "jump": 0.045}, _greys(0.36, 0.76), 1.0) < 1.0 < W.real({"a": 0, "b": 1, "jump": 0.045}, _greys(0.60, 0.72), 1.0)  # 不显眼的，还要看占整体差的多少
+
+
+def test_a_wall_cut_in_two_by_a_chair_is_one_wall():
+    """椅背和椅座之间露出来的墙，和外面的墙隔断了，没有分界可量：差得不多就是一片。差得多的、量准的五官、别的东西不算；
+    没隔断的（猫的眼圈和身子，中间还是猫）也不算。"""
+    sides = _jumps((0, 1, 50, 0.2), (1, 2, 50, 0.2))
+    assert _calm([0.60, 0.20, 0.52], sides, [90, 40, 9], [0, 1, 0])[0] == [0, 1, 0]
+    assert _calm([0.60, 0.20, 0.40], sides, [90, 40, 9], [0, 1, 0])[0] == [0, 1, 2]
+    assert _calm([0.60, 0.20, 0.52], sides, [90, 40, 9], [0, 1, 0], exact=(True, False))[0] == [0, 1, 2]
+    assert _calm([0.60, 0.20, 0.52], sides, [90, 40, 9], [0, 1, 1])[0] == [0, 1, 2]
+    assert _calm([0.30, 0.60, 0.25], sides, [90, 40, 9], [0, 0, 0])[0] == [0, 1, 2]
+    grey, peach = _greys(0.62), np.array([[0.70, 0.02, 0.05]])
+    assert W.calmed(np.concatenate([grey, _greys(0.2), peach]), np.array([90.0, 40, 30]), np.array([0, 1, 0]), sides, 1.0, [False, False])[0].tolist() == [0, 1, 2]
+
+
+def test_a_piece_beyond_the_chair_does_not_bring_its_shadow_along():
+    """椅子那头的墙并过来了，那头墙上的影子和它有清楚的边：影子和这头的墙差得再少，也不许跟着并。"""
+    sides = _jumps((0, 1, 50, 0.2), (1, 2, 50, 0.2), (1, 3, 20, 0.2), (2, 3, 40, 0.09))
+    assert _calm([0.60, 0.20, 0.66, 0.55], sides, [90, 40, 20, 9], [0, 1, 0, 0])[0] == [0, 1, 0, 2]
+
+
+def test_edges_are_measured_where_the_two_sides_meet():
+    """渐变切成两片，紧挨着几乎不跳；硬边跳得足；一条分界半段软半段硬，也看得出来。毛茸茸的料自己就有起伏，要扣掉。"""
+    rng = np.random.default_rng(1)
+    lab = np.zeros((120, 400, 3), np.float32)
+    lab[:, :200, 0] = np.linspace(0.45, 0.80, 200)
+    lab[:, 200:, 0] = 0.60
+    lab[:, 300:, 0] = 0.80
+    lab[60:, 300:, 0] = 0.60 + 0.20 * np.clip((np.arange(100) - 0) / 90.0, 0, 1)
+    labels = np.repeat(np.arange(4), 100)[None].repeat(120, 0).astype(np.int32)
+    sides = [{"a": 0, "b": 1, "length": 120.0}, {"a": 2, "b": 3, "length": 120.0}]
+    soft, half = K._pried(labels, [dict(item) for item in sides], lab)
+    color = np.stack([lab[labels == k].mean(axis=0) for k in range(4)])
+    assert soft["jump"] < 0.01 and W.real(soft, color, 1.0) < 0.2 and W.loose(soft, color, 1.0) == 1.0
+    assert 0.3 < W.loose(half, color, 1.0) < 0.7
+    fur = lab.copy()
+    fur[..., 0] += rng.normal(0, 0.03, fur.shape[:2]).astype(np.float32)
+    assert K._pried(labels, [dict(sides[0])], fur)[0]["jump"] < 0.03
+    assert K._pried(np.zeros((30, 40), np.int32), [], lab[:30, :40]) == []
+
+
+def test_soft_neighbours_prefer_one_tone():
+    """脸的两半差得够分两档，可是中间没有边：归进同一档，不然凭空多一条边。"""
+    light, area = np.array([0.80, 0.66]), np.array([10.0, 4.0])
+    assert len(set(W.tones(light, area, [(0, 1, 1.0, False)], 2).tolist())) == 2
+    assert len(set(W.tones(light, area, [(0, 1, 1.0, False, 1.0)], 2).tolist())) == 1
+
+
+def test_a_half_soft_border_counts_only_between_two_things():
+    """一样东西里面，半软的边前面已经整条判过了；两样东西（被拆开的脸）才看有多长一段是软的。"""
+    sides = [{**item, "real": 1.5, "loose": 0.6} for item in _sides((0, 1, 50), (1, 2, 50))]
+    pairs = W._pairs(np.arange(3), sides, np.array([80.0, 120, 80]), np.array([0, 0, 1]))
+    assert [pair[4] for pair in pairs] == [0.0, 0.6]
+    assert W._pairs(np.arange(3), [{**sides[0], "real": 0.25}], np.array([80.0, 120, 80]), np.array([0, 0, 1]))[0][4] == 0.75
+
+
+def _skins(names, colors, area, sides):
+    swatch, notes = W.gather(_lab(*colors), np.array(area, float), np.arange(len(names)), sides, names, 2)
+    return [int(notes["stuffs"][k]) in notes["skins"] for k in swatch]
+
+
+def test_a_face_split_over_two_things_is_still_one_skin():
+    """草稿把一张脸拆给了「脸」和「socialite」：额头那段没有边，下巴那段有。量过分界的，有一段是软的就是同一张脸；没量过的照旧。"""
+    names, colors, area = ["脸", "socialite", "外套"], ["#d1a48a", "#bc886c", "#9fb3c9"], [2000, 1100, 5000]
+    plain = _sides((0, 1, 100), (0, 2, 60), (1, 2, 200))
+    assert _skins(names, colors, area, plain) == [True, False, False]
+    for part, joined in ((0.5, True), (0.1, False)):
+        assert _skins(names, colors, area, [{**item, "real": 1.5, "loose": part if item["b"] == 1 else 0.0} for item in plain]) == [True, joined, False]
+    # 「socialite」还带着脖子上的一大片影子：看亮的那片像不像皮肤，不看平均
+    sides = [{**item, "real": 1.5, "loose": 0.5} for item in _sides((0, 1, 100), (0, 2, 60), (1, 2, 200), (1, 3, 40))]
+    shaded = np.array([(0.71, 0.05, 0.05), (0.63, 0.05, 0.05), (0.76, -0.02, -0.05), (0.52, 0.042, 0.042)])
+    swatch, notes = W.gather(shaded, np.array([2000.0, 1100, 5000, 900]), np.array([0, 1, 2, 1]), sides, names, 2)
+    assert (1100 * 0.63 + 900 * 0.52) / 2000 < 0.71 - W._SURE  # 平均下来已经太暗，不然这一条没有意义
+    assert [int(notes["stuffs"][k]) in notes["skins"] for k in swatch] == [True, True, False, True]
+
+
+def test_body_parts_are_skin_only_when_they_look_like_it():
+    names, area = ["脸", "neckline", "外套"], [2000, 1900, 5000]
+    measured = [{**item, "real": 3.0, "loose": 0.0} for item in _sides((0, 2, 60), (1, 2, 200))]
+    assert _skins(names, ["#c99780", "#c89e85", "#9fb3c9"], area, measured) == [True, True, False]
+    assert _skins(names, ["#c99780", "#e8e4e0", "#9fb3c9"], area, measured) == [True, False, False]  # 白衣服的领口
+    assert _skins(names, ["#c99780", "#c89e85", "#9fb3c9"], area, _sides((0, 2, 60), (1, 2, 200))) == [True, False, False]  # 扁平关着：照旧
+
+
 # ---------- 接进照草稿画 ----------
 
 WIDE, HIGH = 480, 360
@@ -346,6 +470,59 @@ def test_zero_switches_it_off_and_leaves_the_book_out(scene, monkeypatch):
     assert _drawn(scene, sk_tones=0)["svg_text"] == plain
     with pytest.raises(AssertionError):
         _drawn(scene)
+
+
+@pytest.fixture(scope="module")
+def studio():
+    """一面从左到右慢慢变亮的墙，前面一个球，球上的影子边很清楚。"""
+    rng = np.random.default_rng(9)
+    yy, xx = np.mgrid[:HIGH, :WIDE].astype(np.float32)
+    image = np.repeat((70.0 + 150.0 * xx / WIDE)[..., None], 3, axis=2) + (0, 4, 8)
+    ball = ((xx - 240) / 90) ** 2 + ((yy - 180) / 90) ** 2 < 1
+    image[ball], image[ball & (xx + yy > 460)] = (226, 96, 60), (138, 42, 30)
+    photo = np.clip(image + rng.normal(0, 1.5, image.shape), 0, 255).astype(np.uint8)
+    plan = {"w": WIDE, "h": HIGH, "things": [
+        {"name": "墙", "fill": "auto", "kind": "straight", "polys": [[[0, 0], [WIDE, 0], [WIDE, HIGH], [0, HIGH]]]},
+        {"name": "球", "fill": "auto", "kind": "ellipse", "polys": [_ring(240, 180, 90, 90)]}]}
+    out = stage3.extract(srgb_to_oklab(photo.astype(np.float32) / 255.0), [], {"preset": "flat"}, display_size=(WIDE, HIGH), source_rgb=photo)
+    return {**out, "sketch": K.check(plan)}
+
+
+def test_the_wall_becomes_one_flat_color_and_the_shadow_stays(studio):
+    before, after = _drawn(studio, sk_flat=0), _drawn(studio)
+    assert len(_fills(before, "墙")) > 1 == len(_fills(after, "墙")) and len(_fills(after, "球")) == 2
+    light = lambda name: int(name[1:3], 16)
+    assert light(next(iter(_fills(after, "墙")))) > 145  # 用亮的那一边，不是平均
+
+
+def test_the_book_says_whether_light_was_ironed_out(studio):
+    """派墨时要知道是不是扁平（inks.repaint）。"""
+    for flat in (1.0, 0.0):
+        assert stage3._sketched(studio, studio["partition"], parse_params({"preset": "flat", "sketch": 1, "sk_flat": flat}))[1]["book"]["flat"] is (flat > 0)
+
+
+def test_flat_can_be_switched_off(studio, monkeypatch):
+    plain = _drawn(studio, sk_flat=0)["svg_text"]
+
+    def never(*_args, **_more):
+        raise AssertionError("sk_flat=0 不该量分界")
+
+    for name in ("_pried", "_calmed"):
+        monkeypatch.setattr(K, name, never)
+    assert _drawn(studio, sk_flat=0)["svg_text"] == plain
+    with pytest.raises(AssertionError):
+        _drawn(studio)
+
+
+def test_a_zoomed_face_is_drawn_as_boldly_as_the_rest_when_flat():
+    """不扁平时窗口里的轮廓只重画六成，扁平时和全图一样；力度过了 1 不再加。"""
+    assert [round(K.focus_bold({"sk_bold": 1.0, "sk_flat": flat}), 3) for flat in (0.0, 0.5, 1.0, 2.0)] == [0.6, 0.8, 1.0, 1.0]
+    assert K.focus_bold({"sk_bold": 0.0, "sk_flat": 1.0}) == 0.0
+
+
+def test_flat_is_checked_and_belongs_to_the_drawing_layer():
+    assert parse_params({"preset": "flat"})["sk_flat"] == 1.0 and "sk_flat" in stage3.DRAW_KEYS
+    assert parse_params({"preset": "flat", "sk_flat": 9})["sk_flat"] == K.SKETCH_RANGES["sk_flat"][1]
 
 
 def test_photo_colors_are_averaged_when_the_palette_is_off(scene):

@@ -121,6 +121,12 @@ _STAGE3_CONTROLS = [
         "requires": {"sketch": [1], "preset": ["illustration", "flat", "poster"], "photo_detail": [0]},
     },
     {
+        "key": "sk_flat", "label": "扁平", "kind": "range", "step": 0.1,
+        "hint": "天空、墙、脸上慢慢变的明暗抹平成一整块，只留照片里真有边界的影子和亮面，像扁平矢量插画。越大抹得越多，0 关闭。"
+                "再传一张喜欢的扁平插画当参考图，颜色和描线也照它画。",
+        "requires": {"sketch": [1], "preset": ["illustration", "flat", "poster"], "photo_detail": [0]},
+    },
+    {
         "key": "photo_detail", "label": "照片细节档", "kind": "toggle",
         "hint": "保留照片中的更多色面，导出的可编辑色块会更多。勾线平涂使用阶段二笔画，无线平涂仍不描线。",
         "requires": {"preset": ["illustration", "flat"]},

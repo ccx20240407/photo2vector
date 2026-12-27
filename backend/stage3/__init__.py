@@ -656,7 +656,7 @@ def _focus_layers(scene: dict, user: dict, partition: dict, windows: list[dict],
         params.update({"line_width": min(OUTLINE_RANGES["line_width"][1], width), "geometry_mode": "arcs", "gradients": 0,
                        "line_small": max(float(user["line_small"]), focus_layer.LINE_SMALL),
                        "gen_level": redraw.FOCUS * float(user["gen_level"]), "gen_spots": redraw.FOCUS_SPOTS * float(user["gen_spots"]),
-                       "gen_shade": redraw.FOCUS_SPOTS * float(user["gen_shade"]), "sk_bold": sketch.FOCUS_BOLD * float(user["sk_bold"]),
+                       "gen_shade": redraw.FOCUS_SPOTS * float(user["gen_shade"]), "sk_bold": sketch.focus_bold(user),
                        "geo_ease": min(_RANGES["geo_ease"][1], float(user["geo_ease"]) * min(float(item["zoom"]), focus_layer.EASE))})
         if item.get("face"):
             # 放大之后头发、衣服会分出一丝一缕：至少概括到 LEVEL；颜色少了，色味照概括平涂的界限管住（褐色的眉毛不会配成绿的）

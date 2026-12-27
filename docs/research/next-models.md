@@ -54,9 +54,11 @@
 - **照片转卡通**：AnimeGANv3 和 White-box Cartoonization 都写明不许商用，不算开源，没有试。DCT-Net 是 Apache-2.0，但权重在 ModelScope，下不到。
 - **固有色**：compphoto/Intrinsic 只许学术用；MoGe-2 代码是 MIT，权重却非商用。用深度图推算光影也试了：只解释了物体内明暗的 33%，还不如一道简单的渐变（42%），阴影也没有更整齐。
 - **换掉 MobileSAM**：它已经保住 31 个手画物体里的 28–29 个，换谁最多再多两三个。SAM 2.1 tiny、EdgeTAM（都是 Apache-2.0）、Light HQ-SAM、EfficientSAM3 只查了出处，没有跑。
-- **线稿**：当时 Informative Drawings 的权重下不到，TEED 没有提升，先放下了。2026-12-27 拿到权重试过，效果很好，见下一节。
+- **线稿**：当时 Informative Drawings 的权重下不到，TEED 没有提升，先放下了。2026-12-27 拿到权重试过，见下一节。
 
-## 线稿模型（2026-12-27 试用，还没接进流程）
+## 线稿模型（2026-12-27 试用，用户看过后不用）
+
+用户看过对照图后说：线比较碎，要的是扁平矢量插画，没有线也可以。所以这一层不接进流程，改去做「扁平」（见 `sketch/README.md`）。下面是试用时的记录。
 
 ![照片、现在、加上线](next-models-lines.jpg)
 

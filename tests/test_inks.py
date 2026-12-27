@@ -2,6 +2,7 @@
 
 import asyncio
 import io
+import itertools
 import re
 
 import cv2
@@ -219,6 +220,85 @@ def test_windows_give_skin_the_ink_of_the_full_picture():
     for wanted in range(len(inks)):
         around = np.full(part["labels"].shape, (wanted + 1) % len(inks)), full["ink_tone"], {skin: wanted}
         assert set(_inks_at(K.repaint(gathered, part, lab, {"ink_ref": REF}, around), FACE_AT, HAND_AT)) == {inks[wanted]}
+
+
+def test_one_wall_in_two_places_takes_one_ink_when_flat():
+    """扁平：椅背和椅座之间露出来的墙，和外面的墙是同一样东西、同一个色样，派同一种墨；是两样东西的不管。"""
+    _same, gathered, part, lab = _person((0.50, -0.03, -0.08), (0.70, 0.04, 0.05), (0.78, 0.05, 0.05), (0.62, 0.06, 0.06), (0.62, -0.03, -0.08))
+    for flat, table, one in ((True, 0, True), (True, 4, False), (False, 0, False)):
+        designed = {**gathered, "thing": np.array([0, 1, 2, 3, table]), "book": {**gathered["book"], "flat": flat}}
+        out = K.repaint(designed, part, lab, {"ink_ref": REF})
+        wall, corner = _inks_at(out, WALL_AT, TABLE_AT)
+        assert (wall == corner) is one
+
+
+def _bill(pick, own, a, b, edge, bond, area, shares, part):
+    """一种派法的总账。"""
+    used = np.bincount(pick, area, own.shape[1])
+    return own[np.arange(len(own)), pick].sum() + edge[np.arange(len(a)), pick[a], pick[b]].sum() + 0.5 * (bond * (pick[:, None] != pick[None])).sum() \
+        + 2.0 * part * (used * np.log((used + K._PART_LEAST) / (shares + K._PART_LEAST))).sum()
+
+
+def _puzzle(rng, count, kinds):
+    a, b = np.array([(i, j) for i in range(count) for j in range(i + 1, count) if rng.random() < 0.35 or j == i + 1]).T
+    own, area = rng.random((count, kinds)) * 3.0, rng.dirichlet(np.ones(count))
+    edge = rng.random((len(a), 1, 1)) * 4.0 * np.eye(kinds)[None] + rng.random((len(a), kinds, kinds)) * 0.8
+    bond = np.triu(rng.random((count, count)) * (rng.random((count, count)) < 0.2), 1)
+    return own, a, b, edge, bond + bond.T, area, rng.dirichlet(np.ones(kinds))
+
+
+def _found(own, a, b, edge, bond, area, shares, part, odd=None, clear=None, meet=None):
+    return K._search(own, np.zeros_like(own, bool) if odd is None else odd, a, b, edge, edge if meet is None else meet, np.zeros(len(a)) if clear is None else clear,
+                     bond, bond > 0.5, area, shares, part)
+
+
+def test_the_finer_search_finds_the_cheapest_way():
+    """小例子上把所有派法都试一遍对答案；块多时比原来的派法省。"""
+    rng = np.random.default_rng(4)
+    for part in (0.0, 0.4) * 12:
+        own, *rest = _puzzle(rng, 6, 3)
+        every = min(_bill(np.array(way), own, *rest, part) for way in itertools.product(range(3), repeat=6))
+        assert _bill(_found(own, *rest, part), own, *rest, part) == pytest.approx(every, abs=1e-9)
+    saved = []
+    for _ in range(8):
+        own, a, b, edge, bond, area, shares = given = _puzzle(rng, 40, 5)
+        old = K._solve(own, np.zeros_like(own, bool), a, b, edge, edge, np.zeros(len(a)), np.eye(5), bond, bond > 0.5, area, area, shares, 0.4)
+        saved.append(1.0 - _bill(_found(*given, 0.4), *given, 0.4) / _bill(old, *given, 0.4))
+    assert np.mean(saved) > 0.02 and min(saved) > -0.02
+
+
+def test_pieces_of_one_color_move_together():
+    """颜色差不多的几块捆得很紧：每一群一起挑，总账最省的那种墨，不被先动的一两块带偏。"""
+    rng = np.random.default_rng(7)
+    for _ in range(6):
+        herd = np.repeat(np.arange(5), 6)
+        own = rng.random((30, 4)) * 2.0
+        bond = 3.0 * (herd[:, None] == herd[None]) * (1.0 - np.eye(30))
+        nothing = np.zeros(0, np.int64)
+        pick = _found(own, nothing, nothing, np.zeros((0, 4, 4)), bond, np.full(30, 1 / 30), np.full(4, 0.25), 0.0)
+        assert pick.tolist() == np.stack([own[herd == h].sum(axis=0) for h in range(5)]).argmin(axis=1)[herd].tolist()
+
+
+def test_flat_pictures_use_the_finer_search_and_others_never_do(monkeypatch):
+    _same, gathered, part, lab = _person((0.50, -0.03, -0.08), (0.70, 0.04, 0.05), (0.78, 0.05, 0.05), (0.62, 0.06, 0.06), (0.62, -0.03, -0.08))
+
+    def never(*_args, **_more):
+        raise AssertionError("不该走到这里")
+
+    for flat, other in ((True, "_solve"), (False, "_search")):
+        with monkeypatch.context() as patch:
+            patch.setattr(K, other, never)
+            K.repaint({**gathered, "thing": np.arange(5), "book": {**gathered["book"], "flat": flat}}, part, lab, {"ink_ref": REF})
+
+
+def test_clear_borders_are_kept_unless_the_other_ink_is_too_far():
+    """分得清的两块都最像第一种墨：第二种也还像，就让一块换过去；第二种离得太远，宁可同色。"""
+    a, b, meet = np.array([0]), np.array([1]), np.eye(2)[None]
+    rest = (a, b, meet, np.zeros((2, 2)), np.array([0.6, 0.4]), np.full(2, 0.5), 0.0)
+    near, distant = np.array([[0.0, 2.6], [0.1, 2.5]]), np.array([[0.0, 2.6], [0.1, 2.5]])
+    assert _found(near, *rest, clear=np.array([3.0]), meet=meet).tolist() == [0, 1]
+    assert _found(near, *rest, clear=np.array([0.3]), meet=meet).tolist() == [0, 0]  # 看不清的边不加重
+    assert _found(distant, *rest, odd=distant > 2.0, clear=np.array([3.0]), meet=meet).tolist() == [0, 0]
 
 
 def test_one_piece_per_group_changes_nothing():

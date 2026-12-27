@@ -70,6 +70,8 @@ _DEAR, _DEAR_VIVID = 2.5, 0.1  # 皮肤派得不像自己，代价算前者这�
 _HELD = 1e3  # 墨已经定好的，换别的墨的代价
 _FAMILY = 4.0  # 同一样东西的两档明暗派成色相相反的两种墨的代价
 _INSIST, _PRESS, _CLEAR = 10, 1.5, 0.6  # 还撞色的边（分得清的程度过了 _CLEAR）最多再加几次价，每次加原来的这么多倍
+_FIRM = 3.0  # 找得更细的派法（_search）：过了 _CLEAR 的边一律加重这么多倍，不一次次加
+_KICKED, _TURNS, _STEPS = 12, 3, 400  # 轮流顶一顶最大的几块；最多几轮；每次最多换几步（到不了，只是防万一）
 _ROUNDS, _BALANCE, _STARTS = 25, 8, 4  # 一轮轮换到不再变好；配比调几遍；从几个起点各试一次
 
 
@@ -297,11 +299,11 @@ def _ramp(x, low: float, high: float):
 
 def assign(color: np.ndarray, wanted: np.ndarray, area: np.ndarray, saliency: np.ndarray, pairs: np.ndarray, length: np.ndarray,
            apart: np.ndarray, inks: np.ndarray, shares: np.ndarray, hint: np.ndarray | None = None,
-           held: np.ndarray | None = None, unit: np.ndarray | None = None, dear: np.ndarray | None = None) -> np.ndarray:
+           held: np.ndarray | None = None, unit: np.ndarray | None = None, dear: np.ndarray | None = None, deep: bool = False) -> np.ndarray:
     """每块派哪种墨。color：每块在照片上的平均色（OKLab）；wanted：该有的明度（_wanted）；area：占画面多少（和为 1）；pairs：相邻的两块；
     length：共有的边长 ÷ 对角线；apart：是两样东西的把握；hint：[块, 墨] 全图在这块的位置上各种墨占多少（重点区域的窗口才有，
     这时不凑配比：一张脸里本来就只有几种墨）。held：已经定好用第几种墨的块，-1 = 没定。
-    unit：每块属于第几组，一组只派一种墨；dear：哪些块是皮肤，更要像自己。"""
+    unit：每块属于第几组，一组只派一种墨；dear：哪些块是皮肤，更要像自己；deep：找得更细（_search）。"""
     count, kinds = len(area), len(inks)
     if count == 0 or kinds == 1:
         return np.zeros(count, np.int64)
@@ -351,7 +353,8 @@ def assign(color: np.ndarray, wanted: np.ndarray, area: np.ndarray, saliency: np
     bond = bond + bond.T
     close, shares, part = kin > 0.5 * weight[None], shares / shares.sum(), _PART if hint is None else 0.0
     if unit is None:
-        return _solve(own, odd, a, b, edge, meet, clear, far[0], bond, close, weight, area, shares, part)
+        return _search(own, odd, a, b, edge, meet, clear, bond, close, area, shares, part) if deep \
+            else _solve(own, odd, a, b, edge, meet, clear, far[0], bond, close, weight, area, shares, part)
     # ---- 一组只派一种墨：各块的代价加起来，和谁挨着也加起来 ----
     member = np.zeros((int(unit.max()) + 1, count))
     member[unit, np.arange(count)] = 1.0
@@ -366,6 +369,8 @@ def assign(color: np.ndarray, wanted: np.ndarray, area: np.ndarray, saliency: np
     odd = (own - own.min(axis=1, keepdims=True)) / weight[:, None] > _LEEWAY
     close = member @ close @ member.T > 0.5 * np.outer(member.sum(axis=1), member.sum(axis=1))
     edge, meet = (np.einsum("ij,jkl->ikl", joint, item) for item in (edge, meet))
+    if deep:
+        return _search(own, odd, keys[:, 0], keys[:, 1], edge, meet, clear, bond, close, area, shares, part)[unit]
     return _solve(own, odd, keys[:, 0], keys[:, 1], edge, meet, clear, far[0], bond, close, weight, area, shares, part)[unit]
 
 
@@ -452,6 +457,113 @@ def _solve(own, odd, a, b, edge, meet, clear, far, bond, close, weight, area, sh
     return pick
 
 
+def _search(own, odd, a, b, edge, meet, clear, bond, close, area, shares, part) -> np.ndarray:
+    """找得更细的派法，扁平时用：块又大又少，一块块换容易卡住（白的星星和背景都成了白的，谁单独换都更贵）。
+    账和 _solve 一样：自己像不像、和旁边分不分得开、差不多的颜色一不一样、配比。先不管撞色找一遍；再把分得清的边一起加重，整个重找，
+    这一遍里离自己太远的墨不许新用。"""
+    count, kinds = own.shape
+    row, every = np.arange(len(a)), np.arange(count)
+    out: list[list[tuple[int, int, int]]] = [[] for _ in range(count)]  # 每块有哪些边：[(第几条, 对方, 我是不是左边)]
+    for k, (x, y) in enumerate(zip(a.tolist(), b.tolist())):
+        out[x].append((k, y, 1))
+        out[y].append((k, x, 0))
+    tied, order, free = bond[a, b][:, None, None], np.argsort(-area, kind="stable"), np.ones(count, bool)
+    kicked = [np.array([r]) for r in order[:_KICKED]]  # 轮流顶一顶的：最大的几块，和颜色差不多的每一群（一群要一起动才动得了）
+    for r in order:
+        if free[r]:
+            herd = np.flatnonzero(free & (close[r] | (every == r)))
+            free[herd] = False
+            if len(herd) > 1:
+                kicked.append(herd)
+    same = np.eye(kinds, dtype=bool)[None]
+
+    def load(used: np.ndarray) -> np.ndarray:
+        return 2.0 * part * used * np.log((used + _PART_LEAST) / (shares + _PART_LEAST))
+
+    def total(pick: np.ndarray, cost: np.ndarray, edge: np.ndarray) -> float:
+        return float(cost[every, pick].sum() + edge[row, pick[a], pick[b]].sum() + 0.5 * (bond * (pick[:, None] != pick[None])).sum()
+                     + load(np.bincount(pick, area, kinds)).sum())
+
+    def settle(pick: np.ndarray, cost: np.ndarray, edge: np.ndarray, held: np.ndarray | None = None) -> np.ndarray:
+        """哪一步省得最多就先换哪一步：换一块，或者挨着的两块一起换，直到没有可省的。held：这几块不许动。"""
+        pick = pick.copy()
+        price = cost + bond.sum(axis=1)[:, None] - bond @ (pick[:, None] == np.arange(kinds)[None]).astype(np.float64)
+        np.add.at(price, a, edge[row, :, pick[b]])
+        np.add.at(price, b, edge[row, pick[a], :])
+        used = np.bincount(pick, area, kinds)
+
+        def change(r: int, ink: int) -> None:
+            old = int(pick[r])
+            for k, mate, left in out[r]:
+                price[mate] += edge[k, ink] - edge[k, old] if left else edge[k, :, ink] - edge[k, :, old]
+            price[:, old] += bond[:, r]
+            price[:, ink] -= bond[:, r]
+            used[old] -= area[r]
+            used[ink] += area[r]
+            pick[r] = ink
+
+        for _ in range(_STEPS):
+            now = load(used)
+            fill = load(used[None] + area[:, None]) - now[None]  # 这种墨多用这一块、少用这一块，配比的账各差多少
+            leave = load(np.maximum(used[pick] - area, 0.0)[:, None].repeat(kinds, 1))[every, pick] - now[pick]
+            full = price + fill
+            full[every, pick] = price[every, pick] - leave
+            gain = (full[every, pick])[:, None] - full
+            if held is not None:
+                gain[held] = 0.0
+            r, ink = np.unravel_index(int(gain.argmax()), gain.shape)
+            if gain[r, ink] > 1e-9:
+                change(int(r), int(ink))
+                continue
+            if not len(a):
+                break
+            left = full[a] - edge[row, :, pick[b]]
+            right = full[b] - edge[row, pick[a], :]
+            joint = left[:, :, None] + right[:, None, :] + edge
+            joint += tied * (~same * 1.0 - (np.arange(kinds)[None, :, None] != pick[b][:, None, None]) - (np.arange(kinds)[None, None, :] != pick[a][:, None, None]))
+            gain = joint[row, pick[a], pick[b]][:, None, None] - joint
+            if held is not None:
+                gain[np.isin(a, held) | np.isin(b, held)] = 0.0
+            m, i, j = np.unravel_index(int(gain.argmax()), gain.shape)
+            if gain[m, i, j] <= 1e-9:
+                break
+            x, y, was = int(a[m]), int(b[m]), (int(pick[a[m]]), int(pick[b[m]]))
+            before = total(pick, cost, edge)
+            change(x, int(i))
+            change(y, int(j))
+            if total(pick, cost, edge) >= before - 1e-9:  # 两块一起动，配比的账不是简单相加：真省了才算数
+                change(x, was[0])
+                change(y, was[1])
+                break
+        return pick
+
+    def hunt(pick: np.ndarray, cost: np.ndarray, edge: np.ndarray) -> np.ndarray:
+        """把大块、同色的一群轮流顶到别的墨上，旁边的跟着换好，再放开；更省就从那里接着找。"""
+        pick = settle(pick, cost, edge)
+        best = total(pick, cost, edge)
+        for _ in range(_TURNS):
+            again = False
+            for some in kicked:
+                for ink in range(kinds):
+                    if (pick[some] == ink).all() or (cost[some, ink] > 0.5 * _HELD).all():  # 不许用的不用试
+                        continue
+                    trial = pick.copy()
+                    trial[some] = ink
+                    trial = settle(settle(trial, cost, edge, some), cost, edge)
+                    value = total(trial, cost, edge)
+                    if value < best - 1e-9:
+                        pick, best, again = trial, value, True
+            if not again:
+                break
+        return pick
+
+    pick = hunt(own.argmin(axis=1), own, edge)
+    fair = own + _HELD * odd
+    fair[every, pick] = own[every, pick]
+    firm = edge + _FIRM * (clear >= _CLEAR)[:, None, None] * meet
+    return min((hunt(start, fair, firm) for start in (pick, fair.argmin(axis=1))), key=lambda found: total(found, fair, firm))
+
+
 # ====================== 接进绘制层 ======================
 
 
@@ -459,7 +571,8 @@ def repaint(designed: dict, source: dict, lab: np.ndarray, params: dict,
             around: tuple[np.ndarray, tuple[np.ndarray, np.ndarray]] | None = None) -> dict:
     """designed：配好色、整理过的分区；source：配色前的分区（是不是两样东西的把握记在它的边界上）；lab：去纹理的工作图。
     around：重点区域的窗口用——(全图在每个像素上用的是第几种墨，-1 = 不知道；全图的明暗对应；全图皮肤的各个色样派的墨)，同一样东西在窗口内外画得一样。
-    颜色收拢过、画面里有皮肤的（见 swatches.py）派两遍：先一个色样一种墨，只为定下皮肤的，脸、手、腿还是一套；再让别的东西一块一块地挑。
+    颜色收拢过、画面里有皮肤的（见 swatches.py）派两遍：先一个色样一种墨，只为定下皮肤的，脸、手、腿还是一套；再让别的东西一块一块地挑
+    （抹平过柔光的，同一样东西里同一个色样的算一块）。
     返回每块换成参考图的墨、同墨相邻已经并好的分区；ink_tone 是这张图的明暗对应（照片上的明度 → 该有的明度），ink_of 是皮肤的各个色样派的墨。"""
     from skimage.measure import label as label_parts
 
@@ -494,17 +607,21 @@ def repaint(designed: dict, source: dict, lab: np.ndarray, params: dict,
         wanted = np.interp(color[:, 0], *tone)
     given = (color, wanted, area / area.sum(), mean(np.asarray(source["saliency"], np.float32)[old]), pairs,
              length / math.hypot(*labels.shape), np.array([item["apart"] for item in records]), inks, shares, hint)
-    held, ink_of = None, dict(skins[0]) if around is not None and skins else {}
+    held, unit, ink_of = None, None, dict(skins[0]) if around is not None and skins else {}
+    smooth = "own" in designed and bool(designed["book"].get("flat"))  # 抹平过柔光的（见 swatches.py）
     if "own" in designed:
         whole = np.empty(count, np.int64)
         whole[flat] = np.asarray(designed["labels"]).ravel()
         names = np.array([designed["hex"][k] for k in whole])
         skin = np.isin(names, designed["book"]["dear"])
         if around is None and skin.any():
-            first = assign(*given, unit=np.unique(names, return_inverse=True)[1].ravel(), dear=skin)
+            first = assign(*given, unit=np.unique(names, return_inverse=True)[1].ravel(), dear=skin, deep=smooth)
             ink_of = dict(zip(names[skin].tolist(), first[skin].tolist()))
         held = np.array([ink_of.get(name, -1) for name in names.tolist()])
-    pick = assign(*given, held)
+        if smooth:  # 扁平：同一样东西里同一个色样的，隔开了也是一种墨（椅背和椅座之间的墙）
+            whose = np.asarray(designed["thing"])[whole]
+            unit = np.unique([f"{k} {name}" for k, name in zip(whose.tolist(), names.tolist())], return_inverse=True)[1].ravel()
+    pick = assign(*given, held, unit, deep=smooth)
     # 同墨相邻的并成一块；照草稿画的（见 sketch.py）只在同一样东西里并，一样东西还是一个图层
     thing = None if designed.get("thing") is None else np.asarray(designed["thing"])[np.asarray(designed["labels"])]
     final = label_parts(pick[labels] if thing is None else thing * len(inks) + pick[labels], connectivity=1, background=-1) - 1

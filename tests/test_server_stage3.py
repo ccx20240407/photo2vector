@@ -208,5 +208,7 @@ def test_sketch_switch_is_reported_and_falls_back(monkeypatch):
     assert controls["sk_zoom"]["requires"]["sketch"] == [1] and controls["sk_zoom"]["defaults"]["flat"] == 1 and "缺一样模型" in controls["sk_zoom"]["missing"]
     tones = controls["sk_tones"]
     assert tones["kind"] == "range" and tones["requires"]["sketch"] == [1] and tones["defaults"]["flat"] == 2 and (tones["min"], tones["max"], tones["step"]) == (0, 3, 1)
+    flat = controls["sk_flat"]
+    assert flat["kind"] == "range" and flat["requires"]["sketch"] == [1] and flat["defaults"]["flat"] == 1.0 and (flat["min"], flat["max"]) == (0.0, 2.0)
     bold = controls["sk_bold"]
     assert bold["kind"] == "range" and bold["requires"]["sketch"] == [1] and bold["defaults"]["flat"] == 1.0 and (bold["min"], bold["max"]) == (0.0, 2.0)

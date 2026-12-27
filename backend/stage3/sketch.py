@@ -13,7 +13,8 @@ backend/local_sketch.py 用小模型在本地写的、云端模型写的、手�
 3. 叠放（_stack）：后面的盖住前面的，每个像素归最上面的那样东西；挤剩下的细条归旁边。之后外形整条重画成几段长弧和直线
    （sk_bold，见 silhouette.py），里面的块上完色也这样画一遍。
 4. 上色（_pieces、_colors）：shade 的按照片的受光切成亮暗两档（shading.cut），pattern 的里面照原来的分区来，auto 的只留边缘清楚的；颜色从照片里取，
-   草稿写的主色只用来认是哪一种（免得取到背景、影子、反光）。之后颜色收拢（sk_tones，见 swatches.py）：每样东西一个底色加一档影子，
+   草稿写的主色只用来认是哪一种（免得取到背景、影子、反光）。之后抹平柔光（sk_flat）：照片里没有真边界的明暗并成一整块；
+   再颜色收拢（sk_tones，都见 swatches.py）：每样东西一个底色加一档影子，
    皮肤、头发全画面各用一套；同一档又挨着的先并成大块，再重画里面的轮廓。
 
 出来的是一份普通的分区，之后照常照参考图派墨、定轮廓；配色在颜色收拢打开时由 swatches.py 定，关着时照常。"""
@@ -34,9 +35,10 @@ from stage3 import shading, silhouette, swatches
 # sketch 照场景里带的草稿画（scene["sketch"]；没带就照常画）；sk_fit 轮廓往照片的分界上对准的力度（0 不挪，1 全力）；
 # sk_follow 跟边：照片上边缘清楚的地方用照片的边（0 全听草稿的）；sk_zoom 自己找到脸和字、放大了细画（要先提取，见 backend/auto_focus.py）；
 # sk_bold 轮廓重画：外形和里面的块整条重画成几段长弧和直线，零碎的小块不留（0 关闭；见 silhouette.py）；
-# sk_tones 颜色收拢：每样东西几档颜色（1 只有底色，2 底色加一档影子，3 再多一档；0 关闭，颜色跟着照片走；见 swatches.py）
-SKETCH_DEFAULTS = {"sketch": 0, "sk_fit": 1.0, "sk_follow": 1.0, "sk_zoom": 1, "sk_bold": 1.0, "sk_tones": 2}
-SKETCH_RANGES = {"sketch": (0, 1), "sk_fit": (0.0, 1.0), "sk_follow": (0.0, 1.0), "sk_zoom": (0, 1), "sk_bold": (0.0, 2.0), "sk_tones": (0, 3)}
+# sk_tones 颜色收拢：每样东西几档颜色（1 只有底色，2 底色加一档影子，3 再多一档；0 关闭，颜色跟着照片走；见 swatches.py）；
+# sk_flat 扁平：照片里没有真边界的明暗（天空、墙、脸上的柔光）抹平成一整块（0 关闭，越大抹得越多；见 swatches.calmed）
+SKETCH_DEFAULTS = {"sketch": 0, "sk_fit": 1.0, "sk_follow": 1.0, "sk_zoom": 1, "sk_bold": 1.0, "sk_tones": 2, "sk_flat": 1.0}
+SKETCH_RANGES = {"sketch": (0, 1), "sk_fit": (0.0, 1.0), "sk_follow": (0.0, 1.0), "sk_zoom": (0, 1), "sk_bold": (0.0, 2.0), "sk_tones": (0, 3), "sk_flat": (0.0, 2.0)}
 SKETCH_INTS = {"sketch", "sk_zoom", "sk_tones"}
 
 # 照草稿画时别的绘制参数跟着改：草稿的形状已经概括好了，不再概括；同色的两样东西也不并；块大、颜色少，色味一偏就很显眼（同概括平涂）
@@ -92,7 +94,8 @@ _BLEND = 0.05  # 离里外两种颜色的连线不到这么远，就是掺出来
 _HUED, _HUED_WORTH = 0.07, 1.7  # 和旁边色味不同（嘴唇和皮肤；色味除以明度再比）的，分量加到这么多倍：只差明暗的多半是影子
 _MATES, _MATE_WORTH, _MATE_LOUD = 4, 2.5, 0.12  # 花样（条纹、格子、圆点）：颜色、大小差不多的有这么多块，和旁边又差得到 _MATE_LOUD，分量加到这么多倍
 _SEEN = 3.0  # 轮廓重画：边缘证据到这么多，边就是十分清楚的
-FOCUS_BOLD = 0.6  # 放大的窗口里轮廓重画的力度打这么多折：放大就是为了画细
+FOCUS_BOLD = 0.6  # 放大的窗口里轮廓重画的力度打这么多折：放大就是为了画细（扁平开满时不打折，见 focus_bold）
+_PRY = 0.0045  # 量边界是真是软：看两侧多近的地方（长边的倍数）
 HEAVY = 4.0  # 轮廓重画之后分色：大块的颜色更不肯动，见 set_apart
 _HAIR = r"头发|hair|afro|\bwig\b"
 _GRID, _FACE_LIKE = 240, 2.2  # 放大的窗口里认哪样东西是脸：格子的长边；比脸廓大这么多倍的不是脸
@@ -712,7 +715,7 @@ def partition(scene: dict, source: dict, params: dict) -> dict:
     cells, follow = np.asarray(source["labels"]), float(params.get("sk_follow", 1.0))
     evidence = _clearness(cells, lab) if follow > 0 or any(thing["fill"] == "auto" for thing in plan["things"]) else None
     owner = _follow(_stack(shapes, (height, width)), cells, lab, plan, follow, evidence)
-    bold, clear = float(params.get("sk_bold", 0.0)), None
+    bold, clear, flat = float(params.get("sk_bold", 0.0)), None, float(params.get("sk_flat", 0.0))
     if bold > 0 and silhouette.inked(lab):
         bold = 0.0
     if bold > 0:
@@ -733,8 +736,10 @@ def partition(scene: dict, source: dict, params: dict) -> dict:
             whose.append(k)
             kin.append((k, int(groups[part])))
     tones, swatch, notes = int(params.get("sk_tones", 0)), [], {}
+    if flat > 0:  # 扁平：没有真边界的明暗先抹平
+        labels, fill, whose, kin = _calmed(labels, fill, whose, kin, plan, lab, flat)
     if tones > 0:  # 颜色收拢：先认料、分档，挨着的同一档并成大块，再重画轮廓
-        labels, fill, whose, kin, swatch, notes = _gathered(labels, fill, whose, kin, plan, tones, scene.get("book"))
+        labels, fill, whose, kin, swatch, notes = _gathered(labels, fill, whose, kin, plan, tones, scene.get("book"), lab if flat > 0 else None, flat)
     if bold > 0:
         labels = silhouette.inner(labels, np.array(whose), bold, clear, _BIT * labels.size)
         left, labels = np.unique(labels, return_inverse=True)  # 整个被并掉的不留空号
@@ -756,12 +761,65 @@ def partition(scene: dict, source: dict, params: dict) -> dict:
             **(swatches.kept(swatch, notes) if tones > 0 else {})}
 
 
-def _gathered(labels: np.ndarray, fill: list, whose: list, kin: list, plan: dict, tones: int, book: dict | None):
+def focus_bold(params: dict) -> float:
+    """放大的窗口里轮廓重画的力度。"""
+    return (FOCUS_BOLD + (1.0 - FOCUS_BOLD) * min(1.0, float(params.get("sk_flat", 0.0)))) * float(params["sk_bold"])
+
+
+def _pried(labels: np.ndarray, sides: list[dict], lab: np.ndarray) -> list[dict]:
+    """量每条分界在照片上是真是软，记在 sides 里："jump" 紧挨着分界的两侧跳了多少明度（扣掉两片自己里头的起伏）；
+    柔和的渐变隔得远才看得出差别，紧挨着几乎不跳。"jumps" 沿着分界各处的跳，从小到大取九个：额头那段没有真边界、下巴那段有，
+    只看一个数看不出来。"""
+    from scipy.ndimage import median
+
+    height, width = labels.shape
+    r = max(2, int(round(_PRY * max(height, width))))
+    disc = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))
+    light = cv2.GaussianBlur(np.ascontiguousarray(lab[..., 0], np.float32), (0, 0), 0.8)
+    swing = cv2.dilate(light, disc) - cv2.erode(light, disc)
+    count = int(labels.max()) + 1
+    inside, keys, values = np.ones(labels.shape, bool), [], []
+    for at, to in ((np.s_[:, :-1], np.s_[:, 1:]), (np.s_[:-1], np.s_[1:])):
+        a, b = labels[at], labels[to]
+        m = a != b
+        inside[at] &= ~m
+        inside[to] &= ~m
+        keys.append(np.minimum(a[m], b[m]) * count + np.maximum(a[m], b[m]))
+        values.append(np.maximum(swing[at][m], swing[to][m]))
+    deep = cv2.erode(inside.astype(np.uint8), disc) > 0
+    calm = np.nan_to_num(np.asarray(median(swing, np.where(deep, labels, -1), np.arange(count)), np.float64)) if deep.any() else np.zeros(count)
+    calm = np.where(np.bincount(labels[deep].ravel(), minlength=count) > 0, calm, 0.0)
+    keys = np.concatenate(keys)
+    if not len(keys):
+        return sides
+    names, at = np.unique(keys, return_inverse=True)
+    at, values = at.ravel(), np.concatenate(values).astype(np.float64)
+    middle = dict(zip(names.tolist(), np.asarray(median(values, at, np.arange(len(names))), np.float64).tolist()))
+    order = np.lexsort((values, at))
+    ends = np.r_[0, np.cumsum(np.bincount(at))]
+    spread = {name: values[order[ends[k] + (np.arange(1, 10) * (ends[k + 1] - ends[k])) // 10]] for k, name in enumerate(names.tolist())}
+    out = []
+    for item in sides:
+        key, ease = item["a"] * count + item["b"], 0.5 * (calm[item["a"]] + calm[item["b"]])
+        out.append({**item, "jump": max(0.0, middle[key] - ease), "jumps": np.maximum(spread[key] - ease, 0.0)})
+    return out
+
+
+def _calmed(labels: np.ndarray, fill: list, whose: list, kin: list, plan: dict, lab: np.ndarray, amount: float):
+    """抹平柔光（见 swatches.calmed）。返回并好的 (labels, fill, whose, kin)。"""
+    area = np.bincount(labels.ravel(), minlength=len(fill)).astype(np.float64)
+    into, color, lead = swatches.calmed(np.array(fill), area, np.array(whose), _pried(labels, _boundaries(labels, np.array(whose)), lab), amount, [item["kind"] == "fixed" for item in plan["things"]])
+    return into[labels], list(color), [whose[i] for i in lead], [kin[i] for i in lead]
+
+
+def _gathered(labels: np.ndarray, fill: list, whose: list, kin: list, plan: dict, tones: int, book: dict | None, lab: np.ndarray | None = None, flat: float = 0.0):
     """认料、分档、并块（见 swatches.py）。返回并好的 (labels, fill, whose, kin, 每片用第几个色样, 色样的账)。"""
     names = [thing["name"] for thing in plan["things"]]
     area = np.bincount(labels.ravel(), minlength=len(fill)).astype(np.float64)
     color, thing = np.array(fill), np.array(whose)
     sides = _boundaries(labels, thing, [sorted(set(kin)).index(item) for item in kin])
+    if lab is not None:
+        sides = [{**item, "real": swatches.real(item, color, flat), "loose": swatches.loose(item, color, flat)} for item in _pried(labels, sides, lab)]
     swatch, notes = swatches.gather(color, area, thing, sides, names, tones, book, [item.get("of") for item in plan["things"]], [item["kind"] == "fixed" for item in plan["things"]])
     into = swatches.joined(swatch, thing, sides)
     size = np.bincount(into, area)

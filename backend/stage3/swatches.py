@@ -1,8 +1,10 @@
-"""颜色收拢（S-12，绘制层，研究分支，照草稿画时用）：每样东西一个底色加一档影子，皮肤全画面共用一套。
+"""颜色收拢（S-12，绘制层，研究分支，照草稿画时用）：每样东西一个底色加一档影子，皮肤全画面共用一套。先把柔光抹平（S-13）。
 
 外形已经概括成大块了，颜色还跟着照片走：一条腿上四五种肤色，脸一套、手一套。画插画的人不这样：先认这是什么料，每种料调一个
-底色、一档影子，画到哪里都用这一套。这里照这个次序来，全部只看每一片的颜色、大小和谁挨着谁，不碰像素：
+底色、一档影子，画到哪里都用这一套。这里照这个次序来，全部只看每一片的颜色、大小、谁挨着谁和分界有多硬，不碰像素：
 
+0. 抹平柔光（calmed，sk_flat）：扁平插画的影子都有一条清楚的边。天空、墙、脸颊上慢慢变的明暗没有边，照片上切成两片，那条边是凭空
+   画出来的：并成一整块，用受光那一面的颜色。分界是真是软，量紧挨着它的两侧跳了多少（sketch._pried）。
 1. 认料（stuffs）：一样东西里只差受光的几片是同一种料；口袋、花样、别的颜色各是各的料。各处的皮肤，色味和受光面的深浅差不多的
    合成同一种料，肤色明显不同的几个人各是各的；头发也这样。
 2. 分档（tones）：一种料的各片按明度分成几档。大片照自己的明度归；挨着的两片照片上分得清，就尽量不归进同一档（两条腿不会并成一块），
@@ -32,9 +34,18 @@ _SKIN = re.compile(r"皮肤|肤色|手臂|胳膊|脖子|耳朵|(?<!鬼)脸$|(?<!
 _HAIR = re.compile(r"头发|发型|辫子|刘海|胡子|胡须|眉毛|\b(?:hair|hairstyle|haircut|afro|wig|beard|mustache|moustache|eyebrows?)\b", re.I)
 _SAME_TINT, _SAME_LIGHT = 0.08, 0.15  # 两处皮肤（两处头发）算同一种料：色味、受光面的明度差不到这么多
 _NECK = (0.028, 0.25, 0.15)  # 没认出来的皮肤（脖子、耳朵）：色味和皮肤差不到这么多、不到皮肤的这么多倍大、又有这么多的边挨着皮肤
+_SEAM = 0.08  # 和皮肤之间有一段没有真边界（量过才知道）：这一段占到自己周长的这么多就算，不论大小
+_BODY = re.compile(r"\b(?:necklines?|shoulders?|chests?|collarbones?|elbows?|knees?|wrists?|fingers?|thumbs?|cheeks?|chins?|foreheads?|bell(?:y|ies))$", re.I)  # 说的是身上的部位，可能露着也可能穿着：颜色像皮肤的才是
 _CLOTH = re.compile(r"衣|裤|裙|帽|鞋|袜|配饰|领|\b(?:shirt|jacket|coat|dress|sweater|cardigan|suit|robe|scarf|hat|cap|glove|sock|stocking|tights)s?\b", re.I)
 _MAIN, _WARM = 0.15, 0.03  # 一样叫皮肤的东西里，占到前者的料才可能是皮肤；a、b 都是正的、色味到后者算暖色
 _LIT = 0.7  # 受光面的明度：按面积排，这个位置上的
+# ---- 抹平柔光 ----
+_HARD, _JUMP = 0.30, 0.04  # 真边界：紧挨着分界跳的，占两片整体差的前者以上，又至少有后者这么多明度。样张里柔和的渐变在 0.2 以下，真边界在 0.4 以上
+_PLAINLY = 0.06  # 紧挨着就跳了这么多的，一眼看得见，不论两边整体差多少（狼的眼白和深色的毛，毛茸茸的边）
+_MORE = 0.6  # 力度的这个次方乘在上面几个门槛上
+_SURELY = 3.0  # 真边界最多按门槛的这么多倍算；不是同一种料的，也算这么多
+_ACROSS = (0.12, 0.02)  # 被别的东西整个隔断的两片，明度、色味差不到这么多就是一片
+_SIDE = 0.7  # 并起来的一片用哪里的颜色：按明度从暗到亮、面积数到这里的（受光的那一面，不取平均，平均了发灰）
 # ---- 分档 ----
 _FLAT, _LOUD = 0.045, 0.12  # 一种料里明度的散布不到前者，也没有哪一片离底色到后者这么远（脚下、车底的影子）：一个底色就够
 _ROUGH, _STARK, _EXTRA = 0.055, 0.14, 1  # 分到最多的档数，明度的散布还有前者这么多，或者有一片离得太远：多给 _EXTRA 档。只许一档时看后者：黑白相间的鞋不能平均成灰
@@ -43,6 +54,7 @@ _SEEN, _SURE = 0.03, 0.10  # 明度差不到前者的本来就看不出是两片
 _UNSEEN, _HELD, _SCATTERED = 0.05, 0.4, 0.6  # 小片和旁边差不到第一个，又有第二个这么多的边挨着它，就是看不出边；一样东西最大的一片不到整样的第三个，就是只剩零碎
 _TOUCH = 0.35  # 挨着的是两样东西（手搭在脸上）：明度一样也要分开，分量按这么清楚算
 _TURNED = 4.0  # 明暗颠倒，代价是归进同一档的这么多倍
+_MELT = 1.5  # 软的分界归进了两档，代价是归进同一档的这么多倍
 _CUTS = 20  # 从哪里切：最多试这么多个位置
 # ---- 并色 ----
 SPARE = 1  # 先并到比上限少这么多种，留给分色
@@ -149,25 +161,113 @@ def stuffs(color: np.ndarray, area: np.ndarray, thing: np.ndarray, names: list[s
     return stuff, skins
 
 
+def real(side: dict, color: np.ndarray, amount: float) -> float:
+    """这条分界是不是真边界，到 1 算是：紧挨着分界跳的，占两片整体差的多少，又跳了多少；跳得一眼就看得见的，不论占多少。"""
+    return float(_firm(np.array([side["jump"]]), side, color, amount)[0])
+
+
+def loose(side: dict, color: np.ndarray, amount: float) -> float:
+    """这条分界有多长一段不是真边界（0 到 1）。"""
+    return float((_firm(side["jumps"], side, color, amount) < 1.0).mean())
+
+
+def _firm(jump: np.ndarray, side: dict, color: np.ndarray, amount: float) -> np.ndarray:
+    step = np.asarray(color[side["a"]], np.float64) - np.asarray(color[side["b"]], np.float64)
+    whole = max(math.hypot(step[0], 2.0 * math.hypot(step[1], step[2])), 0.03)
+    return np.maximum(np.minimum(jump / whole / _HARD, jump / _JUMP), jump / _PLAINLY) / max(amount, 1e-6) ** _MORE
+
+
+def _side(color: np.ndarray, area: np.ndarray) -> np.ndarray:
+    """几片并起来用什么颜色：受光那一面的。"""
+    order = np.argsort(color[:, 0], kind="stable")
+    return color[order[min(np.searchsorted(np.cumsum(area[order]), _SIDE * area.sum()), len(order) - 1)]]
+
+
+def calmed(color: np.ndarray, area: np.ndarray, thing: np.ndarray, sides: list[dict], amount: float, exact: list[bool]) -> tuple[np.ndarray, np.ndarray, list[int]]:
+    """抹平柔光：扁平插画只画真有边界的明暗。一样东西里同一种料的两片，中间没有真边界的并成一片，从最软的并起；
+    并起来的两组之间主要是真边界的不许并，哪怕都和第三片是软的（两条腿都和胳膊是软的，腿和腿之间却有清楚的边）。
+    sides 里要有 "jump"（sketch._pried）；exact：哪几样是量准的五官，不动。返回 (每一片的新编号, 新的每一片的颜色, 各由哪一片领头)。"""
+    link: dict[tuple[int, int], list[float]] = {}
+    for item in sides:
+        a, b = item["a"], item["b"]
+        if thing[a] != thing[b]:
+            continue
+        big, small = (a, b) if area[a] >= area[b] else (b, a)
+        same = not exact[thing[a]] and alike(color[big], color[small], True)
+        link[min(a, b), max(a, b)] = [item["length"], min(real(item, color, amount), _SURELY) if same else _SURELY]
+    root = np.arange(len(area))
+    while link:
+        (a, b), (_length, firm) = min(link.items(), key=lambda item: (item[1][1], -item[1][0], item[0]))
+        if firm >= 1.0:
+            break
+        root[root == b] = a
+        del link[a, b]
+        for pair in [pair for pair in link if b in pair]:
+            length, firm = link.pop(pair)
+            other = pair[0] if pair[1] == b else pair[1]
+            key = (min(a, other), max(a, other))
+            had = link.get(key, [0.0, 0.0])
+            link[key] = [had[0] + length, (had[0] * had[1] + length * firm) / (had[0] + length)]
+    # 被别的东西整个隔断的（杯子两边的桌面、椅背和椅座之间的墙）看不到分界，差得不多就也是一片
+    met = {tuple(sorted((int(root[item["a"]]), int(root[item["b"]])))) for item in sides}
+    isle = np.arange(len(area))
+    for item in sides:
+        if thing[item["a"]] == thing[item["b"]]:
+            isle[isle == isle[item["b"]]] = isle[item["a"]]
+    size = np.bincount(root, area, len(root))
+    tops = sorted(np.unique(root).tolist(), key=lambda r: (-size[r], r))
+    tone = {r: _side(color[root == r], area[root == r]) for r in tops}
+    for j, r in enumerate(tops):
+        for s in tops[:j]:
+            if root[s] == s and thing[r] == thing[s] and not exact[thing[r]] and isle[r] != isle[s] and (min(r, s), max(r, s)) not in met \
+                    and abs(tone[r][0] - tone[s][0]) < _ACROSS[0] * min(amount, 1.0) and np.hypot(*(tint(tone[r]) - tint(tone[s]))) < _ACROSS[1]:
+                root[root == r] = s
+                met |= {tuple(sorted((s, y if x == r else x))) for x, y in met if r in (x, y)}  # 和它有清楚的边的，也不许再并进来
+                break
+    into = np.unique(root, return_inverse=True)[1]
+    out, lead = [], []
+    for k in range(int(into.max()) + 1):
+        own = np.flatnonzero(into == k)
+        out.append(_side(color[own], area[own]))
+        lead.append(int(own[area[own].argmax()]))
+    return into, np.array(out), lead
+
+
 def _necks(stuff, skins, color, area, thing, sides, around, names) -> None:
-    """没认出来的一小块皮肤（脖子）：挨着皮肤、颜色又几乎一样的，算皮肤。改 stuff。"""
+    """没认出来的皮肤：一小块（脖子）挨着皮肤、颜色又几乎一样的；或者和皮肤之间有一段没有真边界、颜色也像皮肤的（草稿把一张脸拆给了
+    脸、整个人和背景），不论大小；或者名字说的是身上的部位（领口、肩膀）、颜色也像皮肤的（也要量过分界，即扁平打开时）。改 stuff。"""
     tinge, share, held = _NECK
+    if skins and any("real" in item for item in sides):
+        known = {skin: tint(np.average(color[stuff == skin], axis=0, weights=area[stuff == skin])) for skin in sorted(skins)}
+        for s in np.unique(stuff).tolist():
+            own = stuff == s
+            if s not in skins and all(_BODY.search(names[k]) for k in np.unique(thing[own]).tolist()):
+                gap = {skin: float(np.hypot(*(tint(np.average(color[own], axis=0, weights=area[own])) - tinted))) for skin, tinted in known.items()}
+                skin = min(gap, key=gap.get)
+                if gap[skin] <= tinge:
+                    stuff[own] = skin
     size, touch = np.bincount(stuff, area), {}
     for item in sides:
         for i, j in ((item["a"], item["b"]), (item["b"], item["a"])):
             if stuff[j] in skins and stuff[i] not in skins:
-                touch[int(stuff[i]), int(stuff[j])] = touch.get((int(stuff[i]), int(stuff[j])), 0.0) + item["length"]
-    for (s, skin), length in sorted(touch.items(), key=lambda item: (-item[1], item[0])):
+                length, soft = touch.get((int(stuff[i]), int(stuff[j])), (0.0, 0.0))
+                touch[int(stuff[i]), int(stuff[j])] = length + item["length"], soft + item["length"] * item.get("loose", 0.0)
+    for (s, skin), (length, soft) in sorted(touch.items(), key=lambda item: (-item[1][0], item[0])):
         own, there = stuff == s, stuff == skin
-        if not own.any() or size[s] > share * size[skin] or length < held * around[own].sum() or any(hairy(names[k]) or _CLOTH.search(names[k]) for k in np.unique(thing[own]).tolist()):
+        if not own.any() or any(hairy(names[k]) or _CLOTH.search(names[k]) for k in np.unique(thing[own]).tolist()):
+            continue
+        edge = max(around[own].sum(), 1.0)
+        if soft < _SEAM * edge and (size[s] > share * size[skin] or length < held * edge):  # 有一段没有真边界的，不论大小
             continue
         mine, other = (np.average(color[here], axis=0, weights=area[here]) for here in (own, there))
-        if np.hypot(*(tint(mine) - tint(other))) <= tinge and color[there, 0].min() - _SURE < mine[0] < color[there, 0].max() + _SURE:
+        light = color[own, 0][area[own].argmax()] if soft > 0 else mine[0]  # 量过分界的看最大的那片：连着自己的影子一平均就太暗了
+        if np.hypot(*(tint(mine) - tint(other))) <= tinge and color[there, 0].min() - _SURE < light < color[there, 0].max() + _SURE:
             stuff[own] = skin
 
 
-def tones(light: np.ndarray, area: np.ndarray, pairs: list[tuple[int, int, float, bool]], most: int, fixed: np.ndarray | None = None, extra: int = _EXTRA) -> np.ndarray:
-    """一种料的各片各是第几档（0 最暗）。pairs：挨着的两片（甲, 乙, 分界占小的那片周长的多少, 是不是两样东西）。
+def tones(light: np.ndarray, area: np.ndarray, pairs: list[tuple], most: int, fixed: np.ndarray | None = None, extra: int = _EXTRA) -> np.ndarray:
+    """一种料的各片各是第几档（0 最暗）。pairs：挨着的两片（甲, 乙, 分界占小的那片周长的多少, 是不是两样东西[, 分界有多软，0 到 1]）。
+    软的分界（照片里没有真边界）尽量归进同一档：扁平画不出渐变，归进两档就凭空多一条边。
     fixed：每一档的明度已经定好（窗口用全图的色样），只管归进哪一档。"""
     count = len(light)
     share = area / area.sum()
@@ -176,6 +276,8 @@ def tones(light: np.ndarray, area: np.ndarray, pairs: list[tuple[int, int, float
     seen = np.abs(gap) >= _SEEN
     sure = np.array([pair[2] for pair in pairs]) * np.maximum(np.where(seen, np.minimum(np.abs(gap) / _SURE, 1.0), 0.0), [_TOUCH * pair[3] for pair in pairs])
     small = np.minimum(share[a], share[b]) * _PART**2 if len(pairs) else np.zeros(0)
+    soft = np.array([pair[4] if len(pair) > 4 else 0.0 for pair in pairs])
+    sure = sure * (1.0 - soft)
 
     def cost(level: np.ndarray, kinds: int) -> float:
         if fixed is None:
@@ -184,7 +286,7 @@ def tones(light: np.ndarray, area: np.ndarray, pairs: list[tuple[int, int, float
         else:
             middle = fixed
         step = level[a] - level[b]
-        return float((share * (light - middle[level]) ** 2).sum() + (small * sure * (step == 0)).sum() + _TURNED * (small * seen * (step * gap < 0)).sum())
+        return float((share * (light - middle[level]) ** 2).sum() + (small * sure * (step == 0)).sum() + _MELT * (small * soft * (step != 0)).sum() + _TURNED * (small * seen * (step * gap < 0)).sum())
 
     def rough(level: np.ndarray, limit: float, loud: bool = True) -> bool:
         """这样分还不够：明度散得开，或者（loud）有一片（车底的影子）离自己那一档太远。"""
@@ -218,7 +320,7 @@ def tones(light: np.ndarray, area: np.ndarray, pairs: list[tuple[int, int, float
     order = np.sort(np.unique(light))
     middles = 0.5 * (order[1:] + order[:-1])
     middles = np.sort(middles[np.argsort(-(order[1:] - order[:-1]), kind="stable")[:_CUTS]])
-    now, cuts = math.inf, [(m,) for m in middles.tolist()]
+    now, cuts = cost(best, 1) if soft.any() else math.inf, [(m,) for m in middles.tolist()]  # 中间没有真边界的，一档要是更省就一档
     for kinds in range(2, min(most + extra, len(order)) + 1):
         if kinds > most and not (rough(best, _ROUGH) if most > 1 else rough(best, _STARK, False)):
             break
@@ -234,15 +336,16 @@ def tones(light: np.ndarray, area: np.ndarray, pairs: list[tuple[int, int, float
     return best
 
 
-def _pairs(member: np.ndarray, sides: list[dict], around: np.ndarray, thing: np.ndarray) -> list[tuple[int, int, float, bool]]:
+def _pairs(member: np.ndarray, sides: list[dict], around: np.ndarray, thing: np.ndarray) -> list[tuple[int, int, float, bool, float]]:
+    """一种料里挨着的各对（tones 要的那样）。两样东西还是一种料的只有皮肤、头发：一张脸被草稿拆成了两样，分界只有一段是软的也算软。"""
     place = {int(i): k for k, i in enumerate(member)}
-    return [(place[a], place[b], min(1.0, 2.0 * item["length"] / max(min(around[a], around[b]), 1.0)), bool(thing[a] != thing[b]))
+    return [(place[a], place[b], min(1.0, 2.0 * item["length"] / max(min(around[a], around[b]), 1.0)), bool(thing[a] != thing[b]), max(0.0, 1.0 - item.get("real", 1.0), item.get("loose", 0.0) if thing[a] != thing[b] else 0.0))
             for item in sides if (a := item["a"]) in place and (b := item["b"]) in place]
 
 
 def gather(color: np.ndarray, area: np.ndarray, thing: np.ndarray, sides: list[dict], names: list[str], most: int,
            book: dict | None = None, origin: list[int | None] | None = None, exact: list[bool] | None = None) -> tuple[np.ndarray, dict]:
-    """（每一片用第几个色样，{"stuffs": 每个色样是第几种料, "skins": 哪几种料是皮肤, "lent": {用全图色样的: 全图的第几个}}）。
+    """（每一片用第几个色样，{"stuffs": 每个色样是第几种料, "skins": 哪几种料是皮肤, "lent": {用全图色样的: 全图的第几个}, "flat": 有没有抹平过柔光}）。
     sides：谁挨着谁（sketch._boundaries）。book：全图定好的色样本；origin：窗口里每样东西是全图的第几样；exact：哪几样是已经量准的五官。"""
     color, area, thing = np.asarray(color, np.float64), np.asarray(area, np.float64), np.asarray(thing)
     stuff, skins = stuffs(color, area, thing, names)
@@ -274,7 +377,7 @@ def gather(color: np.ndarray, area: np.ndarray, thing: np.ndarray, sides: list[d
                 reach[i] = item["length"], j
     for i in sorted(reach, key=lambda i: (-area[i], i)):
         swatch[i] = swatch[reach[i][1]]
-    return swatch, {"stuffs": np.array(kinds, np.int64), "skins": skins, "lent": borrowed}
+    return swatch, {"stuffs": np.array(kinds, np.int64), "skins": skins, "lent": borrowed, "flat": any("real" in item for item in sides)}
 
 
 def _borrow(s, member, known_as, color, area, thing, sides, around, book, origin, swatch, kinds, borrowed) -> np.ndarray:
@@ -309,7 +412,8 @@ def noted(source: dict, designed: dict, board: dict) -> dict:
         own = own[np.argsort(color[own, 0], kind="stable")]
         out.append({"skin": s in source["book"]["skins"], "things": set(thing[np.isin(swatch, own)].tolist()), "color": color[own[size[own].argmax()]],
                     "light": color[own, 0], "swatches": own.tolist()})
-    return {"stuffs": out, "fill": np.asarray(designed["fill"], np.float64), "hex": list(designed["hex"]), "dear": [designed["hex"][k] for k in famed(source, board)]}
+    return {"stuffs": out, "fill": np.asarray(designed["fill"], np.float64), "hex": list(designed["hex"]), "dear": [designed["hex"][k] for k in famed(source, board)],
+            "flat": bool(source["book"].get("flat"))}
 
 
 def kept(swatch, notes: dict) -> dict:
