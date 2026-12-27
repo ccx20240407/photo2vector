@@ -241,3 +241,51 @@ def test_hole_inside_upper_shapes_is_not_painted_when_the_outline_is_tucked():
     drawn = drawn_labels(shapes, labels.shape, (220, 160))
     assert not ((labels == 4) & (drawn == 1)).any()
     assert (drawn == labels).mean() > 0.98
+
+
+def _neck_in_a_collar():
+    """外套（1）围着脖子（2）和领口里的黑衣服（3），上面是脸（4）：脖子四周都压着更高的层，只有朝黑衣服的一面露着。"""
+    labels = np.zeros((160, 200), np.int32)
+    labels[50:, 20:180] = 1
+    turn = np.linspace(0, 2 * np.pi, 120, endpoint=False)
+    wavy = 1 + 0.22 * np.sin(7 * turn)  # 花边的领口：绕着它走要很多笔
+    cv2.fillPoly(labels, [np.stack([100 + 30 * wavy * np.cos(turn), 116 + 34 * wavy * np.sin(turn)], axis=1).round().astype(np.int32)], 3)
+    labels[60:98, 76:125] = 2
+    cv2.ellipse(labels, (100, 40), (34, 30), 0, 0, 360, 4, -1)
+    return labels
+
+
+COLLAR = ["#a0c0e0", "#203040", "#d0a090", "#101010", "#e0b0a0"]
+
+
+def _collar_shapes(labels):
+    part = {**_partition(labels, COLLAR), "thing": np.array([0, 3, 2, 1, 4])}  # 从最远到最近：墙、黑衣服、脖子、外套、脸
+    return A.build_shapes(part, 2.0, (200, 160))[0]
+
+
+def test_the_only_open_side_of_a_shape_may_lie_in_a_hole(monkeypatch):
+    """脖子不许盖住领口里的黑衣服，自己也不许空着：叠完露出来的每一块都是它自己。"""
+    labels = _neck_in_a_collar()
+    want = np.array([ps._hex_rgb(color) for color in COLLAR])[labels]
+    edge = np.zeros(labels.shape, np.uint8)
+    edge[:, 1:] |= labels[:, 1:] != labels[:, :-1]
+    edge[1:] |= labels[1:] != labels[:-1]
+    deep = cv2.distanceTransform(1 - edge, cv2.DIST_L2, 5) > 5
+    wrong = lambda shapes: int(((_render(shapes, (200, 160)) != want).any(axis=2) & deep).sum())
+    assert wrong(_collar_shapes(labels)) == 0
+    monkeypatch.setattr(A, "_mend", lambda *_args: 0)
+    assert wrong(_collar_shapes(labels)) > 500  # 不核对的话，黑衣服整块被盖住
+
+
+def test_mending_touches_nothing_when_nothing_is_wrong():
+    labels = _neck_in_a_collar()
+    shapes = _collar_shapes(labels)
+    before = [dict(shape) for shape in shapes]
+    pm = A.planar_map(labels)
+    fitted = [A.fit_arc(arc, 2.0, (1.0, 1.0), {**A.ARC_DEFAULTS, **A.REG_DEFAULTS}) for arc in pm["arcs"]]
+    assert A._mend(shapes, pm, labels, fitted, (1.0, 1.0)) == 0 and shapes == before
+    # 故意把黑衣服画没了：露出后面的墙，补回来
+    bib = next(shape for shape in shapes if shape["region"] == 3)
+    bib["commands"] = [{"op": "M", "p": [0, 0]}, {"op": "L", "p": [1, 0]}, {"op": "L", "p": [0, 1]}, {"op": "Z"}]
+    A._mend(shapes, pm, labels, fitted, (1.0, 1.0))
+    assert (_render(shapes, (200, 160))[130, 100] == ps._hex_rgb(COLLAR[3])).all()

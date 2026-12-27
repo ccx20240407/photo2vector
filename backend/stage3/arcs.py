@@ -438,6 +438,10 @@ def cycle_commands(cycle, fitted: list[dict]) -> list[dict]:
 
 # ---------- 色块 ----------
 
+# 叠完核对（见 _mend）：离分界这么远（长边 1024 时的像素）还露着别人的颜色，或者除开边上 _MEND_RIM 像素之后有 _MEND_SHARE 都是别人的，就是盖错了；
+# 不到 _MEND_LEAST 像素的不管
+_MEND_DEEP, _MEND_RIM, _MEND_SHARE, _MEND_LEAST = 14.0, 2.0, 0.6, 12
+
 
 def build_shapes(partition: dict, shape_fit_tol: float, display_size: tuple[int, int], options: dict | None = None):
     opts = {**ARC_DEFAULTS, **REG_DEFAULTS, **(options or {})}
@@ -545,6 +549,9 @@ def build_shapes(partition: dict, shape_fit_tol: float, display_size: tuple[int,
             }
         )
         anchor_total += len(anchors)
+    if opts["arc_hidden"] == "simplify" and below is None and partition.get("thing") is not None:
+        # 照草稿画时叠放的次序是草稿说的，远处的东西常常整个露在近处的东西中间，下面这种绕错才会碰上
+        anchor_total += _mend(shapes, pm, labels, fitted, scale)
     ground = _ground_color(comps)
     stats = {
         "shape_count": {
@@ -557,6 +564,58 @@ def build_shapes(partition: dict, shape_fit_tol: float, display_size: tuple[int,
     if reg_info is not None:
         arc_data["primitives"] = reg_info
     return shapes, ground, stats, arc_data
+
+
+def _mend(shapes: list[dict], pm: dict, labels: np.ndarray, fitted: list[dict], scale: tuple[float, float]) -> int:
+    """叠完核对一遍：每个区域的里面露出来的应当是它自己。隐藏段绕来绕去，偶尔会绕错：唯一露出来的边在洞里的
+    （脖子对着领口里的黑衣服，四周都压着外套），按奇偶规则会把洞里的东西盖住，自己反而空着。
+    盖错的那一块改按自己的轮廓画，不再垫到上层底下。没有盖错就什么也不动。返回锚点数的变化。"""
+    from stage3.paperstack import _polygons
+
+    edge = np.zeros(labels.shape, np.uint8)
+    edge[:, 1:] |= labels[:, 1:] != labels[:, :-1]
+    edge[1:] |= labels[1:] != labels[:-1]
+    far = cv2.distanceTransform(1 - edge, cv2.DIST_L2, 5)
+    # 轮廓抹圆本来就会差几个像素：要么错在很里面，要么一大半都错了，才算
+    deep, solid = far > _MEND_DEEP * max(labels.shape) / 1024.0, far > _MEND_RIM
+    whole = np.bincount(labels[solid], minlength=int(labels.max()) + 1)
+    order = sorted(shapes, key=lambda shape: shape["z"])
+    rank = {shape["region"]: k for k, shape in enumerate(order)}
+    drawn: dict[int, list[np.ndarray]] = {}
+    changed, done = 0, set()
+    for _again in range(3):
+        top = np.full(labels.shape, -1, np.int32)
+        for shape in order:
+            if shape["region"] not in drawn:
+                drawn[shape["region"]] = [np.round((np.asarray(poly, np.float64) / scale - 0.5) * 16).astype(np.int32).reshape(-1, 1, 2)
+                                          for poly in _polygons(shape["commands"], 1.0) if len(poly) >= 3]
+            if drawn[shape["region"]]:
+                cv2.fillPoly(top, drawn[shape["region"]], int(shape["region"]), cv2.LINE_8, 4)
+        wrong = solid & (top != labels)
+        if np.count_nonzero(wrong) < _MEND_LEAST:
+            break
+        pairs, at, count = np.unique(np.stack([top[wrong], labels[wrong]]), axis=1, return_inverse=True, return_counts=True)
+        inner = np.bincount(at.ravel(), deep[wrong], len(count))
+        blame = set()
+        for (seen, own), n, core in zip(pairs.T.tolist(), count.tolist(), inner.tolist()):
+            if own in rank and (core >= _MEND_LEAST or n >= max(_MEND_LEAST, _MEND_SHARE * whole[own])):
+                # 在上面的盖住了别人；在下面的露了出来，是该在这里的那一块空着
+                blame.add(seen if seen in rank and rank[seen] > rank[own] else own)
+        blame -= done
+        if not blame:
+            break
+        for region in blame:
+            shape = order[rank[region]]
+            inside = np.zeros(int(labels.max()) + 1, bool)
+            inside[region] = True
+            commands = [command for cycle in sorted(outline_cycles(pm, inside), key=lambda cycle: cycle_area(pm, cycle))
+                        for command in cycle_commands(cycle, fitted)]
+            anchors = _anchors(commands)
+            changed += len(anchors) - len(shape["anchors"])
+            shape.update(commands=_round(commands), anchors=anchors)
+            drawn.pop(region, None)
+        done |= blame
+    return changed
 
 
 def _borders_own(pm: dict, cycle, own: np.ndarray) -> bool:

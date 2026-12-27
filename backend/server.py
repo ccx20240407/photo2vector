@@ -109,6 +109,12 @@ _STAGE3_CONTROLS = [
         "requires": {"sketch": [1], "preset": ["illustration", "flat", "poster"], "photo_detail": [0]},
     },
     {
+        "key": "sk_bold", "label": "轮廓重画", "kind": "range", "step": 0.1,
+        "hint": "每样东西的外形整条重画成几段长弧和直线，圆的画圆，像剪纸；里面零碎的小块并掉，条纹、格子留着。"
+                "越大越概括，0 关闭，边跟着照片走。原图本身就是线稿的不重画。",
+        "requires": {"sketch": [1], "preset": ["illustration", "flat", "poster"], "photo_detail": [0]},
+    },
+    {
         "key": "photo_detail", "label": "照片细节档", "kind": "toggle",
         "hint": "保留照片中的更多色面，导出的可编辑色块会更多。勾线平涂使用阶段二笔画，无线平涂仍不描线。",
         "requires": {"preset": ["illustration", "flat"]},

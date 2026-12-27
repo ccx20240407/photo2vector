@@ -10,7 +10,8 @@ backend/local_sketch.py 用小模型在本地写的、云端模型写的、手�
 2. 对准（_fit）：草稿的坐标是目测的，会偏几个像素到十几个像素。每条轮廓沿法线方向找照片上真正的分界（里外颜色分得开、
    那里又有边），整条一起定（动态规划），只许整段缓缓地挪，不许跟着毛边拐；直边仍是直边，椭圆仍是椭圆。看不出分界的
    地方（暗处、同色的两样东西）不动，听草稿的。
-3. 叠放（_stack）：后面的盖住前面的，每个像素归最上面的那样东西；挤剩下的细条归旁边。
+3. 叠放（_stack）：后面的盖住前面的，每个像素归最上面的那样东西；挤剩下的细条归旁边。之后外形整条重画成几段长弧和直线
+   （sk_bold，见 silhouette.py），里面的块上完色也这样画一遍。
 4. 上色（_pieces、_colors）：shade 的按照片的受光切成亮暗两档（shading.cut），pattern 的里面照原来的分区来，auto 的只留边缘清楚的；颜色从照片里取，
    草稿写的主色只用来认是哪一种（免得取到背景、影子、反光）。
 
@@ -27,12 +28,13 @@ import numpy as np
 from scipy.ndimage import distance_transform_edt, find_objects, gaussian_filter1d
 
 from color_space import srgb_to_oklab
-from stage3 import shading
+from stage3 import shading, silhouette
 
 # sketch 照场景里带的草稿画（scene["sketch"]；没带就照常画）；sk_fit 轮廓往照片的分界上对准的力度（0 不挪，1 全力）；
-# sk_follow 跟边：照片上边缘清楚的地方用照片的边（0 全听草稿的）；sk_zoom 自己找到脸和字、放大了细画（要先提取，见 backend/auto_focus.py）
-SKETCH_DEFAULTS = {"sketch": 0, "sk_fit": 1.0, "sk_follow": 1.0, "sk_zoom": 1}
-SKETCH_RANGES = {"sketch": (0, 1), "sk_fit": (0.0, 1.0), "sk_follow": (0.0, 1.0), "sk_zoom": (0, 1)}
+# sk_follow 跟边：照片上边缘清楚的地方用照片的边（0 全听草稿的）；sk_zoom 自己找到脸和字、放大了细画（要先提取，见 backend/auto_focus.py）；
+# sk_bold 轮廓重画：外形和里面的块整条重画成几段长弧和直线，零碎的小块不留（0 关闭；见 silhouette.py）
+SKETCH_DEFAULTS = {"sketch": 0, "sk_fit": 1.0, "sk_follow": 1.0, "sk_zoom": 1, "sk_bold": 1.0}
+SKETCH_RANGES = {"sketch": (0, 1), "sk_fit": (0.0, 1.0), "sk_follow": (0.0, 1.0), "sk_zoom": (0, 1), "sk_bold": (0.0, 2.0)}
 SKETCH_INTS = {"sketch", "sk_zoom"}
 
 # 照草稿画时别的绘制参数跟着改：草稿的形状已经概括好了，不再概括；同色的两样东西也不并；块大、颜色少，色味一偏就很显眼（同概括平涂）
@@ -81,6 +83,15 @@ _PATTERN = 0.0004  # 花样里的一块至少占画面这么多
 _INNER, _INNER_TINT = 1.0, 0.08  # auto：同一样东西里，强度（边缘证据 × 明度差的影响，同 shading.py）不到前者、色味差不到后者的分界不算数
 _INSIDE = 0.6  # auto：一样东西里边缘清楚的两处，是两样东西的把握
 _BIT, _LOUD = 0.0004, 0.16  # auto：不到画面这么多的一块，和旁边差不到后者的归旁边
+_BOLD_INNER, _BOLD_TINT, _WEIGHT = 1.3, 0.09, 0.0045  # 轮廓重画开满时：前面 _INNER、_INNER_TINT 换成这两个；里面一块的分量（_thin_out）至少这么多
+_RIM_WORTH, _RIM_SHARE, _RIM_THIN = 0.35, 0.33, 0.012  # 毛边：周长有这么多贴着外形、最宽处不到画面长边的这么多倍，分量打这么多折
+_LARGE = 0.012  # 占画面这么多的不算零碎，不排座次
+_BLEND = 0.05  # 离里外两种颜色的连线不到这么远，就是掺出来的
+_HUED, _HUED_WORTH = 0.07, 1.7  # 和旁边色味不同（嘴唇和皮肤；色味除以明度再比）的，分量加到这么多倍：只差明暗的多半是影子
+_MATES, _MATE_WORTH, _MATE_LOUD = 4, 2.5, 0.12  # 花样（条纹、格子、圆点）：颜色、大小差不多的有这么多块，和旁边又差得到 _MATE_LOUD，分量加到这么多倍
+_SEEN = 3.0  # 轮廓重画：边缘证据到这么多，边就是十分清楚的
+FOCUS_BOLD = 0.6  # 放大的窗口里轮廓重画的力度打这么多折：放大就是为了画细
+HEAVY = 4.0  # 轮廓重画之后分色：大块的颜色更不肯动，见 set_apart
 _HAIR = r"头发|hair|afro|\bwig\b"
 _GRID, _FACE_LIKE = 240, 2.2  # 放大的窗口里认哪样东西是脸：格子的长边；比脸廓大这么多倍的不是脸
 _APART = 0.055  # 分色：挨着的两样东西的颜色至少差这么多（OKLab）
@@ -698,6 +709,11 @@ def partition(scene: dict, source: dict, params: dict) -> dict:
     cells, follow = np.asarray(source["labels"]), float(params.get("sk_follow", 1.0))
     evidence = _clearness(cells, lab) if follow > 0 or any(thing["fill"] == "auto" for thing in plan["things"]) else None
     owner = _follow(_stack(shapes, (height, width)), cells, lab, plan, follow, evidence)
+    bold, clear = float(params.get("sk_bold", 0.0)), None
+    if bold > 0 and silhouette.inked(lab):
+        bold = 0.0
+    if bold > 0:
+        owner, clear, (cells, lab, evidence) = _redrawn(owner, plan, bold, cells, lab, _clearness(cells, lab) if evidence is None else evidence)
     labels = np.full((height, width), -1, np.int64)
     fill: list[np.ndarray] = []
     whose: list[int] = []
@@ -707,12 +723,17 @@ def partition(scene: dict, source: dict, params: dict) -> dict:
             continue
         mask = owner[box] == k
         thing = plan["things"][k]
-        pieces, groups = _pieces(thing, mask, lab[box], cells[box], None if evidence is None else evidence[box], max(height, width), float(params.get("gen_blade", 0.0)))
+        pieces, groups = _pieces(thing, mask, lab[box], cells[box], None if evidence is None else evidence[box], max(height, width), float(params.get("gen_blade", 0.0)), bold)
         for part, where, color in _colors(thing, mask, pieces, lab, box):
             labels[box][where] = len(fill)
             fill.append(color)
             whose.append(k)
             kin.append((k, int(groups[part])))
+    if bold > 0:
+        labels = silhouette.inner(labels, np.array(whose), bold, clear, _BIT * labels.size)
+        left, labels = np.unique(labels, return_inverse=True)  # 整个被并掉的不留空号
+        labels = labels.reshape(height, width)
+        fill, whose, kin = ([item[i] for i in left.tolist()] for item in (fill, whose, kin))
     count = len(fill)
     area = np.bincount(labels.ravel(), minlength=count).astype(np.float64)
     colors = np.array(fill)
@@ -728,16 +749,28 @@ def partition(scene: dict, source: dict, params: dict) -> dict:
             "palette": palette_shares(hexes, area), "region_count": count, "extraction": extraction, "thing": np.array(whose, np.int64)}
 
 
-def set_apart(designed: dict, source: dict, most: int) -> dict:
+def _redrawn(owner: np.ndarray, plan: dict, bold: float, cells: np.ndarray, lab: np.ndarray, evidence: np.ndarray):
+    """每样东西的外形整条重画（见 silhouette.py）。返回 (每个像素归谁, 边清不清楚, 跟着挪过的三张图)。已经量准的、椭圆、细线不动。"""
+    count = len(plan["things"])
+    clear = np.clip(evidence / _SEEN, 0.0, 1.0)
+    room = silhouette.rooms(np.bincount(owner.ravel(), minlength=count), owner.shape, bold)
+    room[[thing["kind"] in ("ellipse", "line", "fixed") for thing in plan["things"]]] = 0.0
+    new = _swept(silhouette.redraw(owner, np.arange(count), room, clear))
+    cells, lab, evidence, clear = silhouette.carried(new != owner, new, cells, lab, evidence, clear)
+    return new, clear, (cells, lab, evidence)
+
+
+def set_apart(designed: dict, source: dict, most: int, heavy: float = 0.0) -> dict:
     """分色：照片里一样黑的毛衣、外套、钢琴，配完色是同一种黑，草稿却知道是三样东西。挨着的两样东西颜色太近时，
     把其中一样调亮或调暗一点，刚好看得出是两样就停。先动小的；照片里本来谁亮，还是谁亮。先借画面里已有的颜色，实在分不开才另调，
-    整幅画不超过 most 种。"""
+    整幅画不超过 most 种。heavy：大块的颜色更不肯动（占满画面的一块，调一点的代价再加这么多倍），不然纸底会为了衬出上面的东西变暗。"""
     from stage3.edge_routing import lab_to_hex
     from stage3.focus import palette_shares
 
     area = np.asarray(designed["area"], np.float64)
     own, thing = np.asarray(source["fill"], np.float64), np.asarray(source["thing"])
     alive = [r for r in np.argsort(area, kind="stable").tolist() if area[r] > 0]
+    share_of = area / area.sum()
     # 颜色一览：前面的是配色给的，后面的是这里新调的；now 每片用第几种
     names = list(dict.fromkeys(designed["hex"][r] for r in alive))
     colors = [np.asarray(designed["fill"], np.float64)[next(r for r in alive if designed["hex"][r] == name)] for name in names]
@@ -756,7 +789,7 @@ def set_apart(designed: dict, source: dict, most: int) -> dict:
 
     def cost(r: int, color: np.ndarray) -> float:
         """这一片用这种颜色：没分开的、明暗颠倒的，加上离它该有的颜色（配好的，或者照片上的）多远。"""
-        total = _STRAY * min(math.hypot(off[0], _TINTED * float(np.hypot(off[1], off[2]))) for off in (color - base[r], color - own[r]))
+        total = _STRAY * (1.0 + heavy * share_of[r]) * min(math.hypot(off[0], _TINTED * float(np.hypot(off[1], off[2]))) for off in (color - base[r], color - own[r]))
         for s, length in near[r]:
             other, step = colors[now[s]], own[r, 0] - own[s, 0]
             if thing[s] == thing[r]:
@@ -817,7 +850,7 @@ def layered(shapes: list[dict], partition: dict, plan: dict, name: str = "") -> 
     return [{**shape, "layer": name + names[int(thing[shape["region"]])]} for shape in shapes]
 
 
-def _pieces(thing: dict, mask: np.ndarray, lab: np.ndarray, source: np.ndarray, evidence: np.ndarray | None, long_side: int, blade: float) -> tuple[np.ndarray, np.ndarray]:
+def _pieces(thing: dict, mask: np.ndarray, lab: np.ndarray, source: np.ndarray, evidence: np.ndarray | None, long_side: int, blade: float, bold: float = 0.0) -> tuple[np.ndarray, np.ndarray]:
     """这样东西里面怎么分：(从 1 起编号，外面是 0；每一片属于里面的哪一处，同一处的几片只差明暗)。"""
     from skimage.measure import label as label_parts
 
@@ -826,7 +859,7 @@ def _pieces(thing: dict, mask: np.ndarray, lab: np.ndarray, source: np.ndarray, 
         tones = shading.cut(lab[..., 0], mask, long_side, blade, islands + int(thing.get("tones", _TONES)) - 1)
         return tones, np.zeros(int(tones.max()) + 1, np.int64)
     if thing["fill"] == "auto":
-        return _sorted_out(mask, lab, source, evidence, long_side, blade)
+        return _sorted_out(mask, lab, source, evidence, long_side, blade, bold)
     if thing["fill"] == "pattern":
         inner = np.where(mask, source, -1)
         parts = label_parts(inner, connectivity=1, background=-1)
@@ -843,9 +876,10 @@ def _pieces(thing: dict, mask: np.ndarray, lab: np.ndarray, source: np.ndarray, 
     return parts, np.zeros(int(parts.max()) + 1, np.int64)
 
 
-def _sorted_out(mask: np.ndarray, lab: np.ndarray, source: np.ndarray, evidence: np.ndarray, long_side: int, blade: float) -> tuple[np.ndarray, np.ndarray]:
+def _sorted_out(mask: np.ndarray, lab: np.ndarray, source: np.ndarray, evidence: np.ndarray, long_side: int, blade: float, bold: float = 0.0) -> tuple[np.ndarray, np.ndarray]:
     """auto（返回值同 _pieces）：已经知道这一片是同一样东西，里面含糊的分界（光影、布纹）都不算数，从最弱的并起，每并一次按两组整体重算；
-    边缘清楚的（眼睛、扣子、草稿没写到的东西）留着。并起来的一组按大的受光面重切一两刀；零碎归给挨得最多的邻居。"""
+    边缘清楚的（眼睛、扣子、草稿没写到的东西）留着。并起来的一组按大的受光面重切一两刀；零碎归给挨得最多的邻居。
+    bold：轮廓重画的力度，大于 0 时里面也概括得狠一些，剩下的再按分量排座次（_thin_out）。"""
     from skimage.measure import label as label_parts
 
     parts = label_parts(np.where(mask, source, -1), connectivity=1, background=-1)
@@ -866,6 +900,8 @@ def _sorted_out(mask: np.ndarray, lab: np.ndarray, source: np.ndarray, evidence:
         near[a][b] = near[b][a] = np.array([n, total])
     root = np.arange(count)
     least = _BIT * 0.75 * long_side * long_side
+    more = min(bold, 1.0)  # 轮廓重画：里面也概括得狠一些
+    vague, vague_tint = _INNER + (_BOLD_INNER - _INNER) * more, _INNER_TINT + (_BOLD_TINT - _INNER_TINT) * more
 
     def step(r: int, s: int) -> tuple[float, float]:
         p, q = color[r] / area[r], color[s] / area[s]
@@ -887,7 +923,7 @@ def _sorted_out(mask: np.ndarray, lab: np.ndarray, source: np.ndarray, evidence:
             for s in around:
                 if r < s:
                     strength, tint = step(r, s)
-                    if tint < _INNER_TINT and strength < _INNER and (best is None or strength < best[0]):
+                    if tint < vague_tint and strength < vague and (best is None or strength < best[0]):
                         best = (strength, r, s)
         if best is None:
             break
@@ -899,6 +935,8 @@ def _sorted_out(mask: np.ndarray, lab: np.ndarray, source: np.ndarray, evidence:
         loud = float(np.linalg.norm((color[r] / area[r] - color[s] / area[s]) * [1.0, 1.5, 1.5]))
         if area[r] < least and (loud < _LOUD or area[r] < 0.2 * least):
             unite(s, r)
+    if more > 0:
+        _thin_out(root, parts, near, area, color, lab, unite, more * _WEIGHT, long_side)
     group = root[parts]
     out = np.zeros(mask.shape, np.int32)
     spots = [0]
@@ -912,6 +950,70 @@ def _sorted_out(mask: np.ndarray, lab: np.ndarray, source: np.ndarray, evidence:
         out[where] = (cut + len(spots) - 1)[where]
         spots += [r] * int(cut.max())
     return out, np.array(spots)
+
+
+def _thin_out(root, parts, near, area, color, lab, unite, least: float, long_side: int) -> None:
+    """里面的块按分量排座次：分量 = 大小 × 和最像的邻居差多少，细条的大小打折。分量最轻的先并给最像的邻居，直到剩下的都够分量。"""
+    whole = math.sqrt(0.75) * long_side
+    boxes = find_objects(parts)
+    deep: dict[int, float] = {}
+
+    def wide(r: int) -> tuple[float, np.ndarray | None]:
+        """这一块看上去有多大（细条打折），和贴着外形的一面外头是什么颜色（没怎么贴着外形的是 None）。"""
+        if r not in deep:
+            spans = [boxes[m - 1] for m in np.flatnonzero(root == r) if m > 0]
+            y0, y1 = min(s[0].start for s in spans), max(s[0].stop for s in spans)
+            x0, x1 = min(s[1].start for s in spans), max(s[1].stop for s in spans)
+            view = np.pad(parts, 1, constant_values=-1)[y0 : y1 + 2, x0 : x1 + 2]
+            here = (view > 0) & (root[np.maximum(view, 0)] == r)
+            thick = 2.0 * float(cv2.distanceTransform(here.astype(np.uint8), cv2.DIST_L2, 5).max())
+            around = cv2.dilate(here.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
+            edge, rim = np.count_nonzero(around & ~here), around & (view == 0)
+            side = math.sqrt(area[r])
+            size, beyond = math.sqrt(side * min(thick, side)), None
+            if np.count_nonzero(rim) > _RIM_SHARE * edge:
+                size *= _RIM_WORTH if thick < _RIM_THIN * long_side else 1.0
+                ys, xs = np.nonzero(rim)
+                beyond = np.median(lab[ys + y0 - 1, xs + x0 - 1], axis=0)
+            deep[r] = size, beyond
+        return deep[r]
+
+    def weight(r: int) -> tuple[float, int]:
+        mine = color[r] / area[r]
+        apart, s = min(((float(np.linalg.norm((mine - color[s] / area[s]) * [1.0, 1.5, 1.5])), s) for s in near[r]), default=(math.inf, -1))
+        if s < 0:
+            return math.inf, s
+        size, beyond = wide(r)
+        if beyond is not None:  # 里外两种颜色掺出来的一条：是照片上的虚边
+            inside = max((s for s in near[r]), key=lambda s: near[r][s][0])
+            base = color[inside] / area[inside]
+            step = beyond - base
+            t = float((mine - base) @ step) / max(float(step @ step), 1e-9)
+            if 0.12 < t < 0.88 and float(np.linalg.norm(mine - base - t * step)) < _BLEND:
+                size *= _RIM_WORTH
+        other = color[s] / area[s]
+        tint = float(np.hypot(*(mine[1:] / max(mine[0], 0.12) - other[1:] / max(other[0], 0.12))))
+        worth = max(_MATE_WORTH if apart >= _MATE_LOUD and r in alike else 1.0, _HUED_WORTH if tint >= _HUED else 1.0)
+        return apart * size / whole * worth, s
+
+    names = np.array(list(near), np.int64)
+    tone = color[names] / area[names, None]
+    same = (np.abs(tone[:, None, 0] - tone[None, :, 0]) < 0.18) & (np.hypot(*(tone[:, None, 1:] - tone[None, :, 1:]).transpose(2, 0, 1)) < 0.045)
+    same &= np.abs(np.log(area[names][:, None] / area[names][None])) < math.log(4.0)
+    alike = set(names[(same.sum(axis=1) >= _MATES)].tolist())
+    most = _LARGE * whole * whole
+    seats = {r: weight(r) for r in near}
+    while len(near) > 1:
+        r = min((r for r in seats if area[r] < most), key=lambda item: seats[item][0], default=None)
+        if r is None or seats[r][0] >= least:
+            break
+        s = seats[r][1]
+        keep, gone = (s, r) if area[s] >= area[r] else (r, s)
+        unite(keep, gone)
+        seats.pop(gone)
+        deep.pop(keep, None)
+        for other in (keep, *near[keep]):
+            seats[other] = weight(other)
 
 
 def _colors(thing: dict, mask: np.ndarray, pieces: np.ndarray, lab: np.ndarray, box) -> list[tuple[int, np.ndarray, np.ndarray]]:
