@@ -45,6 +45,7 @@ _PLAINLY = 0.06  # 紧挨着就跳了这么多的，一眼看得见，不论两�
 _MORE = 0.6  # 力度的这个次方乘在上面几个门槛上
 _SURELY = 3.0  # 真边界最多按门槛的这么多倍算；不是同一种料的，也算这么多
 _ACROSS = (0.12, 0.02)  # 被别的东西整个隔断的两片，明度、色味差不到这么多就是一片
+_FACING = (0.85, 0.30)  # 皮肤：面积数到前者的那里，又比照常挑的亮出后者，是脸有大半在暗处，用亮的；差得少的是深色皮肤上的反光，不用
 _SIDE = 0.7  # 并起来的一片用哪里的颜色：按明度从暗到亮、面积数到这里的（受光的那一面，不取平均，平均了发灰）
 # ---- 分档 ----
 _FLAT, _LOUD = 0.045, 0.12  # 一种料里明度的散布不到前者，也没有哪一片离底色到后者这么远（脚下、车底的影子）：一个底色就够
@@ -177,16 +178,17 @@ def _firm(jump: np.ndarray, side: dict, color: np.ndarray, amount: float) -> np.
     return np.maximum(np.minimum(jump / whole / _HARD, jump / _JUMP), jump / _PLAINLY) / max(amount, 1e-6) ** _MORE
 
 
-def _side(color: np.ndarray, area: np.ndarray) -> np.ndarray:
+def _side(color: np.ndarray, area: np.ndarray, share: float = _SIDE) -> np.ndarray:
     """几片并起来用什么颜色：受光那一面的。"""
     order = np.argsort(color[:, 0], kind="stable")
-    return color[order[min(np.searchsorted(np.cumsum(area[order]), _SIDE * area.sum()), len(order) - 1)]]
+    return color[order[min(np.searchsorted(np.cumsum(area[order]), share * area.sum()), len(order) - 1)]]
 
 
-def calmed(color: np.ndarray, area: np.ndarray, thing: np.ndarray, sides: list[dict], amount: float, exact: list[bool]) -> tuple[np.ndarray, np.ndarray, list[int]]:
+def calmed(color: np.ndarray, area: np.ndarray, thing: np.ndarray, sides: list[dict], amount: float, exact: list[bool], bare: list[bool] | None = None) -> tuple[np.ndarray, np.ndarray, list[int]]:
     """抹平柔光：扁平插画只画真有边界的明暗。一样东西里同一种料的两片，中间没有真边界的并成一片，从最软的并起；
     并起来的两组之间主要是真边界的不许并，哪怕都和第三片是软的（两条腿都和胳膊是软的，腿和腿之间却有清楚的边）。
-    sides 里要有 "jump"（sketch._pried）；exact：哪几样是量准的五官，不动。返回 (每一片的新编号, 新的每一片的颜色, 各由哪一片领头)。"""
+    sides 里要有 "jump"（sketch._pried）；exact：哪几样是量准的五官，不动；
+    bare：哪几样是皮肤，大半张脸在暗处的也用受光那边的颜色。返回 (每一片的新编号, 新的每一片的颜色, 各由哪一片领头)。"""
     link: dict[tuple[int, int], list[float]] = {}
     for item in sides:
         a, b = item["a"], item["b"]
@@ -229,6 +231,9 @@ def calmed(color: np.ndarray, area: np.ndarray, thing: np.ndarray, sides: list[d
     for k in range(int(into.max()) + 1):
         own = np.flatnonzero(into == k)
         out.append(_side(color[own], area[own]))
+        if bare is not None and bare[thing[own[0]]]:
+            lit = _side(color[own], area[own], _FACING[0])
+            out[-1] = lit if lit[0] - out[-1][0] > _FACING[1] else out[-1]
         lead.append(int(own[area[own].argmax()]))
     return into, np.array(out), lead
 

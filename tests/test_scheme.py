@@ -46,7 +46,7 @@ def test_an_ink_is_strongest_at_its_own_light_and_turns_grey_at_both_ends():
     grey = scheme._ink(0.6, hue, np.zeros(1), plain)
     assert _chroma(grey)[0] < 1e-6
     skin = scheme._ink(0.72, np.array([55.0]), np.ones(1), np.array([True]))
-    assert _chroma(skin)[0] <= scheme._FLESH + 1e-6 < _chroma(scheme._ink(0.72, np.array([55.0]), np.ones(1), plain))[0]
+    assert 0.08 < _chroma(skin)[0] < 0.11 < _chroma(scheme._ink(0.72, np.array([55.0]), np.ones(1), plain))[0]  # 肤色不会像颜料那么浓
 
 
 def test_dark_inks_turn_cool_and_light_ones_warm():
@@ -84,8 +84,10 @@ def test_a_white_eye_is_not_the_lit_side_of_grey_fur():
 
 
 def test_a_glint_goes_into_the_base_colour():
-    base, dark = _stuffs(["#7f3f2a", "#99543c"], [300, 20], [0, 0])
+    base, dark = _stuffs(["#7f3f2a", "#99543c"], [300, 10], [0, 0])
     assert base.tolist() == [0, 0] and not dark.any()
+    base, dark = _stuffs(["#7f3f2a", "#99543c"], [300, 100], [0, 0])  # 亮的一片占到画面的四分之一：是底色，不是高光
+    assert base.tolist() == [1, 1] and dark.tolist() == [True, False]
 
 
 def test_two_things_side_by_side_stay_two_even_when_alike():
@@ -135,6 +137,113 @@ def test_dark_skin_is_not_painted_lighter():
     after = _design(board, who, ["背景", "person-脸"], fills, _photo(board, fills), eye)
     before = _lab(fills)
     assert abs(_light(after)[1] - _light(before)[1]) < 0.12 and _chroma(after)[1] < 0.12
+
+
+def _people(fills, names, extra=None):
+    """一张脸（可带五官）、旁边一块别的，后面是背景。返回 design 要的东西和各区域的新颜色。"""
+    board = np.zeros((160, 160), np.int64)
+    board[20:100, 30:90] = 1
+    board[110:150, 30:90] = 2
+    if extra is not None:
+        board[40:46, 40:60] = 3
+    eye = np.where(board > 0, 0.9, 0.05).astype(np.float32)
+    return board, np.arange(len(fills)), names, fills, _photo(board, fills), eye
+
+
+def test_grey_dark_skin_becomes_brown_and_lips_show():
+    """冷光把深色皮肤照灰了：画成棕的，一样深；照片上看不出的嘴唇，画深一点、红一点。"""
+    fills = ["#d78658", "#544d46", "#d78658", "#544d46"]
+    after = _design(*_people(fills, ["布", "脸", "布", "脸-嘴唇"], 1))
+    before = _lab(fills)
+    assert abs(_light(after)[1] - _light(before)[1]) < 0.08 and _chroma(before)[1] < 0.02 and 0.04 < _chroma(after)[1] < 0.09
+    assert 30.0 < _polar(after)[2][1] < 75.0
+    assert _light(after)[3] < _light(after)[1] - 0.05 and _polar(after)[2][3] < _polar(after)[2][1] - 10.0
+
+
+def test_skin_is_never_as_strong_as_paint():
+    fills = ["#30506a", "#ba987e", "#ba987e"]
+    after = _design(*_people(fills, ["背景", "person-脸", "limb"]))
+    assert 0.06 < _chroma(after)[1] < 0.11 and np.allclose(after[1], after[2])
+
+
+def test_a_covered_face_filed_as_an_accessory_is_still_skin():
+    """戴着墨镜的脸算成了配饰：颜色和手几乎一样，也按皮肤画，不提成橙的。"""
+    fills = ["#3cd9d6", "#dfa884", "#e8b395"]
+    after = _design(*_people(fills, ["背景", "baby-配饰", "baby-皮肤"]))
+    assert _chroma(after)[1] < 0.11 and abs(_light(after)[1] - _light(after)[2]) < 0.1
+
+
+def test_a_grey_ear_on_a_cat_is_not_skin():
+    fills = ["#d85250", "#7b7470", "#8a8480"]
+    after = _design(*_people(fills, ["背景", "ear", "cat"]))
+    assert _chroma(after)[1] < 0.03
+    assert not scheme._flesh(["ear", "cat"], np.array([0, 1]), fills[1:], _lab(fills[1:]), np.ones(2), np.zeros(2, bool), np.zeros(2, bool)).any()
+
+
+def test_white_spectacles_do_not_turn_shoes_into_skin():
+    """「脸」这样东西里占得最多的是白镜框：它不是皮肤，和它一样白的鞋更不是，还是白的。"""
+    board = np.zeros((160, 160), np.int64)
+    board[20:80, 30:90], board[30:55, 32:88], board[110:150, 30:90] = 1, 2, 3
+    fills, who = ["#3cd9d6", "#e8b395", "#bfc5cc", "#bfc5cc"], np.array([0, 1, 1, 2])
+    after = _design(board, who, ["背景", "脸", "shoe"], fills, _photo(board, fills), np.where(board > 0, 0.9, 0.05))
+    assert _light(after)[3] > 0.88 and _chroma(after)[3] < 0.03 and _chroma(after)[1] > 0.06
+
+
+def test_eyebrows_stay_darker_than_a_face_in_the_dark():
+    """暗处的脸：整张图拉开明暗，眉毛要跟着脸，不能自己亮上去。眼白画成白的。"""
+    board = np.zeros((160, 160), np.int64)
+    board[20:140, 30:130], board[40:46, 40:60], board[60:72, 40:70] = 1, 2, 3
+    fills = ["#05060a", "#5a3d2e", "#2a1a12", "#5c5650"]
+    after = _design(board, np.arange(4), ["背景", "person-脸", "person-脸-眉毛", "person-脸-眼睛"], fills, _photo(board, fills), np.where(board > 0, 0.9, 0.05))
+    assert _light(after)[2] < _light(after)[1] - 0.12 and _light(after)[3] > 0.9
+
+
+def test_black_hair_stays_black_and_white_paper_stays_paper():
+    board, who, names, _fills, _lab_, eye = _scene()
+    hair = ["#a6d4da", "#080c06", "#0a100c"]
+    after = _design(board, np.arange(3), ["背景", "头发", "外套"], hair, _photo(board, hair), eye)
+    assert max(_chroma(after)[1:]) < 0.03 and max(_light(after)[1:]) < 0.32  # 头发上那点绿是环境光
+    paper = ["#f8f1da", "#10308c", "#10308c"]
+    after, before = _design(board, who, names, paper, _photo(board, paper), eye), _lab(paper)
+    assert abs(_light(after)[0] - _light(before)[0]) < 0.06 and _chroma(after)[0] > 0.7 * _chroma(before)[0]
+
+
+def test_brown_is_not_turned_into_orange():
+    board, _who, _names, _fills, _lab_, eye = _scene()
+    fills = ["#1f241e", "#714937", "#4a2f22"]
+    after, before = _design(board, np.array([0, 1, 1]), ["背景", "柜子"], fills, _photo(board, fills), eye), _lab(fills)
+    assert _chroma(after)[1] < 1.4 * _chroma(before)[1] + 0.03
+
+
+def test_touching_things_keep_their_own_ink_but_strangers_share():
+    lab, area = np.array([[0.60, 0.05, 0.05], [0.63, 0.06, 0.06], [0.61, 0.05, 0.06]]), np.array([50.0, 40.0, 10.0])
+    free, none = np.zeros((3, 3), bool), np.zeros(3, bool)
+    assert len(set(scheme._inks(lab, area, 23, none, free, none).tolist())) == 1
+    split = free.copy()
+    split[0, 1] = split[1, 0] = True  # 猫和地上的影子
+    use = scheme._inks(lab, area, 23, none, split, none)
+    assert use[0] != use[1]
+    use = scheme._inks(lab, area, 23, np.array([False, True, False]), free, none)  # 脸和裙子
+    assert use[0] == use[2] != use[1]
+    assert len(set(scheme._inks(lab, area, 1, none, split, none).tolist())) == 1  # 墨实在太多才破例
+
+
+def test_the_least_visible_pair_is_merged_first():
+    """只多一种时，并掉的是最小、最像的那块，不是别的大块。"""
+    lab = np.array([[0.3, 0.0, 0.0], [0.5, 0.1, 0.0], [0.9, 0.0, 0.0], [0.42, 0.1, 0.02]])
+    use = scheme._inks(lab, np.array([50.0, 30.0, 19.0, 1.0]), 3, np.zeros(4, bool), np.zeros((4, 4), bool), np.zeros(4, bool))
+    assert use.tolist() == [0, 1, 2, 1]
+
+
+def test_a_window_joins_the_wall_around_it():
+    board = np.zeros((60, 60), np.int64)
+    board[20:40, 20:40], board[25:30, 25:35] = 1, 2
+    inside = np.zeros(board.shape, bool)
+    inside[20:40, 20:40] = True
+    fills = ["#2e2e3b", "#656569", "#eef2fa"]
+    assert scheme.joined(board, inside, [0, 0, 1], fills) == ["#2e2e3b", "#2e2e3b", "#eef2fa"]
+    assert scheme.joined(board, inside, [0, 1, 2], fills) == fills  # 两样东西的不并
+    assert scheme.joined(board, inside, [0, 0, 1], ["#2e2e3b", "#d02020", "#eef2fa"])[1] == "#d02020"  # 颜色差得多的也不并
 
 
 def test_a_hand_without_a_name_shares_the_face_colour():

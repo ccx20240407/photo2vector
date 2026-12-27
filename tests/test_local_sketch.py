@@ -144,6 +144,21 @@ def test_only_masks_cut_by_the_frame_count_as_cut():
     assert find_things._cut(whole[:, :50], whole[:, :50], (20, 20, 50, 60)) == 0.0  # 画布边不算
 
 
+@pytest.mark.parametrize("name, person", [
+    ("person", True), ("gymnast", True), ("jazz artist", True), ("mountain biker", True), ("bus driver", True),
+    ("cowboy boot", False), ("police car", False), ("guard dog", False), ("record player", False), ("aircraft model", False), ("cat", False), ("", False)])
+def test_the_last_word_says_whether_it_is_a_person(name, person):
+    assert L.is_person(name) is person
+
+
+def test_big_photos_are_averaged_when_shrunk():
+    """一像素宽的黑白条缩小四倍：应当是均匀的灰，隔几个取一个就成了条纹。"""
+    image = np.zeros((2560, 2560, 3), np.uint8)
+    image[:, ::2] = 255
+    small, scale, _left, _top = find_things._letterbox(image)
+    assert scale == 0.25 and np.ptp(small[:, 1:-1].astype(int)) <= 2 and abs(int(small[100, 100, 0]) - 128) <= 2
+
+
 def test_boxes_are_read_from_distance_distributions():
     raw = np.full((1, 64), -20.0, np.float32)
     for side, far in enumerate((2, 1, 3, 4)):

@@ -520,6 +520,15 @@ def test_a_zoomed_face_is_drawn_as_boldly_as_the_rest_when_flat():
     assert K.focus_bold({"sk_bold": 0.0, "sk_flat": 1.0}) == 0.0
 
 
+def test_a_face_mostly_in_the_dark_takes_the_lit_side():
+    """脸只有四分之一受光：并成一片时用亮的；不是皮肤的、差得少的（深色皮肤上的反光）照旧用大半那边的。"""
+    lit, dark, shine, deep = _lab("#c1875f", "#2b1509", "#7d6a5e", "#544d46")
+    soft = lambda a, b: [{"a": a, "b": b, "length": 50.0, "apart": 0.1, "jump": 0.0, "jumps": np.zeros(9)}]
+    calm = lambda pair, bare: W.calmed(np.array(pair), np.array([25.0, 75.0]), np.array([0, 0]), soft(0, 1), 1.0, [False], [bare])[1]
+    assert np.allclose(calm((lit, dark), True), [lit]) and np.allclose(calm((lit, dark), False), [dark])
+    assert np.allclose(calm((shine, deep), True), [deep])
+
+
 def test_flat_is_checked_and_belongs_to_the_drawing_layer():
     assert parse_params({"preset": "flat"})["sk_flat"] == 0.4 and "sk_flat" in stage3.DRAW_KEYS
     assert parse_params({"preset": "flat", "sk_flat": 9})["sk_flat"] == K.SKETCH_RANGES["sk_flat"][1]

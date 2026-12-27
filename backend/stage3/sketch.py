@@ -731,8 +731,8 @@ def partition(scene: dict, source: dict, params: dict) -> dict:
             continue
         mask = owner[box] == k
         thing = plan["things"][k]
-        pieces, groups = _pieces(thing, mask, lab[box], cells[box], None if evidence is None else evidence[box], max(height, width), float(params.get("gen_blade", 0.0)), bold, broad)
-        for part, where, color in _colors(thing, mask, pieces, lab, box):
+        pieces, groups, pure = _pieces(thing, mask, lab[box], cells[box], None if evidence is None else evidence[box], max(height, width), float(params.get("gen_blade", 0.0)), bold, broad)
+        for part, where, color in _colors(thing, mask, pieces, lab, box, pure):
             labels[box][where] = len(fill)
             fill.append(color)
             whose.append(k)
@@ -810,7 +810,8 @@ def _pried(labels: np.ndarray, sides: list[dict], lab: np.ndarray) -> list[dict]
 def _calmed(labels: np.ndarray, fill: list, whose: list, kin: list, plan: dict, lab: np.ndarray, amount: float):
     """抹平柔光（见 swatches.calmed）。返回并好的 (labels, fill, whose, kin)。"""
     area = np.bincount(labels.ravel(), minlength=len(fill)).astype(np.float64)
-    into, color, lead = swatches.calmed(np.array(fill), area, np.array(whose), _pried(labels, _boundaries(labels, np.array(whose)), lab), amount, [item["kind"] == "fixed" for item in plan["things"]])
+    into, color, lead = swatches.calmed(np.array(fill), area, np.array(whose), _pried(labels, _boundaries(labels, np.array(whose)), lab), amount, [item["kind"] == "fixed" for item in plan["things"]],
+                                        [swatches.skinny(item["name"]) for item in plan["things"]])
     return into[labels], list(color), [whose[i] for i in lead], [kin[i] for i in lead]
 
 
@@ -942,18 +943,17 @@ def layered(shapes: list[dict], partition: dict, plan: dict, name: str = "") -> 
     return [{**shape, "layer": name + names[int(thing[shape["region"]])]} for shape in shapes]
 
 
-def _pieces(thing: dict, mask: np.ndarray, lab: np.ndarray, source: np.ndarray, evidence: np.ndarray | None, long_side: int, blade: float, bold: float = 0.0, broad: float = 0.0) -> tuple[np.ndarray, np.ndarray]:
-    """这样东西里面怎么分：(从 1 起编号，外面是 0；每一片属于里面的哪一处，同一处的几片只差明暗)。"""
+def _pieces(thing: dict, mask: np.ndarray, lab: np.ndarray, source: np.ndarray, evidence: np.ndarray | None, long_side: int, blade: float, bold: float = 0.0, broad: float = 0.0) -> tuple[np.ndarray, np.ndarray, np.ndarray | None]:
+    """这样东西里面怎么分：(从 1 起编号，外面是 0；每一片属于里面的哪一处，同一处的几片只差明暗；取颜色只看哪些像素，None = 都看)。"""
     from skimage.measure import label as label_parts
 
     if thing["fill"] == "shade":
         islands = int(label_parts(mask, connectivity=1).max())
         tones = shading.cut(lab[..., 0], mask, long_side, blade, islands + int(thing.get("tones", _TONES)) - 1)
-        return tones, np.zeros(int(tones.max()) + 1, np.int64)
+        return tones, np.zeros(int(tones.max()) + 1, np.int64), None
     if thing["fill"] == "auto":
         plain = _sorted_out(mask, lab, source, evidence, long_side, blade, bold)
-        big = masses.masses(mask, lab, long_side, broad)
-        return plain if big is None else masses.with_loud(*big, plain[0], mask, lab, long_side)
+        return masses.masses(mask, lab, long_side, broad, *plain) or (*plain, None)
     if thing["fill"] == "pattern":
         inner = np.where(mask, source, -1)
         parts = label_parts(inner, connectivity=1, background=-1)
@@ -965,9 +965,9 @@ def _pieces(thing: dict, mask: np.ndarray, lab: np.ndarray, source: np.ndarray, 
             if lost.any():
                 at = distance_transform_edt(~(mask & ~lost), return_distances=False, return_indices=True)
                 parts = np.where(mask, parts[tuple(at)], 0)
-            return parts, np.arange(int(parts.max()) + 1)
+            return parts, np.arange(int(parts.max()) + 1), None
     parts = label_parts(mask, connectivity=1)
-    return parts, np.zeros(int(parts.max()) + 1, np.int64)
+    return parts, np.zeros(int(parts.max()) + 1, np.int64), None
 
 
 def _sorted_out(mask: np.ndarray, lab: np.ndarray, source: np.ndarray, evidence: np.ndarray, long_side: int, blade: float, bold: float = 0.0) -> tuple[np.ndarray, np.ndarray]:
@@ -1110,8 +1110,8 @@ def _thin_out(root, parts, near, area, color, lab, unite, least: float, long_sid
             seats[other] = weight(other)
 
 
-def _colors(thing: dict, mask: np.ndarray, pieces: np.ndarray, lab: np.ndarray, box) -> list[tuple[int, np.ndarray, np.ndarray]]:
-    """每一片（编号、在哪）用什么颜色。贴着轮廓的一圈掺了旁边的颜色，不算。"""
+def _colors(thing: dict, mask: np.ndarray, pieces: np.ndarray, lab: np.ndarray, box, pure: np.ndarray | None = None) -> list[tuple[int, np.ndarray, np.ndarray]]:
+    """每一片（编号、在哪）用什么颜色。贴着轮廓的一圈掺了旁边的颜色，不算。pure：只看这些像素（概括成的大块里，占多数的那种颜色）。"""
     inner = cv2.distanceTransform(np.pad(mask.astype(np.uint8), 1), cv2.DIST_L2, 5)[1:-1, 1:-1]
     solid = inner > min(2.5, 0.5 * float(inner.max()))
     hint, view = _hint(thing["color"]), lab[box]
@@ -1122,6 +1122,8 @@ def _colors(thing: dict, mask: np.ndarray, pieces: np.ndarray, lab: np.ndarray, 
         if not where.any():
             continue
         use = where & solid if np.count_nonzero(where & solid) >= 12 else where
+        if pure is not None and np.count_nonzero(use & pure) >= 12:
+            use = use & pure
         if thing["fill"] in ("pattern", "auto") and many:
             out.append((part, where, np.median(view[use], axis=0).astype(np.float64)))
             continue

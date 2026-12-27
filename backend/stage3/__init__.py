@@ -580,11 +580,12 @@ def _coloured(scene: dict, user: dict, partition: dict, windows=()) -> tuple[dic
                         names.append(thing["name"])
                     place.append(of)
             who += [place[k] for k in np.asarray(part["thing"]).tolist()]
+        fills += list(part["hex"])
         if index:
             item = windows[index - 1][0]
-            local = np.asarray(part["labels"], np.float32) + len(fills)
+            local = np.asarray(part["labels"], np.float32) + len(fills) - len(part["hex"])
             board = np.where(item["mask"], focus_layer.to_main(local, item["window"], board.shape[::-1], board, nearest=True), board)
-        fills += list(part["hex"])
+            fills = scheme.joined(board.astype(np.int64), item["mask"], who, fills)
     most = int(user["pal_colors"]) + int(user["pal_detail_colors"]) if user["palette_mode"] == "design" else len(fills)
     color = scheme.design(board.astype(np.int64), np.array(who), [""] * len(names) if plan is None else names, fills, scene["lab"], scene["saliency"], most, float(user["scheme"]))
     ends = np.cumsum([len(part["hex"]) for part in parts])

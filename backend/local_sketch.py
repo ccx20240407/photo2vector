@@ -43,12 +43,21 @@ _FACE, _FACE_NEAR = 0.07, 0.035  # 脸廓高过画面这么多才画五官；放
 _CLOSE = 0.30  # 高过这么多算特写：眼白、眼珠分开画；更小的一只眼睛就是一个深色的形状
 
 PARTS = {1: "头发", 2: "皮肤", 3: "脸", 5: "配饰"}  # 人像分割的类别；4 是衣服，0 是背景
-# 名字里带这些词的当成人，再细分
+_GADGETS = {"record player", "cd player", "mp3 player", "aircraft model", "automobile model", "scale model"}
+# 最后一个词是这些的当成人，再细分
 PEOPLE = frozenset((
     "person man woman boy girl child kid baby toddler teenager adult lady gentleman daughter son nanny people human individual actor actress singer "
     "musician pianist guitarist dancer entertainer celebrity artist athlete player student teacher doctor nurse police soldier knight samurai warrior "
     "airman astronaut pilot sailor welder worker farmer biker cyclist swimmer surfer runner boxer photographer cameraman spectator audience model "
-    "mascot joker clown superhero figurine doll santa bride groom couple king queen princess prince").split())
+    "mascot joker clown superhero figurine doll santa claus bride groom couple king queen princess prince "
+    "angel animator astronomer author baker barber bartender bassist batman beekeeper bodybuilder bridesmaid builder businessman businesswoman butcher "
+    "carpenter chef chemist client climber commentator commuter competitor composer conductor craftsman cricketer cowboy customer dentist designer diver "
+    "driver drummer duchess educator electrician engineer equestrian explorer father mother grandfather grandmother grandparent parent brother sister "
+    "fireman firefighter fisherman florist gardener gladiator goalkeeper golfer guard gymnast hacker hero hiker historian journalist judge lawyer leader "
+    "lifeguard magician maid manager mannequin matador mermaid miner minister monk motorcyclist mountaineer neighbor nun officer painter paratrooper "
+    "participant passenger patient pedestrian performer philosopher physicist plumber politician preacher president priest professor protester racer rapper "
+    "rescuer researcher rider rower saxophonist scientist sculptor shirtless shopper skateboarder skater skier snowboarder socialite supermodel supporter "
+    "tailor technician tourist trainer ultraman vendor violinist violist volunteer waiter waitress witch wrestler writer zombie").split())
 
 
 _LOCK = threading.Lock()
@@ -122,7 +131,9 @@ def describe(note: dict) -> str:
 
 
 def is_person(name: str) -> bool:
-    return bool(PEOPLE & set(name.lower().replace("-", " ").split()))
+    """看最后一个词：jazz artist 是人，cowboy boot、police car 不是。"""
+    words = name.lower().replace("-", " ").split()
+    return bool(words) and words[-1] in PEOPLE and " ".join(words) not in _GADGETS
 
 
 def _smooth(mask: np.ndarray, sigma: float) -> np.ndarray:
