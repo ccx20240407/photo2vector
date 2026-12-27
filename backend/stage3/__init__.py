@@ -11,7 +11,7 @@ import numpy as np
 
 from color_space import srgb_to_oklab
 from stage3 import arcs as arc_geometry
-from stage3 import autoselect, surface_gradient
+from stage3 import autoselect, cutout, scheme, surface_gradient, zones
 from stage3 import detail as detail_layer
 from stage3 import inks, redraw, shading
 from stage3 import focus as focus_layer
@@ -98,6 +98,10 @@ DEFAULTS = {
     **inks.INK_DEFAULTS,
     # 调色（S-3b，见 stage3/grade.py）：最后一步，只换颜色不改形状；grade_vivid=0 且 grade_ref 为空（默认）关闭，与之前逐位相同
     **grading.GRADE_DEFAULTS,
+    # 剪影平涂（S-18，见 stage3/cutout.py）：先圈主角的剪影，背景收成几大块，外形整条重画；cut_merge=0（默认）关闭，与之前逐位相同
+    **cutout.CUT_DEFAULTS,
+    # 重新配色（S-18，见 stage3/scheme.py）：和剪影平涂一起用，整幅画的颜色和明暗重新设计；0（默认）关闭
+    **scheme.SCHEME_DEFAULTS,
     # 可选照片细节档：用轻度保边的原图分出较多的真实色面。
     "photo_detail": 0,
     # 预设：成套的参数，见 PRESETS；显式给出的参数优先于预设。
@@ -108,6 +112,8 @@ DEFAULTS = {
 # flat：无线平涂。提取层与 illustration 完全相同（同一份场景可以在它们之间直接重画），绘制层不描线。
 # poster：概括平涂。以无线平涂为底稿再画一遍（S-1、S-2）：合并成大块、每样东西少档明暗（redraw.py），轮廓按直线、尖角、长弧重画
 # （contour.py）。只改绘制层，提取完全相同。
+# cutout：剪影平涂。照画插画的人下笔的次序重画（S-18）：圈出主角的剪影，背景收成几大块，外形整条重画，颜色和明暗重新设计
+# （cutout.py、scheme.py）。只改绘制层，提取完全相同；不用任何模型。
 # T-4 起两个预设用色调分离分区（15 张样张色差都优于固有色分区）；固有色分区和按图自动选择（auto）仍可手动选。
 SHADE = 0.8  # 重切明暗的程度：插画预设的默认；照参考图画时至少这么多
 _ILLUSTRATION = {"partition_mode": "tone", "palette_mode": "design", "line_mode": "outline", "line_color": "auto",
@@ -150,6 +156,7 @@ PRESETS = {
     "flat": dict(_FLAT),
     # 块大、颜色少，色味一偏就很显眼：配色多一条色味界限；暗的、灰的颜色照原样，不往彩色提
     "poster": {**_FLAT, "gen_level": 0.35, "geo_ease": 0.8, "pal_tint": 0.03, "pal_chroma_floor": 0.02, "tidy_rim": 1.5},
+    "cutout": {**_FLAT, "cut_merge": 1.0, "scheme": 1.0},
 }
 
 # 两个插画预设共用提取；无线继续由 line_color_mode 隐藏笔画。
@@ -244,6 +251,8 @@ _RANGES = {
     **OUTLINE_RANGES,
     **TIDY_RANGES,
     **redraw.GEN_RANGES,
+    **cutout.CUT_RANGES,
+    **scheme.SCHEME_RANGES,
     **shading.SHADE_RANGES,
     **grading.GRADE_RANGES,
 }
@@ -258,6 +267,7 @@ _REGION: OrderedDict[tuple, dict] = OrderedDict()
 _GEOM: OrderedDict[tuple, tuple] = OrderedDict()
 _TIDY: OrderedDict[tuple, tuple] = OrderedDict()
 _LIMIT = 4
+_CUT: OrderedDict[tuple, dict] = OrderedDict()
 # 几何缓存多留几份：带重点区域的一张图，全图和每个窗口各占一份
 _GEOM_LIMIT = 12
 
@@ -269,8 +279,8 @@ def parse_params(raw: dict | None) -> dict:
         preset = DEFAULTS["preset"]
     params = dict(DEFAULTS)
     params.update(PRESETS[preset])
-    # 照片细节档要更多的色面，概括平涂要更少，两者不同时开
-    photo_detail = preset in ILLUSTRATION_PRESETS - {"poster"} and _coerce(
+    # 照片细节档要更多的色面，概括平涂、剪影平涂要更少，不同时开
+    photo_detail = preset in ILLUSTRATION_PRESETS - {"poster", "cutout"} and _coerce(
         "photo_detail", raw.get("photo_detail", params["photo_detail"]), params["photo_detail"]
     )
     if photo_detail:
@@ -355,6 +365,8 @@ DRAW_KEYS = frozenset(
     | set(OUTLINE_DEFAULTS)
     | set(TIDY_DEFAULTS)
     | set(redraw.GEN_DEFAULTS)
+    | set(cutout.CUT_DEFAULTS)
+    | set(scheme.SCHEME_DEFAULTS)
     | set(shading.SHADE_DEFAULTS)
     | set(inks.INK_DEFAULTS)
     | set(grading.GRADE_DEFAULTS)
@@ -423,6 +435,8 @@ def extract(
         "lab": lab,
         "saliency": saliency,
         "measured": measured,
+        # 虚实层：原图每一处各层细节多强（见 stage3/zones.py 的 sharp），剪影平涂圈主角用；没给原图时没有这一项
+        **({} if source_rgb is None else {"sharp": zones.sharp(source_rgb, (work_w, work_h))}),
         # 分区：labels、各区域的 fill/mean/area/saliency/chroma/hex/palette、previews，以及 extraction（material 分区才有）
         "partition": partition,
         # 属于提取层的预览：显著度热图（显示尺寸）；分区自带的 p0、l0、l1、level_*、materials、boundaries 在 partition["previews"]
@@ -446,7 +460,7 @@ def draw_params(scene: dict, params: dict | None = None) -> dict:
     if bad:
         raise ValueError("draw 只接受绘制层参数，这些是提取层参数（要改请重新 extract）：" + ", ".join(bad))
     return parse_params({"photo_detail": 0, "geo_curved": False, "gradients": 0, "geo_fit": 0, "gen_level": 0.0,
-                         "gen_neat": 0, "gen_spots": 0.0, "gen_shade": 0.0, "grade_vivid": 0.0, **scene["params"], **given})
+                         "gen_neat": 0, "gen_spots": 0.0, "gen_shade": 0.0, "grade_vivid": 0.0, "cut_merge": 0.0, "scheme": 0.0, **scene["params"], **given})
 
 
 def _styled(scene: dict, user: dict) -> tuple[dict, dict, dict | None]:
@@ -466,6 +480,37 @@ def _inked(scene: dict, user: dict, source: dict, designed: dict, around: tuple 
     """照参考图画（S-8）：每块换成参考图的一种墨，同墨相邻的并成一块。没给参考图时原样返回。
     around：重点区域的窗口用，见 _inks_around。"""
     return inks.repaint(designed, source, scene["lab"], user, around) if inks.active(user) else designed
+
+
+def _cut(scene: dict, user: dict, source: dict, plain: dict) -> tuple[dict, dict, dict]:
+    """剪影平涂（S-18）：无线平涂配好色的分区 → 概括好、重新配好色的分区。source：配色前的分区。
+    返回 (场景, 定轮廓用的参数, 分区)：形状已经是概括好的，照片里的笔画不要。"""
+    size, work = ((scene[name]["width"], scene[name]["height"]) for name in ("size", "work_size"))
+    token = focus_layer.digest(plain)
+    base = _tidy(plain, scene["lab"], user, size, token, scene["paths_key"] or "-", work, scene["raw"], scene["measured"])[0]
+    # 换配色、开关显示不必重新概括；磁盘上读来的场景没有缓存键，每次现算
+    name = (scene["source_key"], scene["paths_key"], token, "sharp" in scene, *tidy_key(user), *redraw.key(user), *cutout.key(user))
+    keep = bool(scene["source_key"] and scene["paths_key"])
+    with _LOCK:
+        found = _CUT.get(name) if keep else None
+    if found is None:
+        found = cutout.build(scene, base, user)
+        if keep:
+            with _LOCK:
+                _CUT[name] = found
+                while len(_CUT) > _LIMIT:
+                    _CUT.popitem(last=False)
+    if inks.active(user):
+        found = cutout.follow(inks.repaint(found, found, scene["lab"], user), found)
+    elif scheme.active(user):
+        most = int(user["pal_colors"]) + int(user["pal_detail_colors"]) if user["palette_mode"] == "design" else len(found["hex"])
+        behind = None
+        if found.get("behind") is not None:
+            behind = np.zeros(int(found["thing"].max()) + 1, bool)
+            behind[found["thing"]] = found["behind"]
+        color = scheme.design(np.asarray(found["labels"], np.int64), found["thing"], found["hex"], scene["lab"], scene["saliency"], most, float(user["scheme"]), behind)
+        found = scheme.repaint(found, color)
+    return {**scene, "measured": []}, cutout.adapt(user), found
 
 
 def _layers(scene: dict, user: dict, partition: dict, token: str | None = None) -> dict:
@@ -615,13 +660,18 @@ def draw(scene: dict, params: dict | None = None) -> dict:
     measured = scene["measured"]
     t0 = time.perf_counter()
     source, plain, palette_design = _styled(scene, user)
-    partition = _inked(scene, user, source, plain)
+    cut = cutout.active(user)
+    if cut:  # 剪影平涂：整张概括，不画重点区域
+        scene, user, partition = _cut(scene, user, source, plain)
+        palette_design, windows = None, []
+    else:
+        partition = _inked(scene, user, source, plain)
+        windows = focus_layer.active(scene, user)
     palette_ms = (time.perf_counter() - t0) * 1000.0
-    windows = focus_layer.active(scene, user)
-    layers = _focus_layers(scene, user, partition, windows, plain) if windows else _layers(scene, user, partition)
+    layers = _focus_layers(scene, user, partition, windows, plain) if windows else _layers(scene, user, partition, focus_layer.digest(partition) if cut else None)
     partition, shapes, ground, kept = layers["partition"], layers["shapes"], layers["ground"], layers["strokes"]
     shape_stats, arc_data = layers["shape_stats"], layers["arcs"]
-    if grading.active(user):
+    if grading.active(user) and not (cut and scheme.active(user)):
         shapes, ground, kept, shades = _graded(shapes, ground, kept, partition["palette"], user)
         partition = {**partition, "palette": shades}
     if inks.active(user) and user["line_color_mode"] == "black":

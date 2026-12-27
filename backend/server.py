@@ -28,7 +28,7 @@ from stage3 import _RANGES as STAGE3_RANGES
 from stage3 import DRAW_KEYS, EXTRACT_KEYS, PRESETS
 from stage3 import draw as run_draw
 from stage3 import extract as run_extract
-from stage3 import grade, inks
+from stage3 import cutout, grade, inks
 from stage3 import parse_params as parse_stage3_params
 
 HOST = "127.0.0.1"
@@ -83,6 +83,7 @@ _STAGE3_PRESET_META = {
     "illustration": ("勾线平涂", "色调分离分区 + 重新设计配色 + 轮廓线，扁平插画。"),
     "flat": ("无线平涂", "与勾线平涂同一套分区和配色，不描线。适合主体干净、颜色分明的图。"),
     "poster": ("概括平涂", "以无线平涂为底稿再画一遍：碎块并成大块，每样东西只留两档明暗，轮廓按直线、尖角、长弧重画。"),
+    "cutout": ("剪影平涂", "照画插画的次序重画：先圈出主角的剪影，背景收成几大块，外形整条重画，颜色和明暗重新设计。最像扁平插画。"),
 }
 _STAGE3_CONTROLS = [
     {
@@ -90,6 +91,28 @@ _STAGE3_CONTROLS = [
         "hint": "选一张喜欢的插画，照它的画法重画：只用它那几种颜色，按它的配比和明暗反差派给每一块，直线多的用直刀切明暗，"
                 "有描线的照它的粗细描线。图片只用来量，不会保存。",
         "requires": {"palette_mode": ["design"]},
+    },
+    {
+        "key": "cut_calm", "label": "背景安静", "kind": "range", "step": 0.1,
+        "hint": "先圈出主角，背景收成几大块。越大，背景的块越少；0 不分主角和背景，哪里都一样细。"
+                "圈主角靠的是背景虚不虚、贴不贴画边、显不显眼，草地、菜摊这种没有主角的照片会自动跳过。",
+        "requires": {"preset": ["cutout"]},
+    },
+    {
+        "key": "cut_merge", "label": "并块", "kind": "range", "step": 0.1,
+        "hint": "同一个颜色区、中间没有真边界的并成一块。越大，块越少，主角里的眼睛、嘴会先不见；0 就是无线平涂。",
+        "requires": {"preset": ["cutout"]},
+    },
+    {
+        "key": "cut_bold", "label": "外形概括", "kind": "range", "step": 0.1,
+        "hint": "每样东西的外形整条重画成几段长弧和直线。越大越简单；0 保持原来的边。",
+        "requires": {"preset": ["cutout"]},
+    },
+    {
+        "key": "scheme", "label": "重新配色", "kind": "range", "step": 0.1,
+        "hint": "整幅画的颜色和明暗重新设计：最亮的接近纸白、最暗的接近墨黑，颜色提浓，背景和主角拉开。"
+                "肤色那一段的深浅跟着照片，不会画浅。0 就是照片原来的颜色。",
+        "requires": {"preset": ["cutout"], "ink_ref": [""], "grade_ref": [""]},
     },
     {
         "key": "photo_detail", "label": "照片细节档", "kind": "toggle",
@@ -139,7 +162,7 @@ _STAGE3_CONTROLS = [
         "key": "grade_vivid", "label": "提纯", "kind": "range", "step": 0.1,
         "hint": "发闷的颜色提一点彩，暗部偏冷、亮部偏暖，压得太黑的彩色抬亮一点；本来就鲜艳的、灰的不动。"
                 "只换颜色，形状和分块不变。0 就是照片原来的颜色。",
-        "requires": {"ink_ref": [""]},
+        "requires": {"ink_ref": [""], "scheme": [0]},
     },
     {
         "key": "grade_ref", "label": "跟参考图的用色", "kind": "palette",
@@ -176,12 +199,12 @@ _STAGE3_CONTROLS = [
     {
         "key": "ts_diffuse_strength", "label": "分区时的光照校正", "kind": "range", "step": 0.01, "advanced": True,
         "hint": "按估计的平缓光照调整分区。0 关闭，1 使用完整估计。可观察同一材质在明暗变化处如何分块。",
-        "requires": {"preset": ["illustration", "flat", "poster"], "partition_mode": ["tone", "auto"]},
+        "requires": {"preset": ["illustration", "flat", "poster", "cutout"], "partition_mode": ["tone", "auto"]},
     },
     {
         "key": "ts_barrier", "label": "材质边界阈值", "kind": "range", "step": 0.001, "advanced": True,
         "hint": "寻找两个尺度上都存在的颜色边界。较小的正值可保留较弱的材质交界，0 关闭。",
-        "requires": {"preset": ["illustration", "flat", "poster"], "partition_mode": ["tone", "auto"]},
+        "requires": {"preset": ["illustration", "flat", "poster", "cutout"], "partition_mode": ["tone", "auto"]},
     },
     {
         "key": "pal_fuse", "label": "平滑处并色", "kind": "range", "step": 0.005, "min": 0.0, "max": 0.15,
@@ -781,7 +804,8 @@ def illustrate_api(body: IllustrateBody):
             _SCENE_CACHE.move_to_end(scene_key)
         # 重点区域：每个框放大后单独提取（按窗口缓存，挪一个框只重算那一个），挂到全图场景上
         focus_started = time.perf_counter()
-        if body.focus:
+        whole = cutout.active(user3)  # 剪影平涂整张概括，不画重点区域：不必提取
+        if body.focus and not whole:
             scene = closeup.add_focus(scene, rgb, body.focus, user3, stage2=stage2_params)
         focus_ms = (time.perf_counter() - focus_started) * 1000.0 if body.focus else 0.0
         # 场景里的绘制层参数是提取时那套预设的默认值，这里把当前的整套绘制参数都传给 draw
@@ -839,7 +863,7 @@ def illustrate_api(body: IllustrateBody):
         },
         "params": illustrated["params"],
         # 每个重点框怎么样了，与请求里的 focus 同序，见 closeup.report
-        "focus": closeup.report(body.focus, scene, illustrated["illustration_stats"]),
+        "focus": [{"status": "off"} for _box in body.focus] if whole else closeup.report(body.focus, scene, illustrated["illustration_stats"]),
     }
 
 

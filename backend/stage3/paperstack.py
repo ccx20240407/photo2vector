@@ -71,7 +71,9 @@ def build_shapes(partition: dict, shape_fit_tol: float, display_size: tuple[int,
 def layer_plan(partition: dict):
     """区域的父子树、分组和 z 序；叠纸与共享弧两种几何共用。
     partition["below"]（可选，重点区域的局部分区才有，见 stage3/focus.py）：标出接缝外侧的区域，它们整体排在最底层，
-    与内侧区域之间不建父子关系——外侧不输出，内侧的轮廓不许垫到它们底下去。"""
+    与内侧区域之间不建父子关系——外侧不输出，内侧的轮廓不许垫到它们底下去。
+    partition["thing"]（可选，剪影平涂才有，见 stage3/cutout.py）：每个区域属于第几样东西，从最远到最近，叠放的次序照它来；
+    partition["behind"]（可选）：每个区域是不是背景，照它分成背景、主体两组。"""
     labels = partition["labels"]
     height, width = labels.shape
     area = partition["area"]
@@ -82,6 +84,11 @@ def layer_plan(partition: dict):
     if below is not None:
         for index in range(len(parent)):
             if parent[index] >= 0 and bool(below[parent[index]]) != bool(below[index]):
+                parent[index] = -1
+    thing = partition.get("thing")
+    if thing is not None:  # 从近处的东西中间露出来的远处的东西，不是它的一部分：近处的那块在这里留洞
+        for index in range(len(parent)):
+            if parent[index] >= 0 and thing[parent[index]] > thing[index]:
                 parent[index] = -1
     depth = _depths(parent)
     comps = []
@@ -106,6 +113,11 @@ def layer_plan(partition: dict):
     ordered = sorted(comps, key=lambda item: (_band(item), item["depth"], -item["area"], item["chroma"], item["id"]))
     if below is not None:
         ordered.sort(key=lambda item: not below[item["id"]])
+    if thing is not None:
+        behind = partition.get("behind")
+        for comp in comps:  # SVG 里先画完一组再画下一组：分组要跟着远近走
+            comp["group"] = "bg" if behind is not None and behind[comp["id"]] else "base"
+        ordered.sort(key=lambda item: (below is not None and not below[item["id"]], int(thing[item["id"]]), item["depth"], -item["area"], item["id"]))
     for z, comp in enumerate(ordered, start=1):
         comp["z"] = z
     by_id = {comp["id"]: comp for comp in comps}

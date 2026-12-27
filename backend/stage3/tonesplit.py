@@ -150,8 +150,8 @@ TS_RANGES = {
 }
 TS_INTS = {"ts_blur_iters", "ts_zones", "ts_max_regions", "ts_shade_reserve", "ts_snap", "ts_total"}
 ILLUSTRATION_TONE_VERSION = 7
-# 三个插画预设用同一套提取：同一份场景可以在它们之间直接重画
-ILLUSTRATION_PRESETS = frozenset({"illustration", "flat", "poster"})
+# 四个插画预设用同一套提取：同一份场景可以在它们之间直接重画
+ILLUSTRATION_PRESETS = frozenset({"illustration", "flat", "poster", "cutout"})
 
 # 综合线索「是两样东西」的把握（cues.odds）从 _CUE_DOUBT 起色差开始加，到 _CUE_SURE 加满、去色带也不并
 _CUE_DOUBT, _CUE_SURE = 0.45, 0.80

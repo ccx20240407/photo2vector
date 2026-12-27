@@ -202,3 +202,13 @@ class Tracker:
              + w[8] * (math.hypot(a1, a2) + math.hypot(b1, b2))
              + w[9] * math.log(min(na, nb) / self.total))
         return 1.0 / (1.0 + math.exp(-min(max(z, -60.0), 60.0)))
+
+    def clues(self, r: int, s: int, length: float, lined: float, clear: float, step: float) -> tuple[float, ...]:
+        """odds 用的十条线索本身（顺序同 NAMES）：再加别的线索一起判断时用（zones.py）。"""
+        a, b = self.node[r], self.node[s]
+        na, nb = max(a[0], 1.0), max(b[0], 1.0)
+        a1, a2, b1, b2 = a[2] / na, a[3] / na, b[2] / nb, b[3] / nb
+        t1, t2, t3 = a[4] / na - b[4] / nb, a[5] / na - b[5] / nb, a[6] / na - b[6] / nb
+        size = max(length, 1.0)
+        return (math.hypot(a1 - b1, a2 - b2), abs(a[1] / na - b[1] / nb), math.sqrt(t1 * t1 + t2 * t2 + t3 * t3), a[4] / na + b[4] / nb,
+                lined / size, size / max(min(a[7], b[7]), 1.0), clear / size, step, math.hypot(a1, a2) + math.hypot(b1, b2), math.log(min(na, nb) / self.total))

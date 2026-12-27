@@ -70,6 +70,6 @@ def test_poster_redraws_the_flat_scene_and_nothing_else_changes():
 
 
 def test_illustration_presets_stay_below_24_colours():
-    for preset in ("illustration", "flat", "poster"):
+    for preset in ("illustration", "flat", "poster", "cutout"):
         params = parse_params({"preset": preset})
         assert params["pal_colors"] + params["pal_detail_colors"] < 24

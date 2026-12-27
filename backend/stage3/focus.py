@@ -462,7 +462,7 @@ def _from_seam(inside: np.ndarray) -> np.ndarray:
 def digest(partition: dict) -> str:
     """切过的分区的内容标识，给几何缓存当键。"""
     blob = hashlib.sha1(np.ascontiguousarray(partition["labels"]).tobytes())
-    for name in ("fill", "area", "saliency", "chroma", "below", "seam"):
+    for name in ("fill", "area", "saliency", "chroma", "below", "seam", "thing", "behind"):
         if partition.get(name) is not None:
             blob.update(np.ascontiguousarray(partition[name]).tobytes())
     return "focus:" + blob.hexdigest()[:24]

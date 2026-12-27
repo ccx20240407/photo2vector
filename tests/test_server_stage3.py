@@ -30,6 +30,14 @@ def test_focus_boxes_are_extracted_once_and_reported():
     assert listed[TOY]["focus"] == body["focus"]
 
 
+def test_the_cut_out_style_skips_key_areas_without_extracting_them():
+    chosen = {"preset": "cutout", "ts_max_regions": 120}
+    out = server.illustrate_api(server.IllustrateBody(image_id=TOY, stage3=chosen, focus=[[0.42, 0.12, 0.8, 0.4]]))
+    assert out["focus"] == [{"status": "off"}] and "fg-focus" not in out["svg_text"] and out["layers"]["focus"]["windows"] == 0
+    count = out["illustration_stats"]["shape_count"]
+    assert count["bg"] > 0 and count["fg"] > 0  # 主角和背景分在两个图层里
+
+
 def test_meta_lists_presets_and_parameters():
     meta = server.stage3_meta_api()
     assert {item["id"] for item in meta["presets"]} == set(stage3.PRESETS)
