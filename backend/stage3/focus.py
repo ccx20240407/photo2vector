@@ -761,6 +761,40 @@ class Canvas:
         self._areas = [(moved.get(name, name), pixels) for name, pixels in self._areas]
         return moved
 
+    def settle(self, most: int, windows: list[np.ndarray], fixed=(), loud=()) -> dict[str, str]:
+        """同 limit，用颜色收拢那套并色的算法（swatches.settle）：分量按面积的平方根算，挨着的两种不并，五官（loud）加倍，皮肤（fixed）不动。"""
+        from stage3 import swatches
+
+        names = list(self._colors)
+        codes = np.rint(self._codes).astype(np.int64)
+        value = np.ones(codes.shape)
+        for mask in windows:
+            value = np.maximum(value, _LIMIT_FOCUS * np.asarray(mask, np.float64))
+        area = np.bincount(codes.ravel(), weights=value.ravel(), minlength=len(names))
+        order, noted = {name: k for k, name in enumerate(names)}, np.zeros(len(names))
+        for name, pixels in self._areas:
+            if pixels > 0:
+                noted[order[name]] += pixels
+        area = np.maximum(area, noted)
+        alive = np.flatnonzero(area > 0)
+        if len(alive) <= most:
+            return {}
+        place = np.full(len(names), -1, np.int64)
+        place[alive] = np.arange(len(alive))
+        touch = np.zeros((len(alive), len(alive)))
+        for a, b in ((codes[:, :-1], codes[:, 1:]), (codes[:-1], codes[1:])):
+            edge = a != b
+            np.add.at(touch, (place[a[edge]], place[b[edge]]), 1.0)
+        touch += touch.T
+        around = np.maximum(touch.sum(axis=1), 1.0)
+        board = {"fill": np.array([self._colors[names[k]] for k in alive], np.float64), "hex": [names[k] for k in alive], "area": area[alive], "saliency": np.full(len(alive), 0.5),
+                 "extraction": {"boundaries": [{"a": int(a), "b": int(b), "meet": math.sqrt(touch[a, b] / min(around[a], around[b])), "kin": 0.0} for a, b in zip(*np.nonzero(np.triu(touch)))]}}
+        pick = lambda some: [int(place[order[name]]) for name in set(some) if name in order and place[order[name]] >= 0]
+        final = swatches.settle(board, most, pick(fixed), pick(loud))["hex"]
+        moved = {name: new for name, new in zip(board["hex"], final) if name != new}
+        self._areas = [(moved.get(name, name), pixels) for name, pixels in self._areas]
+        return moved
+
 
 # ---------- 搬到全图坐标 ----------
 

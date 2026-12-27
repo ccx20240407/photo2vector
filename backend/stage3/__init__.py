@@ -17,7 +17,7 @@ from stage3 import detail as detail_layer
 from stage3 import inks, redraw, shading
 from stage3 import faces as face_layer
 from stage3 import focus as focus_layer
-from stage3 import objectmap, sketch
+from stage3 import objectmap, sketch, swatches
 from stage3 import grade as grading
 from stage3.edge_routing import dam_polylines, measure, select, stroke_hex
 from stage3.focus import FOCUS_DEFAULTS, FOCUS_INTS, FOCUS_RANGES
@@ -493,13 +493,13 @@ def draw_params(scene: dict, params: dict | None = None) -> dict:
                          "gen_neat": 0, "gen_spots": 0.0, "gen_shade": 0.0, "grade_vivid": 0.0, **scene["params"], **given})
 
 
-def _styled(scene: dict, user: dict, faces=(), others=None) -> tuple[dict, dict, dict | None]:
+def _styled(scene: dict, user: dict, faces=(), others=None, book=None) -> tuple[dict, dict, dict | None]:
     """细节层按层级取舍（叠纸：去掉的细节并回父区域，露出父区域的颜色），再配色、整理。返回 (配色前的分区, 配好色的分区, 配色设计)。
     faces：要画的脸（坐标相对这份场景的画面）：脸上的皮肤先理成一块底色加至多一块阴影。
     others：窗口里，全图认出来的脸旁边的东西（见 faces.beside）；画全图时不给，结果里记下 "beside" 供窗口用。"""
     partition = detail_layer.at_level(scene["partition"], int(user["detail_level"]))
     if sketch.active(scene, user):
-        return _sketched(scene, partition, user)
+        return _sketched(scene, partition, user, book)
     if float(user["gen_level"]) > 0:
         partition = redraw.generalise(partition, scene["partition"], scene["lab"], user)
         # 合并归重绘管：配色里的「平滑处并色」只看边缘支持，会把浅色的手并进浅色的天空。留一个极小值，同色相邻的照旧并成一块
@@ -520,18 +520,29 @@ def _styled(scene: dict, user: dict, faces=(), others=None) -> tuple[dict, dict,
     return partition, designed, info
 
 
-def _sketched(scene: dict, partition: dict, user: dict) -> tuple[dict, dict, dict | None]:
-    """照草稿画（S-9）：分区换成草稿里的一样样东西。返回值同 _styled。"""
+def _sketched(scene: dict, partition: dict, user: dict, book: dict | None = None) -> tuple[dict, dict, dict | None]:
+    """照草稿画（S-9）：分区换成草稿里的一样样东西。返回值同 _styled。book：放大的窗口用全图的色样（见 swatches.py）。"""
     if float(user["sk_follow"]) > 0 or any(item["fill"] in ("pattern", "auto") for item in scene["sketch"]["things"]):
         # 边缘清楚的地方、花样里面照原来的分区来：先照常理边、收碎斑
         plain = {**user, **sketch.UNDER}
         tidied = redraw.neaten(design_palette(partition, plain)[0], partition, scene["partition"], scene["lab"], plain)
         partition = {**partition, "labels": tidied.get("pieces", partition["labels"])}
-    source = sketch.partition(scene, partition, user)
+    source = sketch.partition({**scene, "book": book}, partition, user)
+    most = int(user["pal_colors"]) + int(user["pal_detail_colors"])
+    if "swatch" in source:  # 颜色收拢：一种料的一档一个色样，配色、分色都对着色样做（见 swatches.py）
+        board, lent = swatches.board(source), source["book"]["lent"]
+        designed, info = swatches.lent(board, lent, book), None
+        if user["palette_mode"] == "design":
+            dear, loud = swatches.famed(source, board), [k for k, i in enumerate(board["thing"].tolist()) if scene["sketch"]["things"][i]["kind"] == "fixed"]
+            most = swatches.allowed(most, lent, book)
+            designed = swatches.settle(designed, most - swatches.SPARE, {*dear, *lent}, loud)
+            designed = sketch.set_apart(designed, board, most, sketch.HEAVY, {*dear, *lent}, dear)
+        notes = swatches.noted(source, designed, board)
+        source, designed = swatches.spread(source, designed)
+        return source, {**designed, "book": notes}, info
     designed, info = design_palette(source, {**user, "pal_colors": max(2, int(user["pal_colors"]) - sketch.SPARE)})
     if user["palette_mode"] == "design":
-        designed = sketch.set_apart(designed, source, int(user["pal_colors"]) + int(user["pal_detail_colors"]),
-                                    sketch.HEAVY if float(user["sk_bold"]) > 0 else 0.0)
+        designed = sketch.set_apart(designed, source, most, sketch.HEAVY if float(user["sk_bold"]) > 0 else 0.0)
     return source, designed, info
 
 
@@ -581,14 +592,15 @@ def _layers(scene: dict, user: dict, partition: dict, token: str | None = None) 
     }
 
 
-def _fit_colors(out: dict, canvas, masks: list, user: dict, faces=(), accent: float = 0.0):
+def _fit_colors(out: dict, canvas, masks: list, user: dict, faces=(), accent: float = 0.0, book=None, loud=()):
     """整幅画的颜色收到上限以内。改 out 里的色块和底色，返回收好的画面（focus.Canvas）；masks 里的面积更要紧。
     accent：鲜艳的小块至少按画面的这么大一份算（见 Canvas.limit），画脸时一定开。
+    book：做了颜色收拢（见 swatches.py）：照那里的规矩并，皮肤的颜色不动；loud：五官用的颜色。
     有五官要画时给它们另开的颜色留位置：从不留开始试，收完之后五官还缺几种、位置正好够为止。"""
     most = int(user["pal_colors"]) + int(user["pal_detail_colors"])
     for room in range(face_layer.NEW + 1 if faces else 1):
         done = copy.copy(canvas)
-        moved = done.limit(most - room, masks, face_layer.skins(faces), face_layer.ACCENT if faces else accent)
+        moved = done.limit(most - room, masks, face_layer.skins(faces), face_layer.ACCENT if faces else accent) if book is None else done.settle(most, masks, book["dear"], loud)
         if not faces or face_layer.choose(faces, _named(done.shares()), face_layer.NEW)[1] <= room:
             break
     out["shapes"] = [{**shape, "fill": moved.get(shape["fill"], shape["fill"])} for shape in out["shapes"]]
@@ -655,10 +667,10 @@ def _focus_layers(scene: dict, user: dict, partition: dict, windows: list[dict],
         if faces and plain.get("beside") is not None:
             grid = item["scene"]["work_size"]
             others = focus_layer.to_local(plain["beside"].astype(np.uint8), item["window"], (grid["width"], grid["height"]), nearest=True) > 0
-        source, part, _info = _styled(focus_layer.trimmed(item), params, face_layer.within(faces, item["window"]) if faces else (), others)
+        source, part, _info = _styled(focus_layer.trimmed(item), params, face_layer.within(faces, item["window"]) if faces else (), others, plain.get("book"))
         parts.append((params, source, {**part, **focus_layer.held(item, (part["labels"].shape[1], part["labels"].shape[0]))}))
     # 接缝按配好色的结果求；局部处处不更好的窗口不用。好不好看的是和照片比，所以用换墨之前的颜色
-    cuts = focus_layer.seams(plain, windows, [part for _params, _source, part in parts], scene["focus_photo"])
+    cuts = focus_layer.seams(swatches.bare(plain), windows, [swatches.bare(part) for _params, _source, part in parts], scene["focus_photo"])
     used = []
     for k, cut in enumerate(cuts):
         if cut is not None:
@@ -674,7 +686,7 @@ def _focus_layers(scene: dict, user: dict, partition: dict, windows: list[dict],
         out["shapes"] = sketch.layered(out["shapes"], out["partition"], scene["sketch"])
     canvas = focus_layer.Canvas(out["partition"])
     ramps = {shape["fill"]: {key: shape[key] for key in ("gradient_id", "gradient")} for shape in out["shapes"] if "gradient" in shape}
-    shapes, strokes, notes = list(out["shapes"]), [], []
+    shapes, strokes, notes, loud = list(out["shapes"]), [], [], set()
     for index, (item, params, part) in enumerate(used):
         cut, faced = canvas.align(item, focus_layer.cut_local(part, item), sketched or float(params["gen_level"]) > 0, focus_layer.TOUCH if sketched else 0.0)
         layer = _layers(item["scene"], params, cut, focus_layer.digest(cut))
@@ -687,6 +699,8 @@ def _focus_layers(scene: dict, user: dict, partition: dict, windows: list[dict],
         lines = [stroke for stroke in layer["strokes"] if stroke["paint_tier"] == "primary"] if item.get("face") else layer["strokes"]
         strokes += focus_layer.place_strokes(lines, item, size, masks[index + 1 :])
         canvas.put(item, cut)
+        if sketched:
+            loud |= {cut["hex"][k] for k, i in enumerate(np.asarray(cut["thing"]).tolist()) if item["scene"]["sketch"]["things"][i]["kind"] == "fixed"}
         for key, value in layer["ms"].items():
             out["ms"][key] += value
         notes.append({"box": [round(v, 4) for v in item["box"]], "zoom": round(float(item["zoom"]), 2), "shapes": len(placed),
@@ -696,7 +710,7 @@ def _focus_layers(scene: dict, user: dict, partition: dict, windows: list[dict],
     if user["palette_mode"] == "design":
         # 窗口里对不上全图的颜色会另开：整幅画的总色数再收一次
         canvas = _fit_colors(out, canvas, [face_layer.matters(faces, item) for item, _params, _part in used], user, faces,
-                             face_layer.ACCENT if sketched else 0.0)
+                             face_layer.ACCENT if sketched else 0.0, plain.get("book"), loud)
     shapes = out["shapes"]
     strokes = focus_layer.keep_outside(out["strokes"], masks, size) + strokes
     strokes.sort(key=lambda stroke: stroke["paint_tier"] == "primary")  # 内部线在下、轮廓线在上

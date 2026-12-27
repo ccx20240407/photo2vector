@@ -99,7 +99,7 @@ npm run build    # 產出 web/dist
 
 草稿由兩個很小的模型在自己的電腦上寫：只用 CPU，照片不會發出去。寫完還會自己找到畫面裡的臉和讀得出的字，把那幾處放大了細畫（`sk_zoom`，默認開），不用手工框；頭髮、衣服仍是大塊。
 
-知道每樣東西是什麼之後，外形和裡面的塊整條重畫成幾段長弧和直線，圓的畫圓，像剪紙（`sk_bold`，0 到 2，默認 1；0 關閉）。這一步是純算法。
+知道每樣東西是什麼之後，外形和裡面的塊整條重畫成幾段長弧和直線，圓的畫圓，像剪紙（`sk_bold`，0 到 2，默認 1；0 關閉）。顏色也收攏：每樣東西一個底色加一檔影子，臉、手、腿同一套膚色，頭髮也是一套（`sk_tones`，0 到 3，默認 2；1 只有底色，0 關閉）。這兩步都是純算法。
 
 ```bash
 .venv/bin/pip install onnxruntime ai-edge-litert onnx     # 可選依賴；onnx 只在下載時轉換用
@@ -108,10 +108,11 @@ npm run build    # 產出 web/dist
 .venv/bin/python backend/run_draw.py draw scene.npz --out out.svg                    # 可以再加 --like 插畫.png
 .venv/bin/python backend/run_draw.py draw scene.npz --out whole.svg --stage3 sk_zoom=0  # 同一份場景，不放大的版本
 .venv/bin/python backend/run_draw.py draw scene.npz --out loose.svg --stage3 sk_bold=0  # 輪廓不重畫，跟著照片走
+.venv/bin/python backend/run_draw.py draw scene.npz --out flat.svg --stage3 sk_tones=1  # 每樣東西只有一個底色，像海報
 .venv/bin/python backend/run_draw.py draw scene.npz --out plain.svg --stage3 sketch=0   # 同一份場景，不照草稿的版本
 ```
 
-工作台的階段三面板也有「先認東西再畫（實驗）」開關，打開後下面多一個「自動放大臉和字」開關和一條「輪廓重畫」滑桿。只對 `illustration`、`flat`、`poster` 起作用。缺了哪個模型會說明，並照常畫。打開後，概括、理邊、自動畫臉不再起作用；手工框的重點區域照樣能用。
+工作台的階段三面板也有「先認東西再畫（實驗）」開關，打開後下面多一個「自動放大臉和字」開關，和「輪廓重畫」「顏色收攏」兩條滑桿。只對 `illustration`、`flat`、`poster` 起作用。缺了哪個模型會說明，並照常畫。打開後，概括、理邊、自動畫臉不再起作用；手工框的重點區域照樣能用。
 
 草稿也可以來自別處：任何看得懂圖的模型都能寫，手寫也行，用 `run_draw.py draw scene.npz --out out.svg --sketch 草稿.json` 畫。提示詞見 `docs/research/sketch/prompt.txt`，格式見 `backend/stage3/sketch.py` 的 `check`，35 張樣張的例子在 `samples/sketches/`。
 

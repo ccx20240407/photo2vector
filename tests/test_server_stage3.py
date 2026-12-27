@@ -206,5 +206,7 @@ def test_sketch_switch_is_reported_and_falls_back(monkeypatch):
     controls = {item["key"]: item for item in server.stage3_meta()["params"]}
     assert controls["sketch"]["kind"] == "toggle" and controls["gen_shade"]["requires"]["sketch"] == [0]
     assert controls["sk_zoom"]["requires"]["sketch"] == [1] and controls["sk_zoom"]["defaults"]["flat"] == 1 and "缺一样模型" in controls["sk_zoom"]["missing"]
+    tones = controls["sk_tones"]
+    assert tones["kind"] == "range" and tones["requires"]["sketch"] == [1] and tones["defaults"]["flat"] == 2 and (tones["min"], tones["max"], tones["step"]) == (0, 3, 1)
     bold = controls["sk_bold"]
     assert bold["kind"] == "range" and bold["requires"]["sketch"] == [1] and bold["defaults"]["flat"] == 1.0 and (bold["min"], bold["max"]) == (0.0, 2.0)

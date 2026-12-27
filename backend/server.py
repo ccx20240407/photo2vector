@@ -115,6 +115,12 @@ _STAGE3_CONTROLS = [
         "requires": {"sketch": [1], "preset": ["illustration", "flat", "poster"], "photo_detail": [0]},
     },
     {
+        "key": "sk_tones", "label": "颜色收拢", "kind": "range", "step": 1,
+        "hint": "每样东西用几档颜色：1 只有一个底色，2 是底色加一档影子，3 再多一档；特别深的投影另算。皮肤、头发全画面各用一套，"
+                "脸、手、腿同一套肤色。0 关闭，颜色跟着照片走。",
+        "requires": {"sketch": [1], "preset": ["illustration", "flat", "poster"], "photo_detail": [0]},
+    },
+    {
         "key": "photo_detail", "label": "照片细节档", "kind": "toggle",
         "hint": "保留照片中的更多色面，导出的可编辑色块会更多。勾线平涂使用阶段二笔画，无线平涂仍不描线。",
         "requires": {"preset": ["illustration", "flat"]},

@@ -13,9 +13,10 @@ backend/local_sketch.py 用小模型在本地写的、云端模型写的、手�
 3. 叠放（_stack）：后面的盖住前面的，每个像素归最上面的那样东西；挤剩下的细条归旁边。之后外形整条重画成几段长弧和直线
    （sk_bold，见 silhouette.py），里面的块上完色也这样画一遍。
 4. 上色（_pieces、_colors）：shade 的按照片的受光切成亮暗两档（shading.cut），pattern 的里面照原来的分区来，auto 的只留边缘清楚的；颜色从照片里取，
-   草稿写的主色只用来认是哪一种（免得取到背景、影子、反光）。
+   草稿写的主色只用来认是哪一种（免得取到背景、影子、反光）。之后颜色收拢（sk_tones，见 swatches.py）：每样东西一个底色加一档影子，
+   皮肤、头发全画面各用一套；同一档又挨着的先并成大块，再重画里面的轮廓。
 
-出来的是一份普通的分区，之后照常配色、照参考图派墨、定轮廓。"""
+出来的是一份普通的分区，之后照常照参考图派墨、定轮廓；配色在颜色收拢打开时由 swatches.py 定，关着时照常。"""
 
 from __future__ import annotations
 
@@ -28,14 +29,15 @@ import numpy as np
 from scipy.ndimage import distance_transform_edt, find_objects, gaussian_filter1d
 
 from color_space import srgb_to_oklab
-from stage3 import shading, silhouette
+from stage3 import shading, silhouette, swatches
 
 # sketch 照场景里带的草稿画（scene["sketch"]；没带就照常画）；sk_fit 轮廓往照片的分界上对准的力度（0 不挪，1 全力）；
 # sk_follow 跟边：照片上边缘清楚的地方用照片的边（0 全听草稿的）；sk_zoom 自己找到脸和字、放大了细画（要先提取，见 backend/auto_focus.py）；
-# sk_bold 轮廓重画：外形和里面的块整条重画成几段长弧和直线，零碎的小块不留（0 关闭；见 silhouette.py）
-SKETCH_DEFAULTS = {"sketch": 0, "sk_fit": 1.0, "sk_follow": 1.0, "sk_zoom": 1, "sk_bold": 1.0}
-SKETCH_RANGES = {"sketch": (0, 1), "sk_fit": (0.0, 1.0), "sk_follow": (0.0, 1.0), "sk_zoom": (0, 1), "sk_bold": (0.0, 2.0)}
-SKETCH_INTS = {"sketch", "sk_zoom"}
+# sk_bold 轮廓重画：外形和里面的块整条重画成几段长弧和直线，零碎的小块不留（0 关闭；见 silhouette.py）；
+# sk_tones 颜色收拢：每样东西几档颜色（1 只有底色，2 底色加一档影子，3 再多一档；0 关闭，颜色跟着照片走；见 swatches.py）
+SKETCH_DEFAULTS = {"sketch": 0, "sk_fit": 1.0, "sk_follow": 1.0, "sk_zoom": 1, "sk_bold": 1.0, "sk_tones": 2}
+SKETCH_RANGES = {"sketch": (0, 1), "sk_fit": (0.0, 1.0), "sk_follow": (0.0, 1.0), "sk_zoom": (0, 1), "sk_bold": (0.0, 2.0), "sk_tones": (0, 3)}
+SKETCH_INTS = {"sketch", "sk_zoom", "sk_tones"}
 
 # 照草稿画时别的绘制参数跟着改：草稿的形状已经概括好了，不再概括；同色的两样东西也不并；块大、颜色少，色味一偏就很显眼（同概括平涂）
 ADAPT = {"faces": 0, "gen_level": 0.0, "gen_neat": 0, "gen_spots": 0.0, "gen_shade": 0.0,
@@ -100,6 +102,7 @@ _MEET, _STRAY = 1.0, 6.0  # 没分开的代价（按共有的边占自己周长�
 _ORDER = 0.03  # 同一样东西的亮面和暗面至少差这么多，不许颠倒
 _TURNED = 0.02  # 配色之后色味差了这么多：并错了，重新挑一种
 _FAR, _SAME_TINT, _TINTED = 0.14, 0.02, 4.0  # 借用现成的颜色：离配好的颜色不过这么远，色味更要相近（藏青的袖子不能借沙发的墨绿）；色味的分量
+_WALL, _FIRM, _HUSH = 0.12, 0.45, 0.25  # 对着色样分色时，占画面到前者的大块（墙、天空）：最多挪 _FAR 的 _FIRM 倍、色味最多变 _SAME_TINT 的 _HUSH 倍
 _WORTH = 0.12  # 另调一种颜色至少要省下这么多代价
 
 
@@ -204,11 +207,11 @@ def crop(plan: dict, window) -> dict:
     low = np.array([window[0] * plan["w"], window[1] * plan["h"]])
     size = np.array([(window[2] - window[0]) * plan["w"], (window[3] - window[1]) * plan["h"]])
     things = []
-    for thing in plan["things"]:
+    for k, thing in enumerate(plan["things"]):
         polys = [np.asarray(points, np.float64) - low for points in thing["polys"]]
         polys = [p for p in polys if np.all(p.max(axis=0) > 0) and np.all(p.min(axis=0) < size)]
         if polys:
-            things.append({**thing, "polys": [p.round(2).tolist() for p in polys]})
+            things.append({**thing, "of": k, "polys": [p.round(2).tolist() for p in polys]})
     things = things or [{**plan["things"][0], "kind": "straight", "polys": [[[0.0, 0.0], [size[0], 0.0], size.tolist(), [0.0, size[1]]]]}]
     return {**plan, "w": float(size[0]), "h": float(size[1]), "things": things}
 
@@ -246,7 +249,7 @@ def closer(plan: dict, item: dict) -> dict:
         ids, count = np.unique(owner[inside], return_counts=True)
         main = int(ids[count.argmax()])
         if (owner == main).sum() > _FACE_LIKE * inside.sum():  # 占得最多的比脸大得多，是整个人、整片头发：上面另放一张脸
-            things.insert(main + 1, {"name": "脸", "color": None, "fill": "auto", "kind": "smooth", "width": 0.0, "polys": [oval.round(2).tolist()]})
+            things.insert(main + 1, {"name": "脸", "of": things[main].get("of"), "color": None, "fill": "auto", "kind": "smooth", "width": 0.0, "polys": [oval.round(2).tolist()]})
             main += 1
         if face["features"] and len(small) < 2:
             things[main] = {**things[main], "fill": "shade", "tones": _FACE_TONES}  # 五官重画，照片里的碎块不留；小脸一个底色加一块影子
@@ -729,11 +732,14 @@ def partition(scene: dict, source: dict, params: dict) -> dict:
             fill.append(color)
             whose.append(k)
             kin.append((k, int(groups[part])))
+    tones, swatch, notes = int(params.get("sk_tones", 0)), [], {}
+    if tones > 0:  # 颜色收拢：先认料、分档，挨着的同一档并成大块，再重画轮廓
+        labels, fill, whose, kin, swatch, notes = _gathered(labels, fill, whose, kin, plan, tones, scene.get("book"))
     if bold > 0:
         labels = silhouette.inner(labels, np.array(whose), bold, clear, _BIT * labels.size)
         left, labels = np.unique(labels, return_inverse=True)  # 整个被并掉的不留空号
         labels = labels.reshape(height, width)
-        fill, whose, kin = ([item[i] for i in left.tolist()] for item in (fill, whose, kin))
+        fill, whose, kin, swatch = ([item[i] for i in left.tolist()] if item else [] for item in (fill, whose, kin, swatch))
     count = len(fill)
     area = np.bincount(labels.ravel(), minlength=count).astype(np.float64)
     colors = np.array(fill)
@@ -746,7 +752,22 @@ def partition(scene: dict, source: dict, params: dict) -> dict:
     extraction.pop("cues", None)
     return {**source, "labels": labels.astype(np.int32), "fill": colors.astype(np.float32), "mean": colors.astype(np.float32), "area": area,
             "saliency": saliency.astype(np.float32), "chroma": np.hypot(colors[:, 1], colors[:, 2]).astype(np.float32), "hex": hexes,
-            "palette": palette_shares(hexes, area), "region_count": count, "extraction": extraction, "thing": np.array(whose, np.int64)}
+            "palette": palette_shares(hexes, area), "region_count": count, "extraction": extraction, "thing": np.array(whose, np.int64),
+            **(swatches.kept(swatch, notes) if tones > 0 else {})}
+
+
+def _gathered(labels: np.ndarray, fill: list, whose: list, kin: list, plan: dict, tones: int, book: dict | None):
+    """认料、分档、并块（见 swatches.py）。返回并好的 (labels, fill, whose, kin, 每片用第几个色样, 色样的账)。"""
+    names = [thing["name"] for thing in plan["things"]]
+    area = np.bincount(labels.ravel(), minlength=len(fill)).astype(np.float64)
+    color, thing = np.array(fill), np.array(whose)
+    sides = _boundaries(labels, thing, [sorted(set(kin)).index(item) for item in kin])
+    swatch, notes = swatches.gather(color, area, thing, sides, names, tones, book, [item.get("of") for item in plan["things"]], [item["kind"] == "fixed" for item in plan["things"]])
+    into = swatches.joined(swatch, thing, sides)
+    size = np.bincount(into, area)
+    mixed = np.stack([np.bincount(into, area * color[:, k]) for k in range(3)], axis=1) / size[:, None]
+    lead = [int(np.flatnonzero(into == i)[area[into == i].argmax()]) for i in range(len(size))]
+    return into[labels], list(mixed), thing[lead].tolist(), [kin[i] for i in lead], swatch[lead].tolist(), notes
 
 
 def _redrawn(owner: np.ndarray, plan: dict, bold: float, cells: np.ndarray, lab: np.ndarray, evidence: np.ndarray):
@@ -760,10 +781,11 @@ def _redrawn(owner: np.ndarray, plan: dict, bold: float, cells: np.ndarray, lab:
     return new, clear, (cells, lab, evidence)
 
 
-def set_apart(designed: dict, source: dict, most: int, heavy: float = 0.0) -> dict:
+def set_apart(designed: dict, source: dict, most: int, heavy: float = 0.0, fixed=(), dear=()) -> dict:
     """分色：照片里一样黑的毛衣、外套、钢琴，配完色是同一种黑，草稿却知道是三样东西。挨着的两样东西颜色太近时，
     把其中一样调亮或调暗一点，刚好看得出是两样就停。先动小的；照片里本来谁亮，还是谁亮。先借画面里已有的颜色，实在分不开才另调，
-    整幅画不超过 most 种。heavy：大块的颜色更不肯动（占满画面的一块，调一点的代价再加这么多倍），不然纸底会为了衬出上面的东西变暗。"""
+    整幅画不超过 most 种。heavy：大块的颜色更不肯动（占满画面的一块，调一点的代价再加这么多倍），不然纸底会为了衬出上面的东西变暗。
+    fixed：不许动的（皮肤、窗口里用全图色样的）；dear：其中颜色也不外借的（皮肤）：沙子借了肤色，腿的边就没了。"""
     from stage3.edge_routing import lab_to_hex
     from stage3.focus import palette_shares
 
@@ -771,6 +793,7 @@ def set_apart(designed: dict, source: dict, most: int, heavy: float = 0.0) -> di
     own, thing = np.asarray(source["fill"], np.float64), np.asarray(source["thing"])
     alive = [r for r in np.argsort(area, kind="stable").tolist() if area[r] > 0]
     share_of = area / area.sum()
+    gathered = any("meet" in item for item in source["extraction"]["boundaries"])  # 对着色样分色
     # 颜色一览：前面的是配色给的，后面的是这里新调的；now 每片用第几种
     names = list(dict.fromkeys(designed["hex"][r] for r in alive))
     colors = [np.asarray(designed["fill"], np.float64)[next(r for r in alive if designed["hex"][r] == name)] for name in names]
@@ -780,35 +803,44 @@ def set_apart(designed: dict, source: dict, most: int, heavy: float = 0.0) -> di
     # 配色凑种数时会把小块并到色味不同的颜色上（灰的头发并成粉的）：这样的不认，照它自己的颜色来
     turned = np.hypot(*(base - own)[:, 1:].T) > _TURNED
     base[turned] = own[turned]
-    near: dict[int, list[tuple[int, float]]] = {r: [] for r in alive}
+    near: dict[int, list[tuple[int, float, float]]] = {r: [] for r in alive}
     around = np.zeros(len(area))
     for item in source["extraction"]["boundaries"]:
-        for r, s in ((item["a"], item["b"]), (item["b"], item["a"])):
-            around[r] += item["length"]
-            near[r].append((s, item["length"]))
+        around[item["a"]] += item["length"]
+        around[item["b"]] += item["length"]
+    for item in source["extraction"]["boundaries"]:
+        a, b = item["a"], item["b"]
+        # 两样东西之间的边占小的那片周长多少；一样东西里面的只管明暗次序。色样的（swatches.board）已经一片一片算好加起来了
+        meet, kin = (item["meet"], min(1.0, item["kin"])) if gathered else (0.0, 1.0) if thing[a] == thing[b] else (math.sqrt(item["length"] / max(min(around[a], around[b]), 1.0)), 0.0)
+        near[a].append((b, meet, kin))
+        near[b].append((a, meet, kin))
+    free = [r for r in alive if r not in fixed]
+    kept = {int(now[r]) for r in alive if r in dear}
+    # 大块最多挪多远：占画面一成多的墙、天空，借也只借几乎一样的
+    big = {r: min(1.0, share_of[r] / _WALL) if gathered else 0.0 for r in alive}
+    dark = swatches.dim(own[:, 0]) if gathered else np.ones(len(own))
+    far, hush = {r: _FAR * (1.0 - (1.0 - _FIRM) * big[r]) for r in alive}, {r: _SAME_TINT * dark[r] * (1.0 - (1.0 - _HUSH) * big[r]) for r in alive}
 
     def cost(r: int, color: np.ndarray) -> float:
         """这一片用这种颜色：没分开的、明暗颠倒的，加上离它该有的颜色（配好的，或者照片上的）多远。"""
-        total = _STRAY * (1.0 + heavy * share_of[r]) * min(math.hypot(off[0], _TINTED * float(np.hypot(off[1], off[2]))) for off in (color - base[r], color - own[r]))
-        for s, length in near[r]:
+        total = _STRAY * (1.0 + heavy * share_of[r]) * min(math.hypot(off[0], _TINTED / dark[r] * float(np.hypot(off[1], off[2]))) for off in (color - base[r], color - own[r]))
+        for s, share, kin in near[r]:
             other, step = colors[now[s]], own[r, 0] - own[s, 0]
-            if thing[s] == thing[r]:
-                if abs(step) > 0.01:
-                    total += 2.0 * max(0.0, 1.0 - math.copysign(1.0, step) * (color[0] - other[0]) / _ORDER)
-                continue
-            share = math.sqrt(length / max(min(around[r], around[s]), 1.0))
-            total += _MEET * share * max(0.0, 1.0 - float(np.linalg.norm(color - other)) / _APART)
-            if abs(step) > 0.02 and step * (color[0] - other[0]) < 0:
-                total += 0.5 * share
+            if kin > 0 and abs(step) > (_ORDER if gathered else 0.01):
+                total += 2.0 * kin * max(0.0, 1.0 - math.copysign(1.0, step) * (color[0] - other[0]) / _ORDER)
+            if share > 0:
+                total += _MEET * share * max(0.0, 1.0 - float(np.linalg.norm(color - other)) / _APART)
+                if abs(step) > 0.02 and step * (color[0] - other[0]) < 0:
+                    total += 0.5 * share
         return total
 
     def borrow() -> None:
         """能用现成的颜色分开的先分开，换到不能再好。"""
         for _ in range(4):
             moved = False
-            for r in alive:
-                able = [k for k in range(len(colors)) if k == now[r] or turned[r] or any(np.linalg.norm(colors[k] - want) <= _FAR and np.hypot(*(colors[k] - want)[1:]) <= _SAME_TINT
-                                                                                         for want in (base[r], own[r]))]
+            for r in free:
+                able = [k for k in range(len(colors)) if k == now[r] or k not in kept and (turned[r] or any(np.linalg.norm(colors[k] - want) <= far[r] and np.hypot(*(colors[k] - want)[1:]) <= hush[r]
+                                                                                         for want in (base[r], own[r])))]
                 k = min(able, key=lambda k: (cost(r, colors[k]), k))
                 if cost(r, colors[k]) < cost(r, colors[now[r]]) - 1e-9:
                     now[r], moved = k, True
@@ -819,12 +851,12 @@ def set_apart(designed: dict, source: dict, most: int, heavy: float = 0.0) -> di
     while len(np.unique(now[alive])) < most:
         # 还分不开的，另调一种颜色：一次只加最划算的那一种，不为凑数去动别处的颜色
         best = (_WORTH, None, None)
-        for r in alive:
+        for r in free:
             before = cost(r, colors[now[r]])
             if before < best[0]:
                 continue
             # 先试照片上自己的颜色：小小的嘴唇配色时常被并成肤色，用回原来的就分开了
-            for start, lift in ((own[r], 0.0), *((base[r], lift) for lift in _LIFTS)):
+            for start, lift in ((own[r], 0.0), *((base[r], lift) for lift in _LIFTS if abs(lift) <= far[r])):
                 light = float(np.clip(start[0] + lift, 0.08, 0.985))
                 fresh = np.array([light, *(start[1:] * (light / max(start[0], 0.05)) ** 0.5)])
                 gain = before - cost(r, fresh)
