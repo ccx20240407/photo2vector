@@ -11,13 +11,15 @@
 3. 定色系和浓淡（_ink）。每个色系在每个明度上有一种事先定好的墨：浅的淡、中间的浓、深的偏冷。说不清是什么颜色的灰背景给一种环境色，
    和主体对着来；主体上灰的仍是灰的；发黄发橄榄的淡色当米白，不提成土黄。本来就鲜艳的不动它的明暗，也不许变灰。
 4. 主体从背景里站出来。看主体贴着背景的那一圈是深是浅，背景就往反方向让。
+   夜景例外：背景本来就暗、主体亮的，留着暗。
 5. 一起挑档位（_choose）。每种底料十档明度挑一档：离它该在的明度越近越好，照片上分得清、又挨着的两样要拉得开，谁亮谁暗不许颠倒。
    几十种料一起定：从六个起点出发，每次换省得最多的那一个，直到换谁都不更好。
 6. 收成几种墨（_inks）。差不多的并成一种，总数不超过上限；同一样东西里同色又挨着的并成一块（repaint）。
 
 皮肤另有规矩（_FLESH）：明度跟着照片，只许动一点点，深色皮肤不会被画浅；浓淡和色相照插画里常用的肤色来，照片只推它一点：
 冷光下的脸发灰、暖光下的脸发橙，那是灯的颜色。一样东西里的皮肤只有一个底色加一档影子；沾了水发灰的胳膊也用肤色。
-黑的就画黑：黑头发上那一点绿是环境光，放大了就成了墨绿的头发。"""
+五官跟着脸走（_features）：照片里眉毛比脸深多少，画里也深多少；眼白、牙是白的。
+黑的就画黑，白的就画白：黑头发上那一点绿是环境光，放大了就成了墨绿的头发。棕的不提成橙。"""
 
 from __future__ import annotations
 
@@ -82,7 +84,7 @@ _BROWN = (52.0, 24.0, 0.11, 1.4, 0.02)  # 棕色（色相在第一个左右第�
 _KHAKI = (0.065, 0.90)  # 背景发黄发橄榄、彩度不到前者的：土黄显脏，往后者（米白）提
 _PLAIN = (1.9, 0.022, 0.10)  # 主体的彩度最多到原来的几倍加多少；本来就有颜色的（彩度过 0.045）再放宽这么多
 _CUSP = 0.45  # 往色系最好看的明度靠几成
-_BEHIND = 0.26  # 背景和主体的轮廓至少差这么多明度
+_BEHIND, _AWAY, _FADED = 0.26, 0.25, 0.32  # 背景和主体的轮廓至少差这么多明度；为这个最多让开第二个，连同整张图拉开的，离照片最多第三个：再多砖墙就褪成白的了
 _NIGHT = (0.32, 0.04)  # 夜景：背景平均暗过前者，最多提亮后者这么多
 
 # ---- 挑档位 ----
@@ -90,7 +92,9 @@ _OWN, _DENSE, _GAIN = 1.0, 1.0, 1.25  # 离该在的明度、浓淡多远的分�
 _APART, _WANT, _WANT_OWN = 9.0, 0.27, 0.18  # 拉开的分量；两样东西、一样东西里的两种料，颜色想差这么多
 _LEAST = 0.10  # 挨着的两样东西至少差这么多
 _FRONT = 1.6  # 主体和背景之间拉不开的，代价再加到这么多倍
-_FADE = 6.0  # 有颜色的东西画成纸白的代价
+_FADE = 6.0  # 有颜色的东西画成纸白的代价；画成浅得快没颜色的，算一半
+_LIFT = (0.14, 0.93)  # 主体最多提亮前者；照片最亮的地方不到后者的（拍暗了），差多少再多提多少。拍得够亮的照片里，灰猫就是灰的
+_MOVED = 0.16  # 主体的明度离它该在的地方这么远以上，代价加倍地涨：灰猫不能为了和沙发拉开变成白猫
 _ORDER = 2.0  # 明暗颠倒的代价
 _STARTS = 6
 _SAME_INK, _TINTED, _APART_INK = 0.055, 1.25, 0.03  # 差不到第一个的两种颜色，用同一种墨；比的时候色味的差加到第二个倍；照片上差到第三个才算分得出来
@@ -221,8 +225,8 @@ def _stuffs(color: np.ndarray, area: np.ndarray, own: np.ndarray, back: np.ndarr
 # ====================== 挑颜色 ======================
 
 
-def _choose(color, area, meet, clear, own, back, skin) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """给每种底料挑颜色。meet、clear：两两挨着的边长、其中照片上分得清的。返回 (明度, 色相, 浓淡, 彩度下限, 彩度上限)。"""
+def _choose(color, area, meet, clear, own, back, skin, bright: float) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """给每种底料挑颜色。meet、clear：两两挨着的边长、其中照片上分得清的；bright：照片最亮的地方有多亮。返回 (明度, 色相, 浓淡, 彩度下限, 彩度上限)。"""
     count, lines = len(color), np.arange(len(color))
     light, chroma, hue = _polar(color)
     share = area / area.sum()
@@ -237,6 +241,7 @@ def _choose(color, area, meet, clear, own, back, skin) -> tuple[np.ndarray, np.n
     strength = strength * (1.0 - 0.75 * muddy * np.clip((0.075 - chroma) / 0.04, 0.0, 1.0))
     hue = hue - np.where(light < 0.62, 22.0, 6.0) * np.exp(-((_turn(92.0, hue) / 16.0) ** 2))  # 暗的黄会发绿发橄榄：往棕里转
     front = ~back
+    want = np.where(front, np.minimum(want, light + _LIFT[0] + max(0.0, _LIFT[1] - bright)), want)
     sure = (front | (share < _SMALL)) & ~skin
     inky, chalk = sure & (light < _INKY[0]) & (chroma < _INKY[1]), sure & (light > _CHALK[0]) & (chroma < _CHALK[1])
     paper = back & (light > _PAPER[0]) & (chroma < _PAPER[1])
@@ -265,11 +270,12 @@ def _choose(color, area, meet, clear, own, back, skin) -> tuple[np.ndarray, np.n
             elif abs(gap) < _BEHIND:
                 lighter, darker = edge + _BEHIND, edge - _BEHIND
                 goal = lighter if (gap > -0.04 and lighter < 0.97) or darker < 0.16 else darker
-                want = np.where(back, want + np.clip(goal - behind, -0.35, 0.35) * np.clip(1.0 - np.abs(want - behind) / 0.45, 0.3, 1.0) * (1.0 - vivid) * dull, want)
+                want = np.where(back, want + np.clip(goal - behind, -_AWAY, _AWAY) * np.clip(1.0 - np.abs(want - behind) / 0.45, 0.3, 1.0) * (1.0 - vivid) * dull, want)
     cream = np.exp(-((_turn(78.0, _polar(color)[2]) / 28.0) ** 2)) * np.clip((0.085 - chroma) / 0.02, 0.0, 1.0)  # 米色的画成白的不算错：白杯子、白裙子在暖光下就是米色
     khaki = back * (1.0 - vivid) * np.exp(-((_turn(88.0, _polar(color)[2]) / 24.0) ** 2)) * np.clip((_KHAKI[0] - chroma) / 0.03, 0.0, 1.0) * np.clip((want - 0.5) / 0.1, 0.0, 1.0)
     want = want + (0.0 if grey_picture else khaki) * np.maximum(_KHAKI[1] - want, 0.0)
     want = want + _CUSP * (1.0 - 0.8 * vivid) * strength * np.clip(1.0 - np.abs(want - best) / 0.28, 0.0, 1.0) * (best - want)
+    want = np.where(back, np.clip(want, light - _FADED, light + _FADED), want)
     want = np.where(skin, np.clip(light + np.clip(want - light, -0.05, 0.07), 0.16, 0.86), want)
     want = np.where(chalk, np.maximum(want, _WHITE - 0.03), np.where(paper, np.maximum(light, _KHAKI[1]), want))
     strength = strength * (1.0 - np.where(back, *_BROAD) * np.clip((share - 0.04) / 0.30, 0.0, 1.0) * (1.0 - vivid))
@@ -279,11 +285,12 @@ def _choose(color, area, meet, clear, own, back, skin) -> tuple[np.ndarray, np.n
     brown = np.exp(-((_turn(_BROWN[0], _polar(color)[2]) / _BROWN[1]) ** 2)) * np.clip((_BROWN[2] - chroma) / 0.04, 0.0, 1.0)
     most = np.where(skin, 0.2, np.where(plain, _ENV_CHROMA, most - brown * np.maximum(most - _BROWN[3] * chroma - _BROWN[4], 0.0)))
     inks = _bound(np.stack([_ink(level, hue, strength, skin) for level in _LEVELS], axis=1), least, np.broadcast_to(most[:, None], least.shape))
-    dense = np.where(skin, np.interp(want, *_FLESH.T) / want * strength, np.where(strength > 0, np.minimum(chroma / np.maximum(light, 0.12) * _GAIN, 0.42), 0.0))
+    dense = np.where(skin, np.interp(want, *_FLESH.T) / np.maximum(want, 0.12) * strength, np.where(strength > 0, np.minimum(chroma / np.maximum(light, 0.12) * _GAIN, 0.42), 0.0))
     ease = np.where(back, 0.35 + 1.25 * np.maximum(vivid, 1.0 - dull), 1.0 + 0.8 * vivid) * np.where(skin | chalk | paper, 5.0, np.where(inky, 2.0, 1.0))  # 越大越不肯动
     price = _OWN * (ease * (0.5 * np.sqrt(share) + 3.0 * share))[:, None] * (
         ((_LEVELS[None] - want[:, None]) / 0.13) ** 2 + _DENSE * ((np.hypot(inks[..., 1], inks[..., 2]) / _LEVELS[None] - dense[:, None]) / 0.10) ** 2
-        + _FADE * (_LEVELS[None] > 0.95) * (_step(chroma, 0.03, 0.05) * (1.0 - cream))[:, None])
+        + _FADE * ((_LEVELS[None] > 0.95) * _step(chroma, 0.03, 0.05)[:, None] + 0.5 * (_LEVELS[None] > 0.85) * _step(chroma, 0.045, 0.07)[:, None]) * (1.0 - cream)[:, None]
+        + 2.0 * front[:, None] * (np.maximum(np.abs(_LEVELS[None] - want[:, None]) - _MOVED, 0.0) / 0.08) ** 2)
     pair = _between(inks, color, want, share, meet, clear, own, back, skin)
     best_cost, chosen = np.inf, None
     dice = np.random.default_rng(0)
@@ -303,10 +310,11 @@ def _choose(color, area, meet, clear, own, back, skin) -> tuple[np.ndarray, np.n
 
 
 def _air(color, chroma, area, plain, front) -> float | None:
-    """灰背景用什么环境色：它自己偏什么颜色就用什么；看不出来就用主体的对面色，主体冷则暖、主体暖则冷。"""
+    """灰背景用什么环境色：它自己偏冷就用灰蓝，偏暖就用米色（照着它偏的那点红、那点紫画，墙会成脏粉）；看不出来就用主体的对面色，主体冷则暖、主体暖则冷。"""
     a, b = np.average(color[plain][:, 1:], axis=0, weights=area[plain])
     if np.hypot(a, b) > _AIR:
-        return float(np.degrees(np.arctan2(b, a)) % 360.0)
+        hue = float(np.degrees(np.arctan2(b, a)) % 360.0)
+        return float(np.clip(hue, 160.0, 275.0)) if 130.0 < hue < 320.0 else 72.0
     lively = front & (chroma > 0.04)
     if not lively.any():
         return None
@@ -474,7 +482,7 @@ def design(board: np.ndarray, who: np.ndarray, names: list[str], fills: list[str
     # 底料的明度听受光的那块，色味听大块的：一小块泛白的浪花定不了一池水的颜色
     tint = (group.T @ (area[:, None] * color[:, 1:] / np.maximum(color[:, :1], 0.12))) / (group.T @ area)[:, None]
     stuff = np.concatenate([color[leads][:, :1], tint * np.maximum(color[leads][:, :1], 0.12)], axis=1)
-    light, hue, strength, least, full = _choose(stuff, np.bincount(use, area), meet, clear, own[leads], back[leads], skin[leads])
+    light, hue, strength, least, full = _choose(stuff, np.bincount(use, area), meet, clear, own[leads], back[leads], skin[leads], float(np.percentile(look[..., 0], 99.0)))
     # 影子：比底色深一档，照片里差得多的多深一点；底色本来就深的少深一点
     gap = np.clip(stuff[use, 0] - color[:, 0], 0.0, 0.4)
     drop = _DROP * np.where(light[use] > 0.45, 1.0, 0.55) * np.where(skin[leads][use], 0.8, np.where(back, 0.6, 1.0)) * np.clip(gap / 0.10, 0.7, 1.25)

@@ -121,6 +121,21 @@ def test_places_apart_are_judged_on_their_own():
     assert len(np.unique(out[left])) <= 12 and pure[right].all() and not set(group[np.unique(out[left])].tolist()) & {7}
 
 
+def test_wheels_are_kept():
+    """圆整、深浅又差得明显的一块留着：没了轮子就看不出是车。歪歪扭扭的一条、差得不明显的不留。"""
+    wheel, worm, faint = (np.zeros((120, 200), np.uint8) for _ in range(3))
+    cv2.circle(wheel, (50, 70), 14, 1, -1)
+    cv2.polylines(worm, [np.array([[90, 100], [105, 60], [120, 100], [135, 60]])], False, 1, 4)
+    cv2.circle(faint, (170, 60), 14, 1, -1)
+    assert M._round(wheel > 0) and not M._round(worm > 0)
+    mask = np.ones(wheel.shape, bool)
+    lab = np.zeros((*mask.shape, 3), np.float32)
+    lab[..., 0] = 0.25 + 0.22 * (wheel + worm) + 0.1 * faint
+    plain = 1 + wheel.astype(int) + 2 * worm + 3 * faint
+    out, names, pure = M._loud(np.ones(mask.shape, np.int64), np.array([0, 1]), mask.copy(), plain, mask, lab, 200)
+    assert out.max() == 2 and np.array_equal(out == 2, wheel > 0) and names.tolist() == [0, 1, 2] and pure.all()
+
+
 def test_a_red_cross_on_a_messy_wall_is_kept():
     image = _thicket(dark=(90, 88, 84), light=(196, 192, 184))
     image[120:160, 180:220] = (214, 28, 36)

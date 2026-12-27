@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import hashlib
+import math
 import threading
 import time
 
@@ -58,6 +59,17 @@ PEOPLE = frozenset((
     "participant passenger patient pedestrian performer philosopher physicist plumber politician preacher president priest professor protester racer rapper "
     "rescuer researcher rider rower saxophonist scientist sculptor shirtless shopper skateboarder skater skier snowboarder socialite supermodel supporter "
     "tailor technician tourist trainer ultraman vendor violinist violist volunteer waiter waitress witch wrestler writer zombie").split())
+
+
+# 最后一个词是这些的是动物：找脸的模型有时把小狗也当成人脸，画上人的眼睛和嘴
+ANIMALS = frozenset((
+    "animal pet mammal wildlife creature beast dog puppy hound shepherd sheepdog greyhound collie retriever labrador poodle bulldog husky chihuahua corgi "
+    "dachshund beagle dalmatian doberman rottweiler pomeranian schnauzer pug cat kitten feline bear cub panda lion tiger leopard cheetah jaguar bobcat "
+    "catamount monkey ape gorilla chimpanzee orangutan baboon lemur horse pony donkey mule zebra cow bull calf cattle buffalo bison sheep lamb goat ram "
+    "alpaca antelope camel deer reindeer moose pig rabbit bunny hamster squirrel chipmunk mouse rat ferret fox wolf coyote raccoon badger beaver otter "
+    "meerkat hedgehog koala kangaroo sloth elephant rhinoceros hippo giraffe bird owl parrot penguin duck duckling goose swan chicken hen rooster turkey "
+    "eagle falcon vulture pigeon crow raven sparrow robin seal walrus frog lizard snake turtle tortoise fish").split())
+_DOUBT = 10.0  # 底下圈出来的是动物、又没有这么大把握是人脸的（见 find_faces.find 的 sure；人脸多在 8 以上，被认成狗的老人脸是 12，小狗是 7）：不当人脸
 
 
 _LOCK = threading.Lock()
@@ -134,6 +146,25 @@ def is_person(name: str) -> bool:
     """看最后一个词：jazz artist 是人，cowboy boot、police car 不是。"""
     words = name.lower().replace("-", " ").split()
     return bool(words) and words[-1] in PEOPLE and " ".join(words) not in _GADGETS
+
+
+def is_animal(name: str) -> bool:
+    words = name.lower().replace("-", " ").split()
+    return bool(words) and words[-1] in ANIMALS
+
+
+def on_beast(plan: dict, face: dict) -> bool:
+    """这张脸其实是动物的：没有把握，脸廓里占得最多的又是动物。plan：草稿；face：带 oval（相对坐标）和 sure。"""
+    if float(face.get("sure", math.inf)) >= _DOUBT:
+        return False
+    scale = 256.0 / max(plan["w"], plan["h"])
+    size = np.array([plan["w"], plan["h"]]) * scale
+    owner = np.zeros((math.ceil(size[1]), math.ceil(size[0])), np.int32)
+    for k, thing in enumerate(plan["things"]):
+        cv2.fillPoly(owner, [np.round(np.asarray(points, np.float64) * scale).astype(np.int32) for points in thing["polys"]], k)
+    inside = np.zeros(owner.shape, np.uint8)
+    cv2.fillPoly(inside, [np.round(np.asarray(face["oval"], np.float64) * size).astype(np.int32)], 1)
+    return bool(inside.any()) and is_animal(plan["things"][int(np.bincount(owner[inside > 0]).argmax())]["name"])
 
 
 def _smooth(mask: np.ndarray, sigma: float) -> np.ndarray:
@@ -291,6 +322,8 @@ def _faces(owner: np.ndarray, names: list[str], people: set[int], faces: list[di
         known = [(n, k) for k, n in zip(ids.tolist(), count.tolist()) if names[k].endswith(PARTS[3])]
         if known and max(known)[0] >= 0.35 * inside.sum():
             place = max(known)[1]
+        elif is_animal(names[ids[count.argmax()]]) and float(face.get("sure", math.inf)) < _DOUBT:
+            continue
         else:  # 没有圈出脸：脸廓里占得最多的那样东西上面补一张
             place = len(names)
             owner[inside & (owner == ids[count.argmax()])] = place

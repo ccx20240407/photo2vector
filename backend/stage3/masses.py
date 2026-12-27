@@ -9,7 +9,8 @@
 2. 眯眼（_kinds）：颜色并成至多三种。只差明暗的容易并，色味不同的不容易；暗处的深浅差压小，黑衣服的反光不算另一种颜色。
 3. 抹成大块（_blurred）：每种颜色的范围抹匀，谁占得多归谁；零碎的归旁边。大块的颜色只看占多数的那种，不取平均：
    黑石头缝里的雪平均进来，黑就成了脏灰。
-4. 扎眼的留着（_loud）：红十字、披风、灯，颜色和它所在的大块差得远，照原来的画。"""
+4. 扎眼的留着（_loud）：红十字、披风、灯，颜色和它所在的大块差得远，照原来的画；圆整的一块（车轮、表盘）深浅差得明显也留着，
+   没了轮子就看不出是车。"""
 
 from __future__ import annotations
 
@@ -29,6 +30,7 @@ _SPREAD, _WIDE = 0.007, 0.08  # 抹成大块时抹多宽：长边的倍数，也
 _CRUMB = (0.0020, 0.03)  # 不到画面、不到这一处的这么多：零碎
 _HUED, _LAMP, _BRIGHT = 0.055, 0.28, 0.75  # 扎眼：色味差过第一个；或者亮出第二个，又亮过第三个（灯）
 _SPOT, _SHARE = 0.0006, 0.25  # 扎眼的块占画面至少这么多，占这一处最多这么多
+_ROUND = (0.85, 0.55, 0.18, 0.01)  # 圆整：占自己凸包的第一个以上，圆度（4π面积 ÷ 周长²）过第二个；明度差过第三个、占这一处第四个以上的留着
 
 
 def _toned(color: np.ndarray) -> np.ndarray:
@@ -161,6 +163,13 @@ def _one(mask: np.ndarray, lab: np.ndarray, long_side: int, amount: float, plain
     return parts, first, seen == kinds
 
 
+def _round(where: np.ndarray) -> bool:
+    """是不是圆整的一块。"""
+    outline = max(cv2.findContours(where.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0], key=cv2.contourArea)
+    area, hull, length = cv2.contourArea(outline), cv2.contourArea(cv2.convexHull(outline)), cv2.arcLength(outline, True)
+    return area > _ROUND[0] * hull and 4.0 * np.pi * area > _ROUND[1] * length**2
+
+
 def _loud(parts: np.ndarray, kinds: np.ndarray, pure: np.ndarray, plain: np.ndarray, mask: np.ndarray, lab: np.ndarray, long_side: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """大块上面，扎眼的照原来的画。plain：照常分出来的块。返回值同 _one；扎眼的每块自成一种。"""
     area, canvas = int(np.count_nonzero(mask)), 0.75 * long_side * long_side
@@ -176,7 +185,8 @@ def _loud(parts: np.ndarray, kinds: np.ndarray, pure: np.ndarray, plain: np.ndar
             continue
         own = np.median(lab[where], axis=0)
         beneath = under[np.bincount(parts[where]).argmax()]
-        if np.hypot(*(own - beneath)[1:]) > _HUED or own[0] - beneath[0] > _LAMP and own[0] > _BRIGHT:
+        if np.hypot(*(own - beneath)[1:]) > _HUED or own[0] - beneath[0] > _LAMP and own[0] > _BRIGHT \
+                or abs(own[0] - beneath[0]) > _ROUND[2] and size > _ROUND[3] * area and _round(where):
             out[where], pure[where] = len(names), True
             names.append(max(names) + 1)
     return out, np.array(names, np.int64), pure

@@ -151,6 +151,22 @@ def test_the_last_word_says_whether_it_is_a_person(name, person):
     assert L.is_person(name) is person
 
 
+def _found_face(sure, where=(0.3, 0.2, 0.6, 0.6)):
+    turn = np.linspace(0, 2 * np.pi, 24, endpoint=False)
+    x0, y0, x1, y1 = where
+    oval = np.stack([(x0 + x1) / 2 + (x1 - x0) / 2 * np.cos(turn), (y0 + y1) / 2 + (y1 - y0) / 2 * np.sin(turn)], axis=1)
+    return {"oval": oval, "sure": sure, "parts": [], "masked": False}
+
+
+def test_a_puppy_does_not_get_a_human_face():
+    """找脸的模型把小狗认成了人：没把握、底下又圈出来是动物的，不当人脸。被认成狗的老人，把握大，照样是人。"""
+    assert L.is_animal("poodle") and L.is_animal("golden retriever") and not L.is_animal("person") and not L.is_animal("")
+    for name, sure, faces in (("poodle", 6.9, 0), ("dog", 12.0, 1), ("statue", 6.9, 1)):
+        plan = L.compose(_photo((60, 20, 220, 200, (240, 230, 210))), [_box(60, 20, 220, 200, name)], None, [_found_face(sure)])
+        assert sum(thing["name"] == "脸" for thing in plan["things"]) == faces
+        assert L.on_beast(plan, _found_face(sure)) is (faces == 0)
+
+
 def test_big_photos_are_averaged_when_shrunk():
     """一像素宽的黑白条缩小四倍：应当是均匀的灰，隔几个取一个就成了条纹。"""
     image = np.zeros((2560, 2560, 3), np.uint8)

@@ -367,3 +367,10 @@ def test_reference_upload_returns_the_style():
     Image.fromarray(np.full((200, 200, 3), 120, np.uint8)).save(plain, "PNG")
     with pytest.raises(server.HTTPException):
         asyncio.run(server.reference_style(server.UploadFile(io.BytesIO(plain.getvalue()), filename="b.png")))
+
+
+def test_soft_light_is_ironed_out_more_when_following_a_picture():
+    """墨少、颜色跳，块越少越清楚：扁平的力度加到 2.5 倍，有上限；关着的还是关着；不照草稿画时没有这个参数，不添。"""
+    flat = lambda value: K.adapt({"ink_ref": REF, "sk_flat": value}, 0.5)["sk_flat"]
+    assert flat(0.4) == pytest.approx(1.0) and flat(1.5) == 2.0 and flat(0.0) == 0.0
+    assert "sk_flat" not in K.adapt({"ink_ref": REF}, 0.5)

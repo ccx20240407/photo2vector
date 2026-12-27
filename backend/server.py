@@ -858,7 +858,7 @@ def illustrate_api(body: IllustrateBody):
         # 先认东西再画（可选）：本地写一份草稿，再找出要放大细画的脸和字；没开、或缺模型时为 None，说明写进返回值
         sketch_started = time.perf_counter()
         plan, sketch_note = local_sketch.for_params(rgb, user3)
-        spots, zoom_note = auto_focus.for_params(rgb, user3, (found["width"], found["height"])) if plan is not None else (None, {"status": "off"})
+        spots, zoom_note = auto_focus.for_params(rgb, user3, (found["width"], found["height"]), plan) if plan is not None else (None, {"status": "off"})
         sketch_ms = (time.perf_counter() - sketch_started) * 1000.0 if plan is not None else 0.0
         # 重点区域、自动找到的脸和字：每处放大后单独提取（按窗口缓存，挪一个框只重算那一个），挂到全图场景上
         focus_started = time.perf_counter()

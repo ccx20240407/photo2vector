@@ -59,7 +59,7 @@ def find(rgb: np.ndarray, size: tuple[int, int]) -> tuple[list[dict], dict]:
     try:
         for face in layer.study(rgb, find_faces.find(rgb), size):
             oval = np.asarray(face["oval"], np.float64)
-            out.append({"kind": "face", "oval": oval, "features": local_sketch.features(face), "box": _around(oval, size, _GROW_FACE),
+            out.append({"kind": "face", "oval": oval, "sure": face["sure"], "features": local_sketch.features(face), "box": _around(oval, size, _GROW_FACE),
                         "wide": float(np.ptp(oval * size, axis=0).min())})
     except find_faces.Unavailable as error:
         missing.append(f"找脸：{error}")
@@ -137,9 +137,10 @@ def place(spots: list[dict], window, only: bool = True) -> dict:
     return {"faces": faces, "texts": texts, "hold": [face["oval"] for face in faces] + texts if only else []}
 
 
-def for_params(rgb: np.ndarray, params: dict | None, size: tuple[int, int]) -> tuple[list[dict] | None, dict]:
+def for_params(rgb: np.ndarray, params: dict | None, size: tuple[int, int], plan: dict | None = None) -> tuple[list[dict] | None, dict]:
     """按阶段三参数决定要不要自动放大。返回 (要细画的几处或 None, 说明)；说明的 status：off 没开（sketch=0 或 sk_zoom=0）；
-    used 找过了（faces 几张脸、texts 哪些字，missing 缺了哪样模型）；unavailable 开了但两样模型都没有。"""
+    used 找过了（faces 几张脸、texts 哪些字，missing 缺了哪样模型）；unavailable 开了但两样模型都没有。
+    plan：写好的草稿，给了就把动物的脸去掉（见 local_sketch.on_beast）。"""
     from stage3 import parse_params
 
     user = parse_params(params)
@@ -149,6 +150,11 @@ def for_params(rgb: np.ndarray, params: dict | None, size: tuple[int, int]) -> t
     if not state["ready"]:
         return None, {"status": "unavailable", "reason": state["reason"]}
     spots, note = find(rgb, size)
+    if plan is not None:
+        import local_sketch
+
+        spots = [spot for spot in spots if not (spot["kind"] == "face" and local_sketch.on_beast(plan, spot))]
+        note = {**note, "faces": sum(spot["kind"] == "face" for spot in spots)}
     return spots, {"status": "used", **note}
 
 

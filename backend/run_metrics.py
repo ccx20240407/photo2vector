@@ -169,7 +169,7 @@ def run_pipeline(path: Path, sample_id: str, stage2: dict | None = None, stage3:
     plan, sketch_note = _sketch(rgb, sample_id, stage3, sketches)
     if sketch_note:
         print("  " + sketch_note, flush=True)
-    spots, zoomed = auto_focus.for_params(rgb, stage3, size) if plan else (None, {"status": "off"})
+    spots, zoomed = auto_focus.for_params(rgb, stage3, size, plan) if plan else (None, {"status": "off"})
     # 自动画脸（可选，--stage3 faces=1）：同上
     faces, note = find_faces.for_params(rgb, stage3) if not plan else (None, {"status": "off"})
     scene = {}
@@ -584,8 +584,8 @@ def main(argv: list[str] | None = None) -> int:
     meta: dict[str, dict] = {}
     panels: list = []
     overrides = {k: v for k, v in (("stage2", stage2), ("stage3", stage3), ("focus", bool(args.focus))) if v}
-    # 指标量的是「像不像原图」，调色（stage3/grade.py）是故意不像：没有明说时一律在调色之前量
-    stage3 = {"grade_vivid": 0, **stage3}
+    # 指标量的是「像不像原图」，调色（stage3/grade.py）、重新配色（stage3/scheme.py）是故意不像：没有明说时一律在换颜色之前量
+    stage3 = {"grade_vivid": 0, "sk_color": 0, **stage3}
     if args.svg:
         if not args.image or len(args.image) != len(args.svg):
             parser.error("--svg 需要同样数量的 --image")

@@ -289,7 +289,7 @@ def _traced(ring: np.ndarray, corner: float = 28.0) -> list:
 
 def study(rgb: np.ndarray, found: list[dict], size: tuple[int, int]) -> list[dict]:
     """rgb：原图（uint8）；found：find_faces.find 的结果；size：全图的显示尺寸。返回能存进场景的列表，每张脸：
-    box 脸的框、oval 脸廓、skin 皮肤的几种颜色（_skin）、masked 眼睛是不是被墨镜遮住、parts 五官的形状（[{"name", "curve", "color"}]）、
+    box 脸的框、oval 脸廓、sure 有多大把握是人脸（见 find_faces.find）、skin 皮肤的几种颜色（_skin）、masked 眼睛是不是被墨镜遮住、parts 五官的形状（[{"name", "curve", "color"}]）、
     zones 被五官替换的地方、soft 鼻子（碎块照样并掉，但深浅仍算数：脸的阴影常沿着鼻梁走）、guards 看不清所以没有重画的五官
     （原来的碎块不许动）。坐标都是相对画面的（0–1）。
     太小、失焦的不在里面；不能画五官的（全侧脸）skin 为 None、parts 为空，只用来放大。"""
@@ -318,7 +318,7 @@ def study(rgb: np.ndarray, found: list[dict], size: tuple[int, int]) -> list[dic
             return (frame.back(points) / scale).astype(np.float64)
 
         out.append({
-            "box": tuple(float(v) for v in box), "oval": place(q[_OVAL]), "skin": skin, "masked": masked,
+            "box": tuple(float(v) for v in box), "oval": place(q[_OVAL]), "skin": skin, "masked": masked, "sure": float(item["sure"]),
             "zones": [place(zone) for zone in zones], "guards": [place(guard) for guard in guards], "soft": [place(zone) for zone in soft],
             "parts": [{"name": name, "curve": [place(seg) for seg in curve], "color": [float(v) for v in color]} for name, curve, color in parts],
         })

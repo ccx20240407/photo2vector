@@ -84,7 +84,7 @@ def cmd_extract(args) -> int:
     plan, note = local_sketch.for_params(rgb, params)
     if note["status"] != "off":
         print(local_sketch.describe(note), file=sys.stderr if note["status"] == "unavailable" else sys.stdout)
-    spots, zoomed = auto_focus.for_params(rgb, params, size) if plan is not None else (None, {"status": "off"})
+    spots, zoomed = auto_focus.for_params(rgb, params, size, plan) if plan is not None else (None, {"status": "off"})
     faces, note = find_faces.for_params(rgb, params) if plan is None else (None, {"status": "off"})
     if boxes or faces or spots:
         scene = closeup.add_focus(scene, rgb, boxes, params or None, objects=objects, faces=faces, spots=spots)

@@ -140,6 +140,32 @@ def test_a_light_in_the_night_keeps_its_night():
     assert _light(after)[0] < _light(before)[0] + 0.1 and _light(after)[1] > _light(after)[0] + 0.35
 
 
+def test_a_grey_wall_is_blue_grey_or_beige_never_pink():
+    """照着灰墙偏的那点红去画，墙会成脏粉：偏暖的一律用米色，偏冷的用灰蓝。"""
+    board, who, names, _fills, _lab_, eye = _scene()
+    for wall, low, high in (("#b5aeae", 50.0, 110.0), ("#a9adb5", 160.0, 280.0)):
+        fills = [wall, "#a02020", "#701616"]
+        hue = float(_polar(_design(board, who, names, fills, _photo(board, fills), eye))[2][0])
+        assert low < hue < high
+
+
+def test_a_brick_wall_is_not_bleached():
+    board, who, names, _fills, _lab_, eye = _scene()
+    fills = ["#7b6a62", "#3a1414", "#240c0c"]
+    assert _light(_design(board, who, names, fills, _photo(board, fills), eye))[0] < _light(_lab(fills))[0] + 0.36
+
+
+def test_a_grey_cat_on_a_pink_sofa_stays_grey_unless_the_photo_is_dark():
+    """拍得够亮的照片里，画面最亮的东西是灰猫，也不提成白的；整张拍暗了的才跟着提亮。"""
+    board, who, names, _fills, _lab_, eye = _scene()
+    fills = ["#d6429a", "#a18f90", "#6c5f60"]
+    seen = _photo(board, fills)
+    dim = _light(_design(board, who, names, fills, seen, eye))[1]
+    seen[:12, :12] = (0.98, 0.0, 0.0)  # 照片里有白的高光：不是拍暗了
+    lit = _light(_design(board, who, names, fills, seen, eye))[1]
+    assert lit < _light(_lab(fills))[1] + 0.2 and lit <= dim
+
+
 def test_a_vivid_backdrop_is_left_alone():
     board, who, names, _fills, _lab_, eye = _scene()
     fills = ["#2fd3c8", "#8a8a20", "#5c5c14"]
