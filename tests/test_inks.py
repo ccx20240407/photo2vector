@@ -164,6 +164,76 @@ def test_windows_follow_the_full_picture():
     assert np.mean(np.array(again["hex"])[again["labels"]] == np.array(inks)[used[crop]]) > 0.97
 
 
+def _person(wall, coat, face, hand, table):
+    """墙、衣服、脸、衣服前面的手、桌子。颜色收拢过（见 swatches.py）：脸和手是同一个色样，桌子和墙碰巧也是。
+    返回 (没说哪是皮肤的, 说了的, 照片上的分区, 工作图)。"""
+    yy, xx = np.mgrid[:200, :300]
+    labels = np.zeros((200, 300), np.int32)
+    labels[(np.abs(xx - 90) <= 60) & (yy >= 80)] = 1
+    labels[((xx - 90) / 30.0) ** 2 + ((yy - 48) / 34.0) ** 2 <= 1] = 2
+    labels[((xx - 90) / 24.0) ** 2 + ((yy - 140) / 18.0) ** 2 <= 1] = 3
+    labels[(xx > 170) & (yy > 110)] = 4
+    part, lab = _scene(labels, [wall, coat, face, hand, table], noise=0.003)
+    same = {**part, "hex": [part["hex"][k] for k in (0, 1, 2, 2, 0)]}
+    return same, {**same, "own": part["fill"], "book": {"dear": [part["hex"][2]]}}, part, lab
+
+
+def _inks_at(out, *spots):
+    return [out["hex"][out["labels"][y, x]] for y, x in spots]
+
+
+FACE_AT, HAND_AT, WALL_AT, TABLE_AT = (48, 90), (140, 90), (10, 10), (180, 280)
+
+
+def test_skin_takes_one_ink_and_the_rest_stays_free():
+    """脸亮、手暗，一块一块挑会派成两种墨；收拢过的要派成一种。桌子和墙虽然是一个色样，照片上分得清，还是分开派。"""
+    same, gathered, part, lab = _person((0.50, -0.03, -0.08), (0.70, 0.04, 0.05), (0.78, 0.05, 0.05), (0.62, 0.06, 0.06), (0.62, -0.03, -0.08))
+    face, hand = _inks_at(K.repaint(same, part, lab, {"ink_ref": REF}), FACE_AT, HAND_AT)
+    assert face != hand  # 不收拢时就是两种，不然这个测试没有意义
+    out = K.repaint(gathered, part, lab, {"ink_ref": REF})
+    face, hand, wall, table = _inks_at(out, FACE_AT, HAND_AT, WALL_AT, TABLE_AT)
+    assert face == hand and wall != table
+    assert out["ink_of"] == {gathered["book"]["dear"][0]: K.parse(REF)["inks"].index(face)}
+    nobody = K.repaint({**gathered, "book": {"dear": []}}, part, lab, {"ink_ref": REF})  # 画面里没有皮肤：和不收拢时一样
+    assert np.array_equal(nobody["labels"], K.repaint(same, part, lab, {"ink_ref": REF})["labels"]) and nobody["ink_of"] == {}
+
+
+def test_skin_is_not_made_dark_or_loud():
+    """皮肤要像皮肤：为了和衣服分开也不派成深红；苍白的脸不派成最近的那种橙。"""
+    light = lambda name: float(K._lab([name])[0, 0])
+    for wall, coat in (((0.30, 0.0, 0.0), (0.86, 0.02, 0.05)), ((0.50, -0.03, -0.08), (0.75, -0.02, -0.05))):  # 暗墙前的白外套，蓝墙前的浅蓝外套
+        same, gathered, part, lab = _person(wall, coat, (0.78, 0.05, 0.05), (0.62, 0.06, 0.06), (0.62, -0.03, -0.08))
+        assert min(light(name) for name in _inks_at(K.repaint(same, part, lab, {"ink_ref": REF}), FACE_AT, HAND_AT)) < 0.45
+        assert light(_inks_at(K.repaint(gathered, part, lab, {"ink_ref": REF}), FACE_AT)[0]) > 0.7
+    inks = K._lab(["#f06d0a", "#fbdcae", "#1b2250"])
+    pale = (np.array([[0.76, 0.03, 0.045], [0.25, 0.0, -0.05]]), np.array([0.74, 0.25]), np.array([0.3, 0.7]), np.full(2, 0.4), np.array([[0, 1]]),
+            np.array([0.3]), np.array([0.9]), inks, np.full(3, 1 / 3))
+    assert K.assign(*pale)[0] == 0 and K.assign(*pale, dear=np.array([True, False]))[0] == 1
+
+
+def test_windows_give_skin_the_ink_of_the_full_picture():
+    """放大的脸：全图的皮肤派了什么墨，窗口里就用什么墨，哪怕全图在这个位置上画的是别的。"""
+    _same, gathered, part, lab = _person((0.50, -0.03, -0.08), (0.70, 0.04, 0.05), (0.78, 0.05, 0.05), (0.62, 0.06, 0.06), (0.62, -0.03, -0.08))
+    full = K.repaint(gathered, part, lab, {"ink_ref": REF})
+    inks, skin = K.parse(REF)["inks"], gathered["book"]["dear"][0]
+    for wanted in range(len(inks)):
+        around = np.full(part["labels"].shape, (wanted + 1) % len(inks)), full["ink_tone"], {skin: wanted}
+        assert set(_inks_at(K.repaint(gathered, part, lab, {"ink_ref": REF}, around), FACE_AT, HAND_AT)) == {inks[wanted]}
+
+
+def test_one_piece_per_group_changes_nothing():
+    """一组只有一块时，和不分组派得一样，组怎么编号都一样；整张只有一组也派得出来。"""
+    sky, coat, face, hair = (0.80, -0.03, -0.06), (0.45, -0.02, -0.08), (0.72, 0.05, 0.05), (0.20, 0.01, 0.01)
+    color, area = np.array([sky, coat, face, hair, (0.30, -0.02, -0.06)]), np.array([50, 25, 8, 6, 11]) / 100.0
+    style = K.parse("#21202d,#7d2d28,#0c6dc0,#8fb8e8,#f29e74,#f7ce97")
+    inks, shares = K._lab(style["inks"]), np.array(style["shares"])
+    given = (color, K._wanted(color, area, inks, shares), area, np.full(5, 0.4), np.array([(0, 1), (0, 2), (0, 3), (1, 2), (2, 3), (1, 4)]),
+             np.full(6, 0.4), np.full(6, 0.9), inks, shares)
+    for unit in (np.arange(5), np.arange(5)[::-1].copy(), np.array([2, 0, 4, 1, 3])):
+        assert np.array_equal(K.assign(*given, unit=unit), K.assign(*given))
+    assert len(set(K.assign(*given, unit=np.zeros(5, np.int64)).tolist())) == 1
+
+
 @pytest.fixture(scope="module")
 def scene():
     rng = np.random.default_rng(2)

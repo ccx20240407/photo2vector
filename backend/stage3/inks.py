@@ -66,6 +66,8 @@ _SAME, _KIN = 3.0, 0.035  # 颜色差不多的（_KIN）派成不同墨的代价
 _PART, _PART_LEAST = 0.4, 0.03  # 往参考图的配比上靠的力度；占比加上 _PART_LEAST 再比，太小的不计较
 _HINT = 2.0  # 重点区域的窗口：和全图同一个地方用的墨不同的代价
 _LEEWAY = 2.0  # 比最合自己的那种墨多出这么多代价的，算离得太远
+_DEAR, _DEAR_VIVID = 2.5, 0.1  # 皮肤派得不像自己，代价算前者这么多倍：衣服红一点蓝一点都行，脸深了、冷了一眼就看出来；鲜艳程度也要像，差后者这么多时是 1：苍白的脸不派成橙的
+_HELD = 1e3  # 墨已经定好的，换别的墨的代价
 _FAMILY = 4.0  # 同一样东西的两档明暗派成色相相反的两种墨的代价
 _INSIST, _PRESS, _CLEAR = 10, 1.5, 0.6  # 还撞色的边（分得清的程度过了 _CLEAR）最多再加几次价，每次加原来的这么多倍
 _ROUNDS, _BALANCE, _STARTS = 25, 8, 4  # 一轮轮换到不再变好；配比调几遍；从几个起点各试一次
@@ -294,10 +296,12 @@ def _ramp(x, low: float, high: float):
 
 
 def assign(color: np.ndarray, wanted: np.ndarray, area: np.ndarray, saliency: np.ndarray, pairs: np.ndarray, length: np.ndarray,
-           apart: np.ndarray, inks: np.ndarray, shares: np.ndarray, hint: np.ndarray | None = None) -> np.ndarray:
+           apart: np.ndarray, inks: np.ndarray, shares: np.ndarray, hint: np.ndarray | None = None,
+           held: np.ndarray | None = None, unit: np.ndarray | None = None, dear: np.ndarray | None = None) -> np.ndarray:
     """每块派哪种墨。color：每块在照片上的平均色（OKLab）；wanted：该有的明度（_wanted）；area：占画面多少（和为 1）；pairs：相邻的两块；
     length：共有的边长 ÷ 对角线；apart：是两样东西的把握；hint：[块, 墨] 全图在这块的位置上各种墨占多少（重点区域的窗口才有，
-    这时不凑配比：一张脸里本来就只有几种墨）。"""
+    这时不凑配比：一张脸里本来就只有几种墨）。held：已经定好用第几种墨的块，-1 = 没定。
+    unit：每块属于第几组，一组只派一种墨；dear：哪些块是皮肤，更要像自己。"""
     count, kinds = len(area), len(inks)
     if count == 0 or kinds == 1:
         return np.zeros(count, np.int64)
@@ -315,6 +319,10 @@ def assign(color: np.ndarray, wanted: np.ndarray, area: np.ndarray, saliency: np
     if hint is not None:
         own += _HINT * (hint.sum(axis=1, keepdims=True) - hint)
     odd = own - own.min(axis=1, keepdims=True) > _LEEWAY  # 离自己太远的墨：为了和旁边分开也不许用
+    if dear is not None:
+        own[dear] = _DEAR * (own[dear] + ((chroma[dear][:, None] - ink_chroma[None]) / _DEAR_VIVID) ** 2)
+    if held is not None:
+        own[held >= 0] += _HELD * (held[held >= 0][:, None] != np.arange(kinds))
     weight = np.maximum(area, 1e-9) ** _AREA * (0.6 + np.clip(saliency, 0.0, 1.0))
     own *= weight[:, None]
     # ---- 和旁边：[边, 左边的墨, 右边的墨] ----
@@ -341,8 +349,24 @@ def assign(color: np.ndarray, wanted: np.ndarray, area: np.ndarray, saliency: np
     around = kin.sum(axis=1)
     bond = (_SAME * weight * np.minimum(1.0, around / weight) / np.maximum(around, 1e-9))[:, None] * kin
     bond = bond + bond.T
-    return _solve(own, odd, a, b, edge, meet, clear, far[0], bond, kin > 0.5 * weight[None], weight, area, shares / shares.sum(),
-                  _PART if hint is None else 0.0)
+    close, shares, part = kin > 0.5 * weight[None], shares / shares.sum(), _PART if hint is None else 0.0
+    if unit is None:
+        return _solve(own, odd, a, b, edge, meet, clear, far[0], bond, close, weight, area, shares, part)
+    # ---- 一组只派一种墨：各块的代价加起来，和谁挨着也加起来 ----
+    member = np.zeros((int(unit.max()) + 1, count))
+    member[unit, np.arange(count)] = 1.0
+    own, weight, area, bond = member @ own, member @ weight, member @ area, member @ bond @ member.T
+    np.fill_diagonal(bond, 0.0)
+    u, v = unit[a], unit[b]
+    edge = np.where((u > v)[:, None, None], edge.transpose(0, 2, 1), edge)
+    keys, at = np.unique(np.stack([np.minimum(u, v), np.maximum(u, v)], axis=1)[u != v], axis=0, return_inverse=True)
+    joint = np.zeros((len(keys), len(a)))
+    joint[at.ravel(), np.flatnonzero(u != v)] = 1.0
+    clear = joint @ (clear * np.sqrt(length)) / np.maximum(joint @ np.sqrt(length), 1e-12)
+    odd = (own - own.min(axis=1, keepdims=True)) / weight[:, None] > _LEEWAY
+    close = member @ close @ member.T > 0.5 * np.outer(member.sum(axis=1), member.sum(axis=1))
+    edge, meet = (np.einsum("ij,jkl->ikl", joint, item) for item in (edge, meet))
+    return _solve(own, odd, keys[:, 0], keys[:, 1], edge, meet, clear, far[0], bond, close, weight, area, shares, part)[unit]
 
 
 def _solve(own, odd, a, b, edge, meet, clear, far, bond, close, weight, area, shares, part) -> np.ndarray:
@@ -434,8 +458,9 @@ def _solve(own, odd, a, b, edge, meet, clear, far, bond, close, weight, area, sh
 def repaint(designed: dict, source: dict, lab: np.ndarray, params: dict,
             around: tuple[np.ndarray, tuple[np.ndarray, np.ndarray]] | None = None) -> dict:
     """designed：配好色、整理过的分区；source：配色前的分区（是不是两样东西的把握记在它的边界上）；lab：去纹理的工作图。
-    around：重点区域的窗口用——(全图在每个像素上用的是第几种墨，-1 = 不知道；全图的明暗对应)，同一样东西在窗口内外画得一样。
-    返回每块换成参考图的墨、同墨相邻已经并好的分区；ink_tone 是这张图的明暗对应（照片上的明度 → 该有的明度）。"""
+    around：重点区域的窗口用——(全图在每个像素上用的是第几种墨，-1 = 不知道；全图的明暗对应；全图皮肤的各个色样派的墨)，同一样东西在窗口内外画得一样。
+    颜色收拢过、画面里有皮肤的（见 swatches.py）派两遍：先一个色样一种墨，只为定下皮肤的，脸、手、腿还是一套；再让别的东西一块一块地挑。
+    返回每块换成参考图的墨、同墨相邻已经并好的分区；ink_tone 是这张图的明暗对应（照片上的明度 → 该有的明度），ink_of 是皮肤的各个色样派的墨。"""
     from skimage.measure import label as label_parts
 
     from stage3.focus import palette_shares
@@ -461,14 +486,25 @@ def repaint(designed: dict, source: dict, lab: np.ndarray, params: dict,
         order = np.argsort(color[:, 0], kind="stable")
         tone = (color[order, 0], wanted[order])
     else:
-        used, tone = around
+        used, tone, *skins = around
         known = used.ravel() >= 0
         hint = np.zeros((count, len(inks)))
         np.add.at(hint, (flat[known], used.ravel()[known]), 1.0)
         hint /= area[:, None]
         wanted = np.interp(color[:, 0], *tone)
-    pick = assign(color, wanted, area / area.sum(), mean(np.asarray(source["saliency"], np.float32)[old]), pairs,
-                  length / math.hypot(*labels.shape), np.array([item["apart"] for item in records]), inks, shares, hint)
+    given = (color, wanted, area / area.sum(), mean(np.asarray(source["saliency"], np.float32)[old]), pairs,
+             length / math.hypot(*labels.shape), np.array([item["apart"] for item in records]), inks, shares, hint)
+    held, ink_of = None, dict(skins[0]) if around is not None and skins else {}
+    if "own" in designed:
+        whole = np.empty(count, np.int64)
+        whole[flat] = np.asarray(designed["labels"]).ravel()
+        names = np.array([designed["hex"][k] for k in whole])
+        skin = np.isin(names, designed["book"]["dear"])
+        if around is None and skin.any():
+            first = assign(*given, unit=np.unique(names, return_inverse=True)[1].ravel(), dear=skin)
+            ink_of = dict(zip(names[skin].tolist(), first[skin].tolist()))
+        held = np.array([ink_of.get(name, -1) for name in names.tolist()])
+    pick = assign(*given, held)
     # 同墨相邻的并成一块；照草稿画的（见 sketch.py）只在同一样东西里并，一样东西还是一个图层
     thing = None if designed.get("thing") is None else np.asarray(designed["thing"])[np.asarray(designed["labels"])]
     final = label_parts(pick[labels] if thing is None else thing * len(inks) + pick[labels], connectivity=1, background=-1) - 1
@@ -496,7 +532,7 @@ def repaint(designed: dict, source: dict, lab: np.ndarray, params: dict,
     return {**designed, "labels": final.astype(np.int32), "fill": fill, "mean": np.stack([pooled(color[:, k]) for k in range(3)], axis=1).astype(np.float32),
             "area": size, "saliency": pooled(mean(np.asarray(source["saliency"], np.float32)[old])).astype(np.float32),
             "chroma": np.hypot(fill[:, 1], fill[:, 2]).astype(np.float32), "hex": hexes, "palette": palette_shares(hexes, size),
-            "region_count": total, "ink_tone": tone, "extraction": designed.get("extraction") and {**designed["extraction"], "regions": regions, "boundaries": records}}
+            "region_count": total, "ink_tone": tone, "ink_of": ink_of, "extraction": designed.get("extraction") and {**designed["extraction"], "regions": regions, "boundaries": records}}
 
 
 def _borders(labels: np.ndarray, old: np.ndarray, source: dict) -> tuple[np.ndarray, np.ndarray, list[dict]]:

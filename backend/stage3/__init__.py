@@ -726,14 +726,14 @@ def _focus_layers(scene: dict, user: dict, partition: dict, windows: list[dict],
 
 
 def _inks_around(user: dict, partition: dict, item: dict) -> tuple | None:
-    """照参考图画时：(窗口里每个像素对着的全图用的是第几种墨, 全图的明暗对应)。同一样东西在窗口内外用同一种墨。"""
+    """照参考图画时：(窗口里每个像素对着的全图用的是第几种墨, 全图的明暗对应, 全图皮肤的各个色样派的墨)。同一样东西在窗口内外用同一种墨。"""
     if not inks.active(user):
         return None
     names = inks.parse(user["ink_ref"])["inks"]
     codes, colors = focus_layer.color_codes(partition)
     lut = np.array([names.index(value) if value in names else -1 for value in colors] or [-1], np.float32)
     height, width = item["scene"]["partition"]["labels"].shape
-    return np.rint(focus_layer.to_local(lut[codes], item["window"], (width, height), nearest=True)).astype(np.int64), partition["ink_tone"]
+    return np.rint(focus_layer.to_local(lut[codes], item["window"], (width, height), nearest=True)).astype(np.int64), partition["ink_tone"], partition["ink_of"]
 
 
 def _graded(shapes: list[dict], ground: str, strokes: list[dict], palette: list[dict], user: dict) -> tuple:
