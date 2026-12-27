@@ -61,7 +61,8 @@ _ACROSS = (0.25, 0.03)  # 窗口里外同一样东西：明度、色味差不到
 _PAIR, _PAIR_TINT, _PAIR_GREY = 0.27, 0.065, 0.05  # 底色和影子：明度最多差这么多，色味除以明度之后最多差这么多（后者是灰的）
 _MUD, _MUD_HUE, _MUDDY = (0.015, 0.06), (75.0, 135.0), 2.2  # 脏灰绿的暗部多半是旁边的光照上去的：彩度、色相在这两段里的，放宽这么多倍，归给底色
 _SHADED = 0.035  # 比底色暗不到这么多的看不出是影子，用底色：窗口里外同一面墙，量出来总会差一点
-_GLINT, _GLEAM, _BIT = 0.40, 0.05, 0.10  # 亮的一块不到暗的第一个那么大、也不到画面的第二个：是高光、浪花，不是底色；暗的一块不到亮的第三个那么大：不值得另算一档
+_GLINT, _GLEAM = 0.40, 0.05  # 亮的一块不到暗的第一个那么大、也不到画面的第二个：是高光、浪花，不是底色
+_BIT, _SPECK = 0.10, 0.004  # 暗的几块加起来不到亮的第一个那么大、也不到画面的第二个：不值得另算一档
 _ALIKE, _ALIKE_OWN, _VERY = 0.05, 0.03, 0.012  # 隔开的两样东西、同一样东西里、挨着的两样东西，颜色差不到这么多就是同一种料
 _TOUCHING = 0.08  # 共有的边占到小的那块周长的这么多，才算挨着
 _FLESH_ALIKE, _FLESH_SHADE, _FLESH_FAR = 0.09, 0.06, 0.13  # 两处皮肤差不到第一个是一套；一样东西里暗过第二个的是影子；两样东西（脸和手）之间暗过第三个才算，差一点的还是一个肤色
@@ -82,6 +83,7 @@ _KHAKI = (0.065, 0.90)  # 背景发黄发橄榄、彩度不到前者的：土黄
 _PLAIN = (1.9, 0.022, 0.10)  # 主体的彩度最多到原来的几倍加多少；本来就有颜色的（彩度过 0.045）再放宽这么多
 _CUSP = 0.45  # 往色系最好看的明度靠几成
 _BEHIND = 0.26  # 背景和主体的轮廓至少差这么多明度
+_NIGHT = (0.32, 0.04)  # 夜景：背景平均暗过前者，最多提亮后者这么多
 
 # ---- 挑档位 ----
 _OWN, _DENSE, _GAIN = 1.0, 1.0, 1.25  # 离该在的明度、浓淡多远的分量；浓淡（彩度除以明度）比照片高这么多倍
@@ -190,7 +192,7 @@ def _stuffs(color: np.ndarray, area: np.ndarray, own: np.ndarray, back: np.ndarr
                 if area[k] < min(_GLINT * area[j], _GLEAM * area.sum()):  # 高光：归到底色
                     base[k] = j
                     break
-                base[j], dark[j] = k, area[j] > _BIT * area[k] and light[k] - light[j] > _SHADED
+                base[j], dark[j] = k, area[j] > min(_BIT * area[k], _SPECK * area.sum()) and light[k] - light[j] > _SHADED
     for k in range(count):  # 归到的那一块自己又归了别人
         while base[base[k]] != base[k]:
             dark[k] |= dark[base[k]]
@@ -257,7 +259,10 @@ def _choose(color, area, meet, clear, own, back, skin) -> tuple[np.ndarray, np.n
         if rim.sum() > 0:
             edge, behind = float((rim * want[front]).sum() / rim.sum()), float(np.average(want[back], weights=area[back]))
             gap = behind - edge
-            if abs(gap) < _BEHIND:
+            night = float(np.average(light[back], weights=area[back]))
+            if night < _NIGHT[0] and edge - (night + _NIGHT[1]) > _BEHIND:  # 黑夜里的一盏灯：背景本来就暗、主体又亮，留着暗，不跟着整张图提亮
+                want = np.where(back, np.minimum(want, light + _NIGHT[1]), want)
+            elif abs(gap) < _BEHIND:
                 lighter, darker = edge + _BEHIND, edge - _BEHIND
                 goal = lighter if (gap > -0.04 and lighter < 0.97) or darker < 0.16 else darker
                 want = np.where(back, want + np.clip(goal - behind, -0.35, 0.35) * np.clip(1.0 - np.abs(want - behind) / 0.45, 0.3, 1.0) * (1.0 - vivid) * dull, want)

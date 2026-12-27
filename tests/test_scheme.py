@@ -90,6 +90,14 @@ def test_a_glint_goes_into_the_base_colour():
     assert base.tolist() == [1, 1] and dark.tolist() == [True, False]
 
 
+def test_dark_flecks_count_together():
+    """虎斑、碎石缝：一块块很小，加起来看得见就留着；真的就那么一点的并掉。差得看不出来的不算影子。"""
+    assert _stuffs(["#d2946a", "#a56f4c"], [9900, 100], [0, 0])[1].tolist() == [False, True]
+    assert _stuffs(["#d2946a", "#a56f4c"], [9990, 10], [0, 0])[1].tolist() == [False, False]
+    base, dark = _stuffs(["#d2946a", "#cd9067"], [500, 500], [0, 0])
+    assert base.tolist() == [0, 0] and not dark.any()
+
+
 def test_two_things_side_by_side_stay_two_even_when_alike():
     meet = [[0, 40], [40, 0]]
     apart, _dark = _stuffs(["#7a5b3a", "#7c5f40"], [300, 200], [0, 1])
@@ -122,6 +130,14 @@ def test_a_grey_backdrop_moves_away_from_the_outline_of_the_subject():
     assert _light(dark)[0] > max(_light(dark)[1:]) + 0.2  # 主体深，背景让亮
     before = _lab(["#6a6a6a", "#4a3a34"])
     assert _light(dark)[0] - _light(dark)[1] > before[0, 0] - before[1, 0]
+
+
+def test_a_light_in_the_night_keeps_its_night():
+    """漆黑的树林里一朵亮蘑菇：背景不跟着整张图提亮。"""
+    board, who, names, _fills, _lab_, eye = _scene()
+    fills = ["#141c18", "#d9a06a", "#a86c3c"]
+    after, before = _design(board, who, names, fills, _photo(board, fills), eye), _lab(fills)
+    assert _light(after)[0] < _light(before)[0] + 0.1 and _light(after)[1] > _light(after)[0] + 0.35
 
 
 def test_a_vivid_backdrop_is_left_alone():
