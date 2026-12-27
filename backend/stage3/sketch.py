@@ -30,7 +30,7 @@ import numpy as np
 from scipy.ndimage import distance_transform_edt, find_objects, gaussian_filter1d
 
 from color_space import srgb_to_oklab
-from stage3 import masses, shading, silhouette, swatches
+from stage3 import masses, shading, silhouette, swatches, words
 
 # sketch 照场景里带的草稿画（scene["sketch"]；没带就照常画）；sk_fit 轮廓往照片的分界上对准的力度（0 不挪，1 全力）；
 # sk_follow 跟边：照片上边缘清楚的地方用照片的边（0 全听草稿的）；sk_zoom 自己找到脸和字、放大了细画（要先提取，见 backend/auto_focus.py）；
@@ -837,7 +837,7 @@ def _redrawn(owner: np.ndarray, plan: dict, bold: float, cells: np.ndarray, lab:
     clear = np.clip(evidence / _SEEN, 0.0, 1.0)
     room = silhouette.rooms(np.bincount(owner.ravel(), minlength=count), owner.shape, bold)
     room[[thing["kind"] in ("ellipse", "line", "fixed") for thing in plan["things"]]] = 0.0
-    new = _swept(silhouette.redraw(owner, np.arange(count), room, clear))
+    new = _swept(silhouette.redraw(owner, np.arange(count), room, clear, lumpy=np.array([words.is_worn(thing["name"]) for thing in plan["things"]])))
     cells, lab, evidence, clear = silhouette.carried(new != owner, new, cells, lab, evidence, clear)
     return new, clear, (cells, lab, evidence)
 
@@ -937,6 +937,14 @@ def set_apart(designed: dict, source: dict, most: int, heavy: float = 0.0, fixed
             "palette": palette_shares(hexes, area)}
 
 
+def lumpy(partition: dict, plan: dict) -> set[int]:
+    """哪些区域是衣服、身体的主要一块：形状再圆也不画成正圆（见 ovals.find）。"""
+    thing = np.asarray(partition["thing"])
+    area = np.bincount(np.asarray(partition["labels"]).ravel(), minlength=len(thing)).astype(np.float64)
+    whole = np.bincount(thing, area, len(plan["things"]))
+    return {r for r, k in enumerate(thing.tolist()) if area[r] > 0.5 * whole[k] and words.is_worn(plan["things"][k]["name"])}
+
+
 def layered(shapes: list[dict], partition: dict, plan: dict, name: str = "") -> list[dict]:
     """每个色块记上它属于哪样东西（SVG 里一样东西一个图层）。name：放大的那几处另起一组图层，名字前面加上它。"""
     names, thing = layer_names(plan), np.asarray(partition["thing"])
@@ -953,6 +961,8 @@ def _pieces(thing: dict, mask: np.ndarray, lab: np.ndarray, source: np.ndarray, 
         return tones, np.zeros(int(tones.max()) + 1, np.int64), None
     if thing["fill"] == "auto":
         plain = _sorted_out(mask, lab, source, evidence, long_side, blade, bold)
+        if words.is_animal(thing["name"]):  # 花纹、眼睛正是要看的，不当成乱
+            return (*plain, None)
         return masses.masses(mask, lab, long_side, broad, *plain) or (*plain, None)
     if thing["fill"] == "pattern":
         inner = np.where(mask, source, -1)

@@ -79,9 +79,9 @@ def inked(lab: np.ndarray) -> bool:
 # ====================== 整幅图 ======================
 
 
-def redraw(labels: np.ndarray, rank: np.ndarray, room: np.ndarray, clear: np.ndarray, group: np.ndarray | None = None) -> np.ndarray:
+def redraw(labels: np.ndarray, rank: np.ndarray, room: np.ndarray, clear: np.ndarray, group: np.ndarray | None = None, lumpy: np.ndarray | None = None) -> np.ndarray:
     """每个形状的外形重画一遍，返回新的标签图。rank：谁在前（大的在前）；room：见 rooms；clear：0..1，照片上这里的边清不清楚。
-    group：给了就只许同一组的互相让，别组的当成在最前面。"""
+    group：给了就只许同一组的互相让，别组的当成在最前面；lumpy：哪些形状再圆也不画成正圆（衣服、身体，见 ovals.LIMB）。"""
     height, width = labels.shape
     out = np.full((height + 2, width + 2), -1, np.int64)
     out[1:-1, 1:-1] = labels
@@ -90,7 +90,7 @@ def redraw(labels: np.ndarray, rank: np.ndarray, room: np.ndarray, clear: np.nda
     kin = np.append(np.zeros(len(rank), np.int64) if group is None else group, -1)
     boxes = find_objects(labels.astype(np.int64) + 1, max_label=len(rank))
     for k in np.argsort(-np.asarray(rank), kind="stable").tolist():
-        size = float(room[k])
+        size, most = float(room[k]), 360.0 if lumpy is None or not lumpy[k] else ovals.LIMB
         if size <= 0 or boxes[k] is None:
             continue
         here = out == k
@@ -104,7 +104,7 @@ def redraw(labels: np.ndarray, rank: np.ndarray, room: np.ndarray, clear: np.nda
         for part in _TRIES:
             change = np.zeros(mask.shape, bool)
             for P, weight, closed in _own(mask, behind, sure[box], part * size):
-                change ^= _flip(P, weight, closed, part * size, mask.shape)
+                change ^= _flip(P, weight, closed, part * size, mask.shape, most)
             if not _broken(mask, (mask ^ (change & (mask | behind))), size):
                 break
         else:
@@ -174,14 +174,14 @@ def _own(mask: np.ndarray, behind: np.ndarray, sure: np.ndarray, size: float):
             yield q[a:b], weight[a:b], False
 
 
-def _flip(P: np.ndarray, weight: np.ndarray, closed: bool, size: float, hw: tuple[int, int]) -> np.ndarray:
+def _flip(P: np.ndarray, weight: np.ndarray, closed: bool, size: float, hw: tuple[int, int], most: float = 360.0) -> np.ndarray:
     """一截边重画之后要换边的像素。"""
     nothing = np.zeros(hw, bool)
     if len(P) < 8 or float(np.hypot(*np.diff(P, axis=0).T).sum()) < 3.0 * size:
         return nothing
     tree = cKDTree(P)
     for part in _TRIES:
-        Q = stroke(P, closed, part * size, weight)
+        Q = stroke(P, closed, part * size, weight, most)
         if Q is None:
             return nothing
         if float(tree.query(Q)[0].max()) <= _STRAY * part * size:
@@ -299,15 +299,16 @@ def _crumbs(labels: np.ndarray, whose: np.ndarray, least: float) -> np.ndarray:
 # ====================== 一条边 ======================
 
 
-def stroke(P: np.ndarray, closed: bool, size: float, weight: np.ndarray) -> np.ndarray | None:
-    """一条边重画之后的折线。P：原来的边，首尾同一点就是闭合的；size：多大的起伏可以抹掉；weight：每点偏离的分量。画不成返回 None。"""
+def stroke(P: np.ndarray, closed: bool, size: float, weight: np.ndarray, most: float = 360.0) -> np.ndarray | None:
+    """一条边重画之后的折线。P：原来的边，首尾同一点就是闭合的；size：多大的起伏可以抹掉；weight：每点偏离的分量；
+    most：转过这么多度的椭圆不认。画不成返回 None。"""
     step = max(0.7, min(0.16 * size, 1.5))
     cum = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(P, axis=0).T))])
     s = np.linspace(0.0, cum[-1], max(2, int(round(cum[-1] / step)) + 1))
     P, w = np.stack([np.interp(s, cum, P[:, k]) for k in (0, 1)], axis=1), np.interp(s, cum, weight)
     if len(P) < 8:
         return None
-    found = _oval(P, closed, size, step)
+    found = _oval(P, closed, size, step, most)
     return _strokes(P, closed, size, w, step) if found is None else _around(P, closed, size, w, step, *found)
 
 
@@ -331,7 +332,7 @@ def _units(v: np.ndarray) -> np.ndarray:
     return v / np.maximum(np.hypot(v[..., 0], v[..., 1]), 1e-9)[..., None]
 
 
-def _oval(P: np.ndarray, closed: bool, size: float, step: float):
+def _oval(P: np.ndarray, closed: bool, size: float, step: float, most: float = 360.0):
     """有没有一大段在同一个椭圆上：(椭圆, [(起, 止)…])，整圈都是的话后一项是 None。先看转得够不够多，不够的不必找。"""
     if len(P) * step < 26.0:
         return None
@@ -339,7 +340,7 @@ def _oval(P: np.ndarray, closed: bool, size: float, step: float):
     if len(way) < 3 or np.ptp(np.concatenate([[0.0], np.cumsum(_turns(way[:-1], way[1:]))])) < 105.0:
         return None
     ring = P[:-1] if closed else P
-    found = ovals._ring([(0, False)], [ring], [np.full(len(ring), _ROOM * size)], closed)
+    found = [item for item in ovals._ring([(0, False)], [ring], [np.full(len(ring), _ROOM * size)], closed) if item[0] <= most]
     if not found:
         return None
     _cover_deg, oval, pieces = max(found, key=lambda item: item[0])

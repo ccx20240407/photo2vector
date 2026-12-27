@@ -466,6 +466,7 @@ def build_shapes(partition: dict, shape_fit_tol: float, display_size: tuple[int,
             from stage3.contour import outline as fit_all  # 新的轮廓规整（S-1）
 
             opts["seam"] = partition.get("seam")  # 重点区域：离接缝越近，偏离越要小（见 stage3/focus.py）
+            opts["lumpy"] = partition.get("lumpy")  # 衣服、身体：不画成正圆（见 stage3/sketch.py）
         fitted, jxy, reg_info = fit_all(pm, labels, scale, display_size, opts, lambda arc: fit_arc(arc, tol, scale, opts))
     else:
         fitted = [fit_arc(arc, tol, scale, opts) for arc in pm["arcs"]]

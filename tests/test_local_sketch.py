@@ -1,5 +1,6 @@
 """本地写草稿（backend/local_sketch.py、find_things.py）：把圈出来的东西整理成草稿。模型的结果都是造出来的，不需要模型文件。"""
 
+import cv2
 import numpy as np
 import pytest
 
@@ -70,6 +71,43 @@ def test_left_over_strips_go_to_a_neighbour_and_big_gaps_stay():
     top = max(np.array(p)[:, 1].max() for p in plan["things"][_names(plan).index("wall")]["polys"])
     assert top > 116.5  # 墙和地之间的窄条没有空着
     assert _names(plan)[0] == "背景"  # 右下角那一大块没人认，留给背景
+
+
+def test_things_reach_the_edge_without_a_slit():
+    """模型圈的东西离画布边总差几个像素，四角是圆的：补到边，四个角也要到，不然会画出一圈边框。离边远的照旧。"""
+    mask = np.zeros((H, W), np.uint8)
+    cv2.rectangle(mask, (14, 4), (W - 15, H - 1), 1, -1)
+    cv2.rectangle(mask, (4, 14), (W - 5, H - 1), 1, -1)
+    for x in (14, W - 15):
+        cv2.circle(mask, (x, 14), 10, 1, -1)
+    owner = mask.astype(np.int32)
+    owner[60:70, 150:160] = 0  # 里面的空不是缝
+    lab = np.zeros((H, W, 3), np.float32)
+    lab[..., 0] = np.linspace(0.2, 0.9, H)[:, None]
+    L._to_edge(owner, lab, set())
+    assert owner[:20].all() and owner[:, :20].all() and not owner[60:70, 150:160].any()
+    far = np.zeros((H, W), np.int32)
+    far[40:, 40:] = 1
+    L._to_edge(far, lab, set())
+    assert far[:40].sum() == 0 and far[:, :40].sum() == 0
+    plan = L.compose(_photo((0, 0, W, 90, (220, 190, 160))), [{"name": "sky", "score": 0.8, "mask": np.arange(H)[:, None].repeat(W, 1) < 90, "cut": 0.0}])
+    drawn = np.zeros((plan["h"], plan["w"]), np.uint8)
+    cv2.fillPoly(drawn, [np.round(np.asarray(points)).astype(np.int32) for points in next(t for t in plan["things"] if t["name"] == "sky")["polys"]], 1)
+    assert drawn[:60].all()  # 一直画到角上
+
+
+def test_a_slice_cut_off_at_the_edge_goes_back_if_the_colour_fits():
+    """沙发的上沿被模型整条切掉：颜色还是沙发的，补回去；颜色不同的（后面的墙）、是人的，不补。"""
+    owner = np.zeros((H, W), np.int32)
+    owner[16:150] = 1
+    same = np.full((H, W, 3), (0.3, -0.03, 0.05), np.float32)
+    wall = same.copy()
+    wall[:16] = (0.8, 0.0, 0.0)
+    for lab, people, filled in ((same, set(), True), (wall, set(), False), (same, {1}, False)):
+        out = owner.copy()
+        L._to_edge(out, lab, people)
+        assert bool(out[:16].all()) is filled and bool(out[:16].any()) is filled
+        assert not out[170:].any()
 
 
 def test_one_wall_seen_as_two_is_joined_but_a_person_is_not():
@@ -160,7 +198,6 @@ def _found_face(sure, where=(0.3, 0.2, 0.6, 0.6)):
 
 def test_a_puppy_does_not_get_a_human_face():
     """找脸的模型把小狗认成了人：没把握、底下又圈出来是动物的，不当人脸。被认成狗的老人，把握大，照样是人。"""
-    assert L.is_animal("poodle") and L.is_animal("golden retriever") and not L.is_animal("person") and not L.is_animal("")
     for name, sure, faces in (("poodle", 6.9, 0), ("dog", 12.0, 1), ("statue", 6.9, 1)):
         plan = L.compose(_photo((60, 20, 220, 200, (240, 230, 210))), [_box(60, 20, 220, 200, name)], None, [_found_face(sure)])
         assert sum(thing["name"] == "脸" for thing in plan["things"]) == faces

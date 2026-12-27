@@ -28,6 +28,7 @@ _LEAN = 24.0  # 边界的走向与椭圆的切线最多差这么多度
 _FLAT = 0.14  # 短轴与长轴之比不小于它：再扁的就是一条线
 _LEAST = 26.0  # 一圈至少这么长才找
 _PROMISE = 0.34  # 起点的椭圆至少碰得到这么多点，才值得往下试
+LIMB = 200.0  # 衣服、身体上的椭圆弧最多转过这么多度：肩膀、裙摆是弧，整圈都圆就成了一个球
 _GAP, _GAP_OFF = 0.04, 1.2  # 中间断开不到周长的 _GAP、那一截偏离又不超过容差的 _GAP_OFF 倍，仍算连着（再深就是真的凹口）
 
 
@@ -188,15 +189,16 @@ def _search(pts, along, tol, step, wrap: bool, free: np.ndarray):
     return best
 
 
-def find(pm: dict, pts: list[np.ndarray], tols: list[np.ndarray], frame: list[bool]) -> tuple[list[Oval], list[np.ndarray]]:
-    """pts、tols：每条弧抹过台阶的点和容差（闭合弧首尾同一点）。返回 (椭圆, 每条弧每个点属于第几个椭圆，-1 = 不属于)。"""
+def find(pm: dict, pts: list[np.ndarray], tols: list[np.ndarray], frame: list[bool], lumpy=frozenset()) -> tuple[list[Oval], list[np.ndarray]]:
+    """pts、tols：每条弧抹过台阶的点和容差（闭合弧首尾同一点）；lumpy：哪些区域（衣服、身体）不许整圈画圆。
+    返回 (椭圆, 每条弧每个点属于第几个椭圆，-1 = 不属于)。"""
     from stage3.arcs import outline_cycles
 
     marks = [np.full(len(p), -1, np.int32) for p in pts]
     count = 1 + max((max(arc["left"], arc["right"]) for arc in pm["arcs"]), default=-1)
     seen: set[tuple] = set()
     found = []
-    for region in range(count):
+    for region in sorted(range(count), key=lambda r: r not in lumpy):  # 同一圈从里外各看到一次，先从里面看
         inside = np.zeros(count, bool)
         inside[region] = True
         for cycle in outline_cycles(pm, inside):
@@ -208,7 +210,7 @@ def find(pm: dict, pts: list[np.ndarray], tols: list[np.ndarray], frame: list[bo
                 if key in seen:
                     continue
                 seen.add(key)
-                found += _ring(part, pts, tols, not at)
+                found += [item for item in _ring(part, pts, tols, not at) if region not in lumpy or item[0] <= LIMB]
     # 覆盖最多、最大的先占；大半已经被占了的不要（同一圈从里外两个区域各看到一次）
     found.sort(key=lambda item: -item[0] * math.sqrt(item[1].length()))
     ovals: list[Oval] = []

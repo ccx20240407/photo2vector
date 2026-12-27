@@ -140,6 +140,19 @@ def test_a_light_in_the_night_keeps_its_night():
     assert _light(after)[0] < _light(before)[0] + 0.1 and _light(after)[1] > _light(after)[0] + 0.35
 
 
+def test_olive_trees_turn_green_and_autumn_ones_do_not():
+    """照片里的树常是发黄发褐的：知道它是树就往绿里转；同样的颜色不是树、灰的、红叶的都不转。"""
+    board, who, names, _fills, _lab_, eye = _scene()
+    def hue(name, fill, shade):
+        fills = ["#9ba2c1", fill, shade]
+        out = _design(board, who, ["背景", name], fills, _photo(board, fills), eye)
+        return float(_polar(out)[2][1]), float(_chroma(out)[1])
+    assert 100.0 < hue("oak tree", "#716042", "#37371c")[0] < 150.0
+    assert hue("chair", "#716042", "#37371c")[0] < 95.0
+    assert hue("oak tree", "#c8641e", "#7a3a12")[0] < 80.0
+    assert hue("oak tree", "#777674", "#3c3b3a")[1] < 0.05
+
+
 def test_a_grey_wall_is_blue_grey_or_beige_never_pink():
     """照着灰墙偏的那点红去画，墙会成脏粉：偏暖的一律用米色，偏冷的用灰蓝。"""
     board, who, names, _fills, _lab_, eye = _scene()

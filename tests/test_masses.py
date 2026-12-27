@@ -121,6 +121,17 @@ def test_places_apart_are_judged_on_their_own():
     assert len(np.unique(out[left])) <= 12 and pure[right].all() and not set(group[np.unique(out[left])].tolist()) & {7}
 
 
+def test_an_animal_is_never_simplified():
+    """同样一片乱毛，是猫就照常画：花纹、眼睛正是要看的。"""
+    image, mask = _thicket(), _box()
+    lab = _lab(image)
+    source, evidence = _crumbs(mask, lab)[0], np.full(mask.shape, 5.0, np.float32)
+    thing = {"name": "bush", "fill": "auto"}
+    plain = K._pieces(thing, mask, lab, source, evidence, WIDE, 0.0, 1.0, 0.0)[0].max()
+    assert K._pieces(thing, mask, lab, source, evidence, WIDE, 0.0, 1.0, 1.0)[0].max() < 0.5 * plain
+    assert K._pieces({**thing, "name": "persian cat"}, mask, lab, source, evidence, WIDE, 0.0, 1.0, 1.0)[0].max() == plain
+
+
 def test_wheels_are_kept():
     """圆整、深浅又差得明显的一块留着：没了轮子就看不出是车。歪歪扭扭的一条、差得不明显的不留。"""
     wheel, worm, faint = (np.zeros((120, 200), np.uint8) for _ in range(3))

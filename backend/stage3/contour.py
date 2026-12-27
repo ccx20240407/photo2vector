@@ -1161,7 +1161,7 @@ def outline(pm: dict, labels: np.ndarray, scale: tuple[float, float], display_si
         else:
             pts.append(_smooth(raw, False))
     tols, softs = _tolerances(pm, labels, scale, display_size, opts)
-    ovals, marks = rounds.find(pm, pts, tols, frame)
+    ovals, marks = rounds.find(pm, pts, tols, frame, opts.get("lumpy") or frozenset())
     chains = _chains(pm, pts, tols, frame, float(opts.get("geo_ease", _EASE)), ovals, marks, softs)
     owner = {k: chain for chain in chains for k, *_rest in chain.arcs}
     raw_jxy = pm["junctions"].astype(np.float64) * factor

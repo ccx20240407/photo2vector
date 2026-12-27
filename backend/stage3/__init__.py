@@ -608,6 +608,8 @@ def _layers(scene: dict, user: dict, partition: dict, token: str | None = None) 
         partition, tidy_stats = _tidy(partition, lab, user, size, source_key, paths_key, work_size, scene["raw"], measured)
     ms["tidy"] = (time.perf_counter() - t0) * 1000.0
     t0 = time.perf_counter()
+    if sketch.active(scene, user):
+        partition = {**partition, "lumpy": sketch.lumpy(partition, scene["sketch"])}
     shapes, ground, shape_stats, arc_data, hit = _geometry(partition, user, size, source_key, paths_key, work_size, scene["raw"], lab)
     ms["geometry"] = (time.perf_counter() - t0) * 1000.0
     kept = select(measured, float(user["solid_line_gate"]), size)

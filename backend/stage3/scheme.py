@@ -29,7 +29,7 @@ import cv2
 import numpy as np
 
 from color_space import srgb_to_oklab
-from stage3 import swatches
+from stage3 import swatches, words
 from stage3.grade import _hex, _lab, _polar, _shown, _step, _turn
 
 # scheme 重新配色的程度：0 关闭（逐位不变），1 全用新配的，中间按比例掺
@@ -81,11 +81,13 @@ _INKY, _CHALK = (0.30, 0.03), (0.80, 0.02)  # 暗过（亮过）前者、彩度�
 _SMALL = 0.06  # 背景里不到画面这么多的一块，黑白也照上面来
 _PAPER = (0.90, 0.045)  # 背景本来就亮过前者、彩度不到后者：白墙、画纸，颜色照旧
 _BROWN = (52.0, 24.0, 0.11, 1.4, 0.02)  # 棕色（色相在第一个左右第二个之内、彩度不到第三个的）：木头、皮革、暗处的脸，最多浓到原来的第四个倍加第五个，不提成橙色
+_LEAF = (128.0, 0.8, (56.0, 74.0), (0.012, 0.028), (0.11, 0.14))  # 树和草：照片里常是发黄发褐的，色相在第三项以上、彩度过第四项又不到第五项（秋叶）的，往第一个转前后之差的第二个那么多
 _KHAKI = (0.065, 0.90)  # 背景发黄发橄榄、彩度不到前者的：土黄显脏，往后者（米白）提
 _PLAIN = (1.9, 0.022, 0.10)  # 主体的彩度最多到原来的几倍加多少；本来就有颜色的（彩度过 0.045）再放宽这么多
 _CUSP = 0.45  # 往色系最好看的明度靠几成
 _BEHIND, _AWAY, _FADED = 0.26, 0.25, 0.32  # 背景和主体的轮廓至少差这么多明度；为这个最多让开第二个，连同整张图拉开的，离照片最多第三个：再多砖墙就褪成白的了
-_NIGHT = (0.32, 0.04)  # 夜景：背景平均暗过前者，最多提亮后者这么多
+_NIGHT = ((0.32, 0.42), 0.04, 0.10)  # 夜景：背景平均不到第一对的前者算夜，到后者就不算，中间渐变；最多提亮第二个；主体要比它亮出 _BEHIND，差第三个以上不算
+_DIRTY = (0.70, 0.78)  # 暗的暖灰背景最多能提到的明度，不到前者就不提，到后者放开
 
 # ---- 挑档位 ----
 _OWN, _DENSE, _GAIN = 1.0, 1.0, 1.25  # 离该在的明度、浓淡多远的分量；浓淡（彩度除以明度）比照片高这么多倍
@@ -225,10 +227,17 @@ def _stuffs(color: np.ndarray, area: np.ndarray, own: np.ndarray, back: np.ndarr
 # ====================== 挑颜色 ======================
 
 
-def _choose(color, area, meet, clear, own, back, skin, bright: float) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """给每种底料挑颜色。meet、clear：两两挨着的边长、其中照片上分得清的；bright：照片最亮的地方有多亮。返回 (明度, 色相, 浓淡, 彩度下限, 彩度上限)。"""
+def _leafy(hue: np.ndarray, chroma: np.ndarray, plant: np.ndarray) -> np.ndarray:
+    """草木里该往绿里转的，转几成（0–1）。已经够绿的、灰的、红叶黄叶不转。"""
+    return plant * (hue < _LEAF[0]) * _step(hue, *_LEAF[2]) * _step(chroma, *_LEAF[3]) * (1.0 - _step(chroma, *_LEAF[4]))
+
+
+def _choose(color, area, meet, clear, own, back, skin, plant, eyes, bright: float) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """给每种底料挑颜色。meet、clear：两两挨着的边长、其中照片上分得清的；plant、eyes：是不是草木、眼睛；bright：照片最亮的地方有多亮。返回 (明度, 色相, 浓淡, 彩度下限, 彩度上限)。"""
     count, lines = len(color), np.arange(len(color))
     light, chroma, hue = _polar(color)
+    leafy = _leafy(hue, chroma, plant)
+    hue = hue + leafy * _LEAF[1] * (_LEAF[0] - hue)
     share = area / area.sum()
     grey_picture = float(area[chroma < 0.04].sum()) > 0.97 * area.sum()  # 黑白照片：不染色
     best, full = _family(hue)
@@ -237,9 +246,9 @@ def _choose(color, area, meet, clear, own, back, skin, bright: float) -> tuple[n
     want = want + 0.7 * vivid * (light - want)
     here = _ink(light, hue, np.ones(count), skin)
     strength = np.clip(np.where(back, _FULL_BACK, 1.0) * chroma / np.maximum(_FULL * np.hypot(here[:, 1], here[:, 2]), 1e-3), 0.0, 1.0)
-    muddy = np.exp(-((_turn(96.0, hue) / 26.0) ** 2))
+    muddy = np.exp(-((_turn(96.0, hue) / 26.0) ** 2)) * (1.0 - leafy)
     strength = strength * (1.0 - 0.75 * muddy * np.clip((0.075 - chroma) / 0.04, 0.0, 1.0))
-    hue = hue - np.where(light < 0.62, 22.0, 6.0) * np.exp(-((_turn(92.0, hue) / 16.0) ** 2))  # 暗的黄会发绿发橄榄：往棕里转
+    hue = hue - ~eyes * np.where(light < 0.62, 22.0, 6.0) * np.exp(-((_turn(92.0, hue) / 16.0) ** 2))  # 暗的黄会发绿发橄榄：往棕里转。猫的黄绿眼睛不转
     front = ~back
     want = np.where(front, np.minimum(want, light + _LIFT[0] + max(0.0, _LIFT[1] - bright)), want)
     sure = (front | (share < _SMALL)) & ~skin
@@ -263,16 +272,18 @@ def _choose(color, area, meet, clear, own, back, skin, bright: float) -> tuple[n
         rim = clear[np.ix_(back, front)].sum(axis=0)
         if rim.sum() > 0:
             edge, behind = float((rim * want[front]).sum() / rim.sum()), float(np.average(want[back], weights=area[back]))
-            gap = behind - edge
-            night = float(np.average(light[back], weights=area[back]))
-            if night < _NIGHT[0] and edge - (night + _NIGHT[1]) > _BEHIND:  # 黑夜里的一盏灯：背景本来就暗、主体又亮，留着暗，不跟着整张图提亮
-                want = np.where(back, np.minimum(want, light + _NIGHT[1]), want)
-            elif abs(gap) < _BEHIND:
-                lighter, darker = edge + _BEHIND, edge - _BEHIND
-                goal = lighter if (gap > -0.04 and lighter < 0.97) or darker < 0.16 else darker
-                want = np.where(back, want + np.clip(goal - behind, -_AWAY, _AWAY) * np.clip(1.0 - np.abs(want - behind) / 0.45, 0.3, 1.0) * (1.0 - vivid) * dull, want)
+            gap, was = behind - edge, float(np.average(light[back], weights=area[back]))
+            # 黑夜里的一盏灯：背景本来就暗、主体又亮，留着暗，不跟着整张图提亮
+            night = (1.0 - float(_step(was, *_NIGHT[0]))) * float(_step(edge - was - _NIGHT[1], _BEHIND - _NIGHT[2], _BEHIND))
+            lighter, darker = edge + _BEHIND, edge - _BEHIND
+            goal = behind if abs(gap) >= _BEHIND else lighter if (gap > -0.04 and lighter < 0.97) or darker < 0.16 else darker
+            tan = float(np.average(np.exp(-((_turn(78.0, hue) / 40.0) ** 2))[back], weights=area[back]))
+            if goal > behind and tan > 0.5:  # 暗的暖灰提到半亮是脏土黄：够不着米白的，也留着暗
+                night = max(night, 1.0 - float(_step(was + _FADED, *_DIRTY)))
+            aside = want + np.clip(goal - behind, -_AWAY, _AWAY) * np.clip(1.0 - np.abs(want - behind) / 0.45, 0.3, 1.0) * (1.0 - vivid) * dull
+            want = np.where(back, night * np.minimum(want, light + _NIGHT[1]) + (1.0 - night) * aside, want)
     cream = np.exp(-((_turn(78.0, _polar(color)[2]) / 28.0) ** 2)) * np.clip((0.085 - chroma) / 0.02, 0.0, 1.0)  # 米色的画成白的不算错：白杯子、白裙子在暖光下就是米色
-    khaki = back * (1.0 - vivid) * np.exp(-((_turn(88.0, _polar(color)[2]) / 24.0) ** 2)) * np.clip((_KHAKI[0] - chroma) / 0.03, 0.0, 1.0) * np.clip((want - 0.5) / 0.1, 0.0, 1.0)
+    khaki = back * (1.0 - vivid) * (1.0 - leafy) * np.exp(-((_turn(88.0, _polar(color)[2]) / 24.0) ** 2)) * np.clip((_KHAKI[0] - chroma) / 0.03, 0.0, 1.0) * np.clip((want - 0.5) / 0.1, 0.0, 1.0)
     want = want + (0.0 if grey_picture else khaki) * np.maximum(_KHAKI[1] - want, 0.0)
     want = want + _CUSP * (1.0 - 0.8 * vivid) * strength * np.clip(1.0 - np.abs(want - best) / 0.28, 0.0, 1.0) * (best - want)
     want = np.where(back, np.clip(want, light - _FADED, light + _FADED), want)
@@ -282,7 +293,7 @@ def _choose(color, area, meet, clear, own, back, skin, bright: float) -> tuple[n
     near = np.clip(1.0 - np.abs(_LEVELS[None] - light[:, None]) / 0.5, 0.4, 1.0)
     least = np.minimum(chroma[:, None] * near, 0.24) * np.where(paper, 1.0, vivid)[:, None]
     most = _PLAIN[0] * chroma + _PLAIN[1] + _PLAIN[2] * _step(chroma, 0.045, 0.075) * _step(light, 0.2, 0.4)  # 又暗又闷的不提：暗褐会变成大红
-    brown = np.exp(-((_turn(_BROWN[0], _polar(color)[2]) / _BROWN[1]) ** 2)) * np.clip((_BROWN[2] - chroma) / 0.04, 0.0, 1.0)
+    brown = (1.0 - leafy) * np.exp(-((_turn(_BROWN[0], _polar(color)[2]) / _BROWN[1]) ** 2)) * np.clip((_BROWN[2] - chroma) / 0.04, 0.0, 1.0)
     most = np.where(skin, 0.2, np.where(plain, _ENV_CHROMA, most - brown * np.maximum(most - _BROWN[3] * chroma - _BROWN[4], 0.0)))
     inks = _bound(np.stack([_ink(level, hue, strength, skin) for level in _LEVELS], axis=1), least, np.broadcast_to(most[:, None], least.shape))
     dense = np.where(skin, np.interp(want, *_FLESH.T) / np.maximum(want, 0.12) * strength, np.where(strength > 0, np.minimum(chroma / np.maximum(light, 0.12) * _GAIN, 0.42), 0.0))
@@ -471,6 +482,7 @@ def design(board: np.ndarray, who: np.ndarray, names: list[str], fills: list[str
     far = (seen < _FAR[0]) & ((sides >= 2) | (sides >= 1) & (whole > _FAR[1] * area.sum()))
     skin = _flesh(called, own, [fill for _thing, fill in pairs], color, area, alone, far[own])
     back = (far & (np.bincount(own, area * skin) <= 0.5 * whole))[own]
+    plant, eyes = (np.array([told(name) for name in called], bool)[own] & ~skin for told in (words.is_plant, words.is_eye))
     meet, clear = _edges(tiles, count, look)
     beside = meet
     base, dark = _stuffs(color, area, own, back, skin, alone, meet)
@@ -482,7 +494,7 @@ def design(board: np.ndarray, who: np.ndarray, names: list[str], fills: list[str
     # 底料的明度听受光的那块，色味听大块的：一小块泛白的浪花定不了一池水的颜色
     tint = (group.T @ (area[:, None] * color[:, 1:] / np.maximum(color[:, :1], 0.12))) / (group.T @ area)[:, None]
     stuff = np.concatenate([color[leads][:, :1], tint * np.maximum(color[leads][:, :1], 0.12)], axis=1)
-    light, hue, strength, least, full = _choose(stuff, np.bincount(use, area), meet, clear, own[leads], back[leads], skin[leads], float(np.percentile(look[..., 0], 99.0)))
+    light, hue, strength, least, full = _choose(stuff, np.bincount(use, area), meet, clear, own[leads], back[leads], skin[leads], plant[leads], eyes[leads], float(np.percentile(look[..., 0], 99.0)))
     # 影子：比底色深一档，照片里差得多的多深一点；底色本来就深的少深一点
     gap = np.clip(stuff[use, 0] - color[:, 0], 0.0, 0.4)
     drop = _DROP * np.where(light[use] > 0.45, 1.0, 0.55) * np.where(skin[leads][use], 0.8, np.where(back, 0.6, 1.0)) * np.clip(gap / 0.10, 0.7, 1.25)

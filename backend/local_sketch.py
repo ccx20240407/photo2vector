@@ -24,6 +24,7 @@ import numpy as np
 from scipy import ndimage
 
 from color_space import srgb_to_oklab
+from stage3.words import is_animal
 
 SIDE = 640  # 整理时的长边；草稿的坐标也按它写
 
@@ -33,6 +34,8 @@ _SAME, _BITE = 0.72, (0.25, 0.80)  # 交并比过了前者算同一样；小的�
 _CUT = 2.2  # 轮廓被模型的方框切断的比例，乘它就是扣掉的把握
 _SCORE = 0.10  # 扣完之后把握至少这么多
 _STRIP = 0.012  # 没人要的地方，半宽不到这么多（长边的倍数）的归旁边
+# 画布边上没人要的一条，不到第一个那么宽（长边的倍数）的归里面那样东西；不到第二个、颜色又对得上（差不到 _BLEND）、占这条边第三个以上的，是圈的时候切掉的，也归它
+_SLIT, _SLICED, _SLICED_WIDE = 0.022, 0.08, 0.25
 _LOOSE = 0.006  # 没人要的一块至少占画面这么多，才自成一样
 _BLEND = 0.055  # 都挨着画布边、颜色差不到这么多的两块背景并成一块
 _PART = 0.0008  # 人身上的一处至少占画面这么多
@@ -61,15 +64,9 @@ PEOPLE = frozenset((
     "tailor technician tourist trainer ultraman vendor violinist violist volunteer waiter waitress witch wrestler writer zombie").split())
 
 
-# 最后一个词是这些的是动物：找脸的模型有时把小狗也当成人脸，画上人的眼睛和嘴
-ANIMALS = frozenset((
-    "animal pet mammal wildlife creature beast dog puppy hound shepherd sheepdog greyhound collie retriever labrador poodle bulldog husky chihuahua corgi "
-    "dachshund beagle dalmatian doberman rottweiler pomeranian schnauzer pug cat kitten feline bear cub panda lion tiger leopard cheetah jaguar bobcat "
-    "catamount monkey ape gorilla chimpanzee orangutan baboon lemur horse pony donkey mule zebra cow bull calf cattle buffalo bison sheep lamb goat ram "
-    "alpaca antelope camel deer reindeer moose pig rabbit bunny hamster squirrel chipmunk mouse rat ferret fox wolf coyote raccoon badger beaver otter "
-    "meerkat hedgehog koala kangaroo sloth elephant rhinoceros hippo giraffe bird owl parrot penguin duck duckling goose swan chicken hen rooster turkey "
-    "eagle falcon vulture pigeon crow raven sparrow robin seal walrus frog lizard snake turtle tortoise fish").split())
-_DOUBT = 10.0  # 底下圈出来的是动物、又没有这么大把握是人脸的（见 find_faces.find 的 sure；人脸多在 8 以上，被认成狗的老人脸是 12，小狗是 7）：不当人脸
+# 找脸的模型有时把小狗也当成人脸，画上人的眼睛和嘴：底下圈出来的是动物、又没有这么大把握是人脸的（见 find_faces.find 的 sure；
+# 人脸多在 8 以上，被认成狗的老人脸是 12，小狗是 7），不当人脸
+_DOUBT = 10.0
 
 
 _LOCK = threading.Lock()
@@ -148,11 +145,6 @@ def is_person(name: str) -> bool:
     return bool(words) and words[-1] in PEOPLE and " ".join(words) not in _GADGETS
 
 
-def is_animal(name: str) -> bool:
-    words = name.lower().replace("-", " ").split()
-    return bool(words) and words[-1] in ANIMALS
-
-
 def on_beast(plan: dict, face: dict) -> bool:
     """这张脸其实是动物的：没有把握，脸廓里占得最多的又是动物。plan：草稿；face：带 oval（相对坐标）和 sure。"""
     if float(face.get("sure", math.inf)) >= _DOUBT:
@@ -208,6 +200,28 @@ def _loose(owner: np.ndarray, names: list[str]) -> None:
         owner[small[pieces]] = owner[tuple(at)][small[pieces]]
 
 
+def _to_edge(owner: np.ndarray, lab: np.ndarray, people: set[int]) -> None:
+    """圈东西的模型在画布边上总差一点，四角还是圆的，剩下的缝会画成一圈边框：从四条边往里看，没走多远就碰到东西的，补给它。
+    有时差得多（沙发的上沿整条切掉），颜色对得上的也补；人不这样补，深色头发后面常是深色的墙。直接改 owner。"""
+    near, far = max(1, round(_SLIT * max(owner.shape))), max(2, round(_SLICED * max(owner.shape)))
+    views = [(side[: 2 * far], seen[: 2 * far]) for turned, look in ((owner, lab), (owner.T, lab.transpose(1, 0, 2)))
+             for side, seen in ((turned, look), (turned[::-1], look[::-1]))]  # 四条边，每条都转成在最上面
+    for _ in range(2):  # 圆角要两遍：第一遍从两头补窄了，第二遍才够得着角
+        for rows, seen in views:
+            deep = np.arange(len(rows))[:, None]
+            first = (rows[: far + 1] != 0).argmax(axis=0)  # 0：边上就是东西，或者走到头也没碰到
+            behind = rows[first, np.arange(rows.shape[1])]
+            for k in np.unique(behind[first > 0]).tolist():
+                here = (first > 0) & (behind == k)
+                wide = here & (first > near)
+                if wide.any():
+                    strip, own = seen[(deep < first[None]) & wide[None]], seen[(rows == k) & wide[None]]
+                    apart = np.linalg.norm((np.median(strip, axis=0) - np.median(own, axis=0)) * [1.0, 1.5, 1.5])
+                    if k in people or here.mean() < _SLICED_WIDE or apart > _BLEND:
+                        here &= first <= near
+                rows[(deep < first[None]) & here[None]] = k
+
+
 def _blend(owner: np.ndarray, lab: np.ndarray, people: set[int]) -> None:
     """都挨着画布边、又不是人的两块，相邻且颜色差不多：是同一片背景（一面墙被圈成几块），并进大的那块。直接改 owner。"""
     while True:
@@ -235,7 +249,6 @@ def _outline(contour: np.ndarray, long_side: float) -> list | None:
     points = contour[:, 0].astype(np.float64)
     if len(points) < 8:
         return None
-    # 贴着画布边的不抹：抹了会缩进去，边上露出一条缝
     soft = ndimage.gaussian_filter1d(points, _SMOOTH * long_side, axis=0, mode="wrap")
     few = cv2.approxPolyDP(soft.astype(np.float32)[:, None], _POINTS * long_side, True)[:, 0]
     return few if len(few) >= 3 else None
@@ -274,6 +287,7 @@ def compose(rgb: np.ndarray, found: list[dict], split=None, faces: list[dict] | 
             people.add(item["id"])
             item["parts"] = split(item)
             _dress(owner, names, people, item)
+    _to_edge(owner, lab, people)
     _loose(owner, names)
     _blend(owner, lab, people)
     calm, drawn = _faces(owner, names, people, faces or [])
@@ -386,12 +400,13 @@ def _dress(owner: np.ndarray, names: list[str], people: set[int], item: dict) ->
 def _polygons(mask: np.ndarray, area: int) -> list:
     """一样东西的几片，从大到小；太小的不要。里面的洞填上：盖在它上面的东西自己会画。"""
     long_side = max(mask.shape)
-    grown = np.pad(ndimage.binary_fill_holes(mask), 2, mode="edge").astype(np.uint8)  # 贴边的往画外多画一点，边上不露缝
+    out_of = math.ceil((_POINTS + 3.0 * _SMOOTH) * long_side) + 1  # 贴边的往画外多画一截：抹平、取点都会往里缩，缩掉的得在画外，边上才不露缝
+    grown = np.pad(ndimage.binary_fill_holes(mask), out_of, mode="edge").astype(np.uint8)
     out = []
     for contour in sorted(cv2.findContours(grown, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0], key=cv2.contourArea, reverse=True):
-        if cv2.contourArea(contour) < max(0.7 * _LEAST * mask.size, 0.03 * area):
+        if cv2.contourArea(contour) < max(0.7 * _LEAST * mask.size, 0.03 * area):  # 画外那一截也算进去了，贴边的宽松一点，不碍事
             break
         points = _outline(contour, long_side)
         if points is not None:
-            out.append(np.round(points - 2.0 + 0.5, 1).tolist())
+            out.append(np.round(points - out_of + 0.5, 1).tolist())
     return out

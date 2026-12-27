@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 from PIL import Image, ImageDraw
 
+from stage3 import arcs as A
 from stage3 import contour as C
 from stage3 import ovals as O
 from stage3 import redraw as G
@@ -122,6 +123,17 @@ def test_partly_hidden_ellipse_and_rim_of_several_colours():
             q = np.array(seg["p"])
         assert short < 8.0, (pair, fit["kinds"])
     assert seen >= 4 and info["ellipse"] == 2 and info["unsafe"] == 0
+
+
+def test_clothes_are_never_a_perfect_circle():
+    """上衣再圆也不画成一个球；从外面那块看到的同一圈也不算。肩膀那样的一段弧照认。"""
+    yy, xx = np.mgrid[:H, :W]
+    ball = (np.hypot(xx - 160, yy - 100) <= 50).astype(np.int32)
+    pm = A.planar_map(ball)
+    pts = [arc["pts"].astype(np.float64) for arc in pm["arcs"]]
+    tols, frame = [np.full(len(p), 2.0) for p in pts], [arc["left"] < 0 or arc["right"] < 0 for arc in pm["arcs"]]
+    assert len(O.find(pm, pts, tols, frame)[0]) == 1
+    assert not O.find(pm, pts, tols, frame, {1})[0]
 
 
 @pytest.mark.parametrize("shape", [lambda pen: _box(pen, 100, 60, 180, 140), lambda pen: _box(pen, 60, 80, 260, 120, 8),
