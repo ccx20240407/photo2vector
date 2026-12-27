@@ -114,7 +114,7 @@ def layer_plan(partition: dict):
     if below is not None:
         ordered.sort(key=lambda item: not below[item["id"]])
     if thing is not None:
-        ordered.sort(key=lambda item: (int(thing[item["id"]]), item["depth"], -item["area"], item["id"]))
+        ordered.sort(key=lambda item: (below is not None and not below[item["id"]], int(thing[item["id"]]), item["depth"], -item["area"], item["id"]))
     for z, comp in enumerate(ordered, start=1):
         comp["z"] = z
     by_id = {comp["id"]: comp for comp in comps}

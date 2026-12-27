@@ -580,13 +580,14 @@ def _layers(scene: dict, user: dict, partition: dict, token: str | None = None) 
     }
 
 
-def _fit_colors(out: dict, canvas, masks: list, user: dict, faces=()):
+def _fit_colors(out: dict, canvas, masks: list, user: dict, faces=(), accent: float = 0.0):
     """整幅画的颜色收到上限以内。改 out 里的色块和底色，返回收好的画面（focus.Canvas）；masks 里的面积更要紧。
+    accent：鲜艳的小块至少按画面的这么大一份算（见 Canvas.limit），画脸时一定开。
     有五官要画时给它们另开的颜色留位置：从不留开始试，收完之后五官还缺几种、位置正好够为止。"""
     most = int(user["pal_colors"]) + int(user["pal_detail_colors"])
     for room in range(face_layer.NEW + 1 if faces else 1):
         done = copy.copy(canvas)
-        moved = done.limit(most - room, masks, face_layer.skins(faces), face_layer.ACCENT if faces else 0.0)
+        moved = done.limit(most - room, masks, face_layer.skins(faces), face_layer.ACCENT if faces else accent)
         if not faces or face_layer.choose(faces, _named(done.shares()), face_layer.NEW)[1] <= room:
             break
     out["shapes"] = [{**shape, "fill": moved.get(shape["fill"], shape["fill"])} for shape in out["shapes"]]
@@ -635,6 +636,7 @@ def _focus_layers(scene: dict, user: dict, partition: dict, windows: list[dict],
     plain：还没换成参考图的墨的全图（没给参考图时就是 partition）。"""
     size = (scene["size"]["width"], scene["size"]["height"])
     parts = []
+    sketched = sketch.active(scene, user)
     for item in windows:
         params = {key: user[key] for key in DRAW_KEYS}
         width = focus_layer.line_width(float(user["line_width"]), item, size)
@@ -652,7 +654,8 @@ def _focus_layers(scene: dict, user: dict, partition: dict, windows: list[dict],
         if faces and plain.get("beside") is not None:
             grid = item["scene"]["work_size"]
             others = focus_layer.to_local(plain["beside"].astype(np.uint8), item["window"], (grid["width"], grid["height"]), nearest=True) > 0
-        parts.append((params, *_styled(item["scene"], params, face_layer.within(faces, item["window"]) if faces else (), others)[:2]))
+        source, part, _info = _styled(focus_layer.trimmed(item), params, face_layer.within(faces, item["window"]) if faces else (), others)
+        parts.append((params, source, {**part, **focus_layer.held(item, (part["labels"].shape[1], part["labels"].shape[0]))}))
     # 接缝按配好色的结果求；局部处处不更好的窗口不用。好不好看的是和照片比，所以用换墨之前的颜色
     cuts = focus_layer.seams(plain, windows, [part for _params, _source, part in parts], scene["focus_photo"])
     used = []
@@ -661,16 +664,21 @@ def _focus_layers(scene: dict, user: dict, partition: dict, windows: list[dict],
             item, (params, source, part) = {**windows[k], "index": k, "mask": cut[0], "gain": cut[1]}, parts[k]
             used.append((item, params, _inked(item["scene"], params, source, part, _inks_around(user, partition, item))))
     if not used:
-        return {**_layers(scene, user, partition, focus_layer.digest(partition) if faces else None), "focus": []}
+        out = {**_layers(scene, user, partition, focus_layer.digest(partition) if faces or sketched else None), "focus": []}
+        return {**out, "shapes": sketch.layered(out["shapes"], out["partition"], scene["sketch"])} if sketched else out
     masks = [item["mask"] for item, _params, _part in used]
     main = focus_layer.carve_main(partition, [item for item, _params, _part in used], [focus_layer.flat_colors(part) for _item, _params, part in used])
     out = _layers(scene, user, main, focus_layer.digest(main))
+    if sketched:
+        out["shapes"] = sketch.layered(out["shapes"], out["partition"], scene["sketch"])
     canvas = focus_layer.Canvas(out["partition"])
     ramps = {shape["fill"]: {key: shape[key] for key in ("gradient_id", "gradient")} for shape in out["shapes"] if "gradient" in shape}
     shapes, strokes, notes = list(out["shapes"]), [], []
     for index, (item, params, part) in enumerate(used):
-        cut, faced = canvas.align(item, focus_layer.cut_local(part, item), float(params["gen_level"]) > 0)
+        cut, faced = canvas.align(item, focus_layer.cut_local(part, item), sketched or float(params["gen_level"]) > 0, focus_layer.TOUCH if sketched else 0.0)
         layer = _layers(item["scene"], params, cut, focus_layer.digest(cut))
+        if sketched:
+            layer["shapes"] = sketch.layered(layer["shapes"], layer["partition"], item["scene"]["sketch"], f"放大{index + 1}-")
         placed = focus_layer.place_shapes(layer["shapes"], item, size, f"focus-{index + 1}", len(shapes))
         # 跨过接缝的面在全图里是渐变的，局部这一半用同一个渐变
         shapes += [{**shape, **ramps.get(faced.get(source["region"]), {})} for source, shape in zip(layer["shapes"], placed)]
@@ -686,7 +694,8 @@ def _focus_layers(scene: dict, user: dict, partition: dict, windows: list[dict],
     out["shapes"] = shapes
     if user["palette_mode"] == "design":
         # 窗口里对不上全图的颜色会另开：整幅画的总色数再收一次
-        canvas = _fit_colors(out, canvas, [face_layer.matters(faces, item) for item, _params, _part in used], user, faces)
+        canvas = _fit_colors(out, canvas, [face_layer.matters(faces, item) for item, _params, _part in used], user, faces,
+                             face_layer.ACCENT if sketched else 0.0)
     shapes = out["shapes"]
     strokes = focus_layer.keep_outside(out["strokes"], masks, size) + strokes
     strokes.sort(key=lambda stroke: stroke["paint_tier"] == "primary")  # 内部线在下、轮廓线在上
@@ -745,8 +754,8 @@ def draw(scene: dict, params: dict | None = None) -> dict:
     if inks.active(user):  # 照参考图画：调色关掉，明暗重切，刀法、描线跟着参考图；不画脸，五官的颜色是从照片上量的，不是参考图的墨
         user = {**inks.adapt(user, SHADE), "faces": 0}
     sketched = sketch.active(scene, user)
-    if sketched:  # 照草稿画：形状已经是概括好的，不再概括、不画重点区域的窗口、不另外画脸；线只描两样东西之间的轮廓，照片里的笔画不要
-        user, scene = {**user, **sketch.ADAPT}, {**scene, "measured": []}
+    if sketched:  # 照草稿画：形状已经是概括好的，不再概括、不另外画脸；线只描两样东西之间的轮廓，照片里的笔画不要
+        user, scene = {**user, **sketch.ADAPT}, sketch.unlined(scene)
     disp_w, disp_h = scene["size"]["width"], scene["size"]["height"]
     measured = scene["measured"]
     t0 = time.perf_counter()
@@ -759,7 +768,7 @@ def draw(scene: dict, params: dict | None = None) -> dict:
         layers = _focus_layers(scene, user, partition, windows, plain, faces)
     else:
         layers = _layers(scene, user, partition, focus_layer.digest(partition) if faces or sketched else None)
-    if sketched:
+    if sketched and not windows:
         layers["shapes"] = sketch.layered(layers["shapes"], layers["partition"], scene["sketch"])
     if faces:
         if not layers["focus"] and user["palette_mode"] == "design":

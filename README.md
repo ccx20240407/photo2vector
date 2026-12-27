@@ -97,18 +97,18 @@ npm run build    # 產出 web/dist
 
 倒過來畫：先寫一份「草稿」，說清楚畫裡有什麼、各在哪、什麼形狀，再由原來的傳統算法照著畫。碎塊併成大塊，挨著的兩樣黑的分得開，臉上只畫簡單的眉、眼、嘴，導出的 SVG 一樣東西一個圖層。默認關閉，不開時輸出與主線逐字節相同。做法、數字和對照圖見[研究報告](docs/research/sketch/README.md)。
 
-草稿由兩個很小的模型在自己的電腦上寫：只用 CPU，照片不會發出去。
+草稿由兩個很小的模型在自己的電腦上寫：只用 CPU，照片不會發出去。寫完還會自己找到畫面裡的臉和讀得出的字，把那幾處放大了細畫（`sk_zoom`，默認開），不用手工框；頭髮、衣服仍是大塊。
 
 ```bash
 .venv/bin/pip install onnxruntime ai-edge-litert onnx     # 可選依賴；onnx 只在下載時轉換用
-.venv/bin/python backend/fetch_models.py --model things   # 下載 44 MB，核對 SHA-256，在本機轉換，放到 models/things/（不進倉庫）
-.venv/bin/python backend/fetch_models.py --model faces    # 找臉的模型，3 MB；不裝就不畫五官
+.venv/bin/python backend/fetch_models.py --model sketch   # 要用的全部模型：下載 63 MB，核對 SHA-256，在本機轉換，放到 models/ 下（不進倉庫）
 .venv/bin/python backend/run_draw.py extract 圖片 --out scene.npz --stage3 preset=flat sketch=1
 .venv/bin/python backend/run_draw.py draw scene.npz --out out.svg                    # 可以再加 --like 插畫.png
-.venv/bin/python backend/run_draw.py draw scene.npz --out plain.svg --stage3 sketch=0  # 同一份場景，不照草稿的版本
+.venv/bin/python backend/run_draw.py draw scene.npz --out whole.svg --stage3 sk_zoom=0  # 同一份場景，不放大的版本
+.venv/bin/python backend/run_draw.py draw scene.npz --out plain.svg --stage3 sketch=0   # 同一份場景，不照草稿的版本
 ```
 
-工作台的階段三面板也有「先認東西再畫（實驗）」開關。只對 `illustration`、`flat`、`poster` 起作用。缺了哪個模型會說明，並照常畫。打開後，重點區域、概括、理邊、自動畫臉不再起作用。
+工作台的階段三面板也有「先認東西再畫（實驗）」開關，打開後下面多一個「自動放大臉和字」。只對 `illustration`、`flat`、`poster` 起作用。缺了哪個模型會說明，並照常畫。打開後，概括、理邊、自動畫臉不再起作用；手工框的重點區域照樣能用。
 
 草稿也可以來自別處：任何看得懂圖的模型都能寫，手寫也行，用 `run_draw.py draw scene.npz --out out.svg --sketch 草稿.json` 畫。提示詞見 `docs/research/sketch/prompt.txt`，格式見 `backend/stage3/sketch.py` 的 `check`，35 張樣張的例子在 `samples/sketches/`。
 
@@ -215,6 +215,7 @@ backend/        後端與算法（flat import，backend/ 需在 sys.path 上）
   segment_objects.py、fetch_models.py、convert_fastsam.py  分物體（可選）：小模型、下載、FastSAM 權重的轉換（用法在 stage3/objectmap.py）
   find_faces.py      自動畫臉（可選）：找臉和關鍵點的小模型（怎麼畫在 stage3/faces.py）
   find_things.py、local_sketch.py  先認東西再畫（可選）：圈東西的小模型、把圈到的整理成草稿（怎麼照著畫在 stage3/sketch.py）
+  find_text.py、auto_focus.py      自動放大（可選）：找字、讀字的小模型，決定放大哪幾處臉和字
   server.py     FastAPI 服務
   run_*benchmark.py  基準腳本
   bench_common.py    基準腳本共用的字體回退與耗時門檻

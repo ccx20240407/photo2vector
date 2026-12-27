@@ -16,6 +16,7 @@ from collections import OrderedDict
 import numpy as np
 from PIL import Image
 
+import auto_focus
 import stage3
 from pipeline import get_diagnosis, run_phase1
 from stage2 import vectorize
@@ -26,7 +27,7 @@ from stage3 import objectmap
 # 窗口的色块数上限是全图的多少倍，按放大倍数定：放大不多的窗口（大半张脸、半个人）画的东西不少，与全图同一上限；
 # 放大得多的窗口只有一张小脸，头发、格子布却分得出一丝一缕，照全图的上限留会碎，减到一半五官、手指都还在。（倍数, 比例），中间插值
 _BUDGET = ((1.8, 1.0), (3.6, 0.5))
-_BUDGET_MIN = 40
+_BUDGET_MIN, _BUDGET_AUTO = 40, 0.4
 
 # 局部场景的缓存：挪动、增减一个框时，别的窗口不必重新提取
 _LOCK = threading.Lock()
@@ -37,10 +38,11 @@ _STUDY_LIMIT = 4
 
 
 def add_focus(scene: dict, rgb: np.ndarray, boxes, params: dict | None = None, *, stage2: dict | None = None,
-              zoom_max: float | None = None, objects=None, faces: list[dict] | None = None) -> dict:
+              zoom_max: float | None = None, objects=None, faces: list[dict] | None = None, spots: list[dict] | None = None) -> dict:
     """rgb：原图（未去纹理，uint8 RGB，任意尺寸，与全图场景同一张）。params：阶段三参数（与全图提取时相同的那一套）。
     objects：可选的物体标签图（与 stage3.extract 的同一张）：每个窗口取自己的那一块，局部与全图用同样的墙。
     faces：可选的脸（find_faces.find 的结果）：在原图上量好五官存进 scene["faces"]，用户没有框到的脸各加一个窗口，排在 boxes 之后。
+    spots：可选，自动放大要细画的脸和字（auto_focus.find 的结果）：隔得近的并成窗口，排在最后；落在用户的框里的不另加窗口，记在那个窗口上。
     返回带 scene["focus"] 的新场景。"""
     size = (scene["size"]["width"], scene["size"]["height"])
     extra = {} if zoom_max is None else {"zoom_max": zoom_max}
@@ -49,18 +51,25 @@ def add_focus(scene: dict, rgb: np.ndarray, boxes, params: dict | None = None, *
     seen = _studied(rgb, faces, size) if faces else []
     if seen:
         scene["faces"] = seen
-    windows = focus_layer.plan([*boxes, *face_layer.boxes(seen, boxes)], size, **extra)
+    faced = [*boxes, *face_layer.boxes(seen, boxes)]
+    windows = focus_layer.plan(faced, size, **extra)
     for window in windows:
         if window["order"] >= len(boxes):
             window["face"] = True
+    if spots:
+        windows += [{**group, "order": len(faced) + k, "auto": True}
+                    for k, group in enumerate(auto_focus.windows(spots, size, faced, focus_layer.MAX_WINDOWS - len(windows)))]
     items = []
     for window in windows:
         image, exact = enlarge(rgb, window["window"], window["zoom"], size)
         if image is None:
             continue
-        local = _scene(image, _window_params(params, window["zoom"]), stage2, None if objects is None else objectmap.crop(objects, exact))
+        auto = bool(window.get("auto"))  # 照草稿画不用照片里的笔画，省下找笔画的时间
+        local = _scene(image, _window_params(params, window["zoom"], auto), stage2, None if objects is None else objectmap.crop(objects, exact),
+                       **({"strokes": False} if auto else {}))
         if local is not None:
-            items.append({**window, "window": exact, "scene": local})
+            mine = window.get("spots") or [spot for spot in spots or [] if auto_focus.inside(spot, window["box"])]
+            items.append({**window, "window": exact, "scene": local, **auto_focus.place(mine, exact, auto)})
     if not items:
         return focus_layer.attach(scene, [], np.zeros((1, 1, 3), np.float32))
     work = (scene["work_size"]["width"], scene["work_size"]["height"])
@@ -128,10 +137,10 @@ def _studied(rgb: np.ndarray, faces: list[dict], size: tuple[int, int]) -> list[
     return found
 
 
-def _window_params(params: dict | None, zoom: float) -> dict:
-    """窗口用的阶段三参数：与全图同一套，只按放大倍数收紧色块数上限（只减不增）。"""
+def _window_params(params: dict | None, zoom: float, auto: bool = False) -> dict:
+    """窗口用的阶段三参数：与全图同一套，只按放大倍数收紧色块数上限（只减不增）。auto：自动放大的只装一张脸、几个字，更紧。"""
     user = stage3.parse_params(params)
-    share = float(np.interp(zoom, *zip(*_BUDGET)))
+    share = _BUDGET_AUTO if auto else float(np.interp(zoom, *zip(*_BUDGET)))
     for name in ("ts_max_regions", "rd_regions") if user["photo_detail"] else ("ts_max_regions",):
         user[name] = min(user[name], max(_BUDGET_MIN, int(round(share * user[name]))))
     return user
@@ -153,11 +162,11 @@ def enlarge(rgb: np.ndarray, window, zoom: float, size: tuple[int, int]):
     return image, (x0 / width, y0 / height, x1 / width, y1 / height)
 
 
-def _scene(image: np.ndarray, params: dict, stage2: dict | None, objects: dict | None = None) -> dict | None:
-    """一张放大图的完整提取。阶段一的参数按这一块自己的诊断来定（亮度、纹理、噪点都和全图不同）。
+def _scene(image: np.ndarray, params: dict, stage2: dict | None, objects: dict | None = None, strokes: bool = True) -> dict | None:
+    """一张放大图的完整提取。阶段一的参数按这一块自己的诊断来定（亮度、纹理、噪点都和全图不同）。strokes：要不要阶段二的笔画。
     各阶段的缓存都按标识认图，标识取自图像内容：不同的窗口不会拿到彼此的结果，同一个窗口重跑能复用。"""
     token = "closeup:" + hashlib.sha1(repr(image.shape).encode() + image.tobytes()).hexdigest()[:20]
-    paths_key = hashlib.sha1(json.dumps(stage2 or {}, sort_keys=True, default=str).encode("utf-8")).hexdigest()[:12]
+    paths_key = hashlib.sha1(json.dumps(stage2 or {}, sort_keys=True, default=str).encode("utf-8")).hexdigest()[:12] if strokes else "none"
     # 只看提取层的参数（和预设）：换绘制参数不必重新提取，绘制时会把当前的整套绘制参数传进来
     chosen = {name: params[name] for name in sorted(stage3.EXTRACT_KEYS)}
     key = (token, paths_key, params["preset"] == "faithful", json.dumps(chosen, sort_keys=True, default=str),
@@ -172,10 +181,10 @@ def _scene(image: np.ndarray, params: dict, stage2: dict | None, objects: dict |
     if result.ink is None or result.oklab is None:
         return None
     size = (int(result.stats["width"]), int(result.stats["height"]))
-    vector = vectorize(result.ink, result.oklab, stage2 or None, source_key=token, display_size=size)
+    paths = vectorize(result.ink, result.oklab, stage2 or None, source_key=token, display_size=size)["vector_data"]["paths"] if strokes else []
     scene = stage3.extract(
         result.oklab,
-        vector["vector_data"]["paths"],
+        paths,
         params,
         display_size=size,
         source_key=token,

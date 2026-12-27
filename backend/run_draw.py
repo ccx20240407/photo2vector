@@ -37,6 +37,7 @@ def _kv(items: list[str] | None) -> dict:
 
 def cmd_extract(args) -> int:
     import closeup
+    import auto_focus
     import find_faces
     import local_sketch
     import segment_objects
@@ -80,19 +81,22 @@ def cmd_extract(args) -> int:
         source_rgb=rgb,
         objects=objects,
     )
-    faces, note = find_faces.for_params(rgb, params)
-    if boxes or faces:
-        scene = closeup.add_focus(scene, rgb, boxes, params or None, objects=objects, faces=faces)
+    plan, note = local_sketch.for_params(rgb, params)
+    if note["status"] != "off":
+        print(local_sketch.describe(note), file=sys.stderr if note["status"] == "unavailable" else sys.stdout)
+    spots, zoomed = auto_focus.for_params(rgb, params, size) if plan is not None else (None, {"status": "off"})
+    faces, note = find_faces.for_params(rgb, params) if plan is None else (None, {"status": "off"})
+    if boxes or faces or spots:
+        scene = closeup.add_focus(scene, rgb, boxes, params or None, objects=objects, faces=faces, spots=spots)
     if boxes:
-        count = sum(1 for item in scene.get("focus") or [] if not item.get("face"))
+        count = sum(1 for item in scene.get("focus") or [] if not (item.get("face") or item.get("auto")))
         print(f"重点区域 {count} 个（给了 {len(boxes)} 个框；太大或太小的略去）")
     if note["status"] != "off":
         print(closeup.describe_faces(closeup.report_faces(note, scene)), file=sys.stderr if note["status"] == "unavailable" else sys.stdout)
-    plan, note = local_sketch.for_params(rgb, params)
+    if zoomed["status"] != "off":
+        print(auto_focus.describe(auto_focus.report(zoomed, scene)), file=sys.stderr if zoomed["status"] == "unavailable" else sys.stdout)
     if plan is not None:
         scene = {**scene, "sketch": plan}
-    if note["status"] != "off":
-        print(local_sketch.describe(note), file=sys.stderr if note["status"] == "unavailable" else sys.stdout)
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     stage3.save_scene(scene, args.out)
     print(f"场景已存 {args.out}（{Path(args.out).stat().st_size / 1e6:.1f} MB），全程 {time.perf_counter() - started:.1f} 秒，"

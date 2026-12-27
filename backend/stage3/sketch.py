@@ -30,13 +30,13 @@ from color_space import srgb_to_oklab
 from stage3 import shading
 
 # sketch 照场景里带的草稿画（scene["sketch"]；没带就照常画）；sk_fit 轮廓往照片的分界上对准的力度（0 不挪，1 全力）；
-# sk_follow 跟边：照片上边缘清楚的地方用照片的边（0 全听草稿的）
-SKETCH_DEFAULTS = {"sketch": 0, "sk_fit": 1.0, "sk_follow": 1.0}
-SKETCH_RANGES = {"sketch": (0, 1), "sk_fit": (0.0, 1.0), "sk_follow": (0.0, 1.0)}
-SKETCH_INTS = {"sketch"}
+# sk_follow 跟边：照片上边缘清楚的地方用照片的边（0 全听草稿的）；sk_zoom 自己找到脸和字、放大了细画（要先提取，见 backend/auto_focus.py）
+SKETCH_DEFAULTS = {"sketch": 0, "sk_fit": 1.0, "sk_follow": 1.0, "sk_zoom": 1}
+SKETCH_RANGES = {"sketch": (0, 1), "sk_fit": (0.0, 1.0), "sk_follow": (0.0, 1.0), "sk_zoom": (0, 1)}
+SKETCH_INTS = {"sketch", "sk_zoom"}
 
 # 照草稿画时别的绘制参数跟着改：草稿的形状已经概括好了，不再概括；同色的两样东西也不并；块大、颜色少，色味一偏就很显眼（同概括平涂）
-ADAPT = {"faces": 0, "focus_level": 0, "gen_level": 0.0, "gen_neat": 0, "gen_spots": 0.0, "gen_shade": 0.0,
+ADAPT = {"faces": 0, "gen_level": 0.0, "gen_neat": 0, "gen_spots": 0.0, "gen_shade": 0.0,
          "pal_fuse": 0.0, "pal_merge": False, "pal_tint": 0.03, "pal_chroma_floor": 0.02, "gradients": 0,
          # 草稿的曲线本来就顺，只要抹掉跟着照片走的那几段的毛刺：抹得和无线平涂一样重，方口袋、细胡须就磨没了
          "tidy_scale": 2.0, "geo_scale": 4.0, "line_gate": 0.0, "line_form": 0.0, "line_thin": 0.0, "line_thin_light": 0.0}
@@ -73,7 +73,7 @@ _VISIBLE = 2.0  # 边缘证据（tidy.arc_evidence）到这么多，就是清楚
 _SKIN = 2.5  # 偏出去的一截薄得不到这么多（长边 1024 时的像素）：只是没对齐，颜色不冲突就还回去
 _SMALL = 0.015  # 占画面不到这么多的算小形状
 _KEEP = 0.5  # 露出来的一片最多让出去这么多，再多就一点也不让
-_TONES = 3  # 一样东西最多切成几片明暗
+_TONES, _FACE_TONES = 3, 2  # 一样东西最多切成几片明暗；放大了细画的脸
 _NEAR = 0.07  # 同一种颜色：差不到这么多
 _HINT_TINT, _HINT_LIGHT = 0.07, 0.30  # 离草稿写的主色多远还算：色味、明度（照片里有明暗，明度放得宽）
 _TRUST = 0.16  # 照片里找不到这么近的颜色：就用草稿写的
@@ -81,6 +81,8 @@ _PATTERN = 0.0004  # 花样里的一块至少占画面这么多
 _INNER, _INNER_TINT = 1.0, 0.08  # auto：同一样东西里，强度（边缘证据 × 明度差的影响，同 shading.py）不到前者、色味差不到后者的分界不算数
 _INSIDE = 0.6  # auto：一样东西里边缘清楚的两处，是两样东西的把握
 _BIT, _LOUD = 0.0004, 0.16  # auto：不到画面这么多的一块，和旁边差不到后者的归旁边
+_HAIR = r"头发|hair|afro|\bwig\b"
+_GRID, _FACE_LIKE = 240, 2.2  # 放大的窗口里认哪样东西是脸：格子的长边；比脸廓大这么多倍的不是脸
 _APART = 0.055  # 分色：挨着的两样东西的颜色至少差这么多（OKLab）
 _LIFTS = (0.03, -0.03, 0.05, -0.05, 0.07, -0.07, 0.09, -0.09, 0.12, -0.12)  # 可以调亮、调暗这么多
 _MEET, _STRAY = 1.0, 6.0  # 没分开的代价（按共有的边占自己周长的比例算）；调一点的代价（每一份明度）
@@ -92,6 +94,12 @@ _WORTH = 0.12  # 另调一种颜色至少要省下这么多代价
 
 def active(scene: dict, params: dict) -> bool:
     return int(params.get("sketch", 0)) > 0 and bool(scene.get("sketch"))
+
+
+def unlined(scene: dict) -> dict:
+    """照草稿画时用的场景：照片里的笔画不要；放大的窗口各有一份草稿，是全图草稿裁下来的那一块（closer）。"""
+    windows = [{**item, "scene": {**item["scene"], "measured": [], "sketch": closer(scene["sketch"], item)}} for item in scene.get("focus") or []]
+    return {**scene, "measured": [], **({"focus": windows} if windows else {})}
 
 
 # ====================== 草稿的格式 ======================
@@ -178,6 +186,67 @@ def _points(raw, width: float, height: float) -> list[list[float]]:
     if len(out) > 1 and out[0] == out[-1]:
         out.pop()
     return out
+
+
+def crop(plan: dict, window) -> dict:
+    """草稿里落在窗口（相对坐标 x0, y0, x1, y1）里的部分，坐标换成窗口的。伸出去的形状照旧伸出去：轮廓和全图的是同一条。"""
+    low = np.array([window[0] * plan["w"], window[1] * plan["h"]])
+    size = np.array([(window[2] - window[0]) * plan["w"], (window[3] - window[1]) * plan["h"]])
+    things = []
+    for thing in plan["things"]:
+        polys = [np.asarray(points, np.float64) - low for points in thing["polys"]]
+        polys = [p for p in polys if np.all(p.max(axis=0) > 0) and np.all(p.min(axis=0) < size)]
+        if polys:
+            things.append({**thing, "polys": [p.round(2).tolist() for p in polys]})
+    things = things or [{**plan["things"][0], "kind": "straight", "polys": [[[0.0, 0.0], [size[0], 0.0], size.tolist(), [0.0, size[1]]]]}]
+    return {**plan, "w": float(size[0]), "h": float(size[1]), "things": things}
+
+
+def closer(plan: dict, item: dict) -> dict:
+    """放大的窗口用的草稿：全图草稿裁下来，脸和字写细。item：窗口（见 stage3/focus.py 的 attach），坐标都相对窗口：
+    faces [{"oval": 脸廓, "features": 五官那几样（和草稿里的一样东西同样写法，polys 相对窗口）}]；texts [字的四个角]。"""
+    out = crop(plan, item["window"])
+    size, things = np.array([out["w"], out["h"]]), out["things"]
+    grid = max(1.0, max(size) / _GRID)
+    hw = (max(4, round(size[1] / grid)), max(4, round(size[0] / grid)))
+
+    def area(polygons) -> np.ndarray:
+        mask = np.zeros(hw, np.uint8)
+        cv2.fillPoly(mask, [np.round(np.asarray(p, np.float64) / grid).astype(np.int32) for p in polygons], 1)
+        return mask > 0
+
+    def top() -> np.ndarray:
+        """每个格子最上面的是第几样东西。"""
+        shapes = _trace({**out, "things": things}, (hw[1], hw[0]))
+        cover = _cover(shapes, hw)
+        return np.array([shape["thing"] for shape in shapes] + [-1])[cover]
+
+    if item.get("faces"):  # 放大之后头发会分出一丝一缕：照旧两档
+        things = [{**thing, "fill": "shade", "tones": _FACE_TONES} if re.search(_HAIR, thing["name"], re.I) and thing["kind"] == "smooth" else thing for thing in things]
+    for face in item.get("faces") or []:
+        oval = np.asarray(face["oval"], np.float64) * size
+        inside = area([oval])
+        if not inside.any():
+            continue
+        # 全图画过的五官不要了，下面重画；别人写的草稿里已经有五官的，照它的
+        things = [thing for thing in things if thing["kind"] != "fixed" or not (area(thing["polys"]) & inside).any()]
+        small = [thing for thing in things if (m := area(thing["polys"])).sum() < 0.25 * inside.sum() and (m & inside).sum() > 0.7 * m.sum() > 0]
+        owner = top()
+        ids, count = np.unique(owner[inside], return_counts=True)
+        main = int(ids[count.argmax()])
+        if (owner == main).sum() > _FACE_LIKE * inside.sum():  # 占得最多的比脸大得多，是整个人、整片头发：上面另放一张脸
+            things.insert(main + 1, {"name": "脸", "color": None, "fill": "auto", "kind": "smooth", "width": 0.0, "polys": [oval.round(2).tolist()]})
+            main += 1
+        if face["features"] and len(small) < 2:
+            things[main] = {**things[main], "fill": "shade", "tones": _FACE_TONES}  # 五官重画，照片里的碎块不留；小脸一个底色加一块影子
+            things += [{**part, "polys": [(np.asarray(p, np.float64) * size).round(2).tolist() for p in part["polys"]]} for part in face["features"]]
+    for quad in item.get("texts") or []:
+        inside = area([np.asarray(quad, np.float64) * size])
+        ids, count = np.unique(top()[inside], return_counts=True)
+        for k in ids[count > 0.1 * max(count.sum(), 1)].tolist():
+            if things[k]["fill"] in ("flat", "shade"):
+                things[k] = {**things[k], "fill": "auto"}  # 字在它上面：里面边缘清楚的都留着
+    return {**out, "things": things}
 
 
 def layer_names(plan: dict) -> list[str]:
@@ -742,10 +811,10 @@ def set_apart(designed: dict, source: dict, most: int) -> dict:
             "palette": palette_shares(hexes, area)}
 
 
-def layered(shapes: list[dict], partition: dict, plan: dict) -> list[dict]:
-    """每个色块记上它属于哪样东西（SVG 里一样东西一个图层）。"""
+def layered(shapes: list[dict], partition: dict, plan: dict, name: str = "") -> list[dict]:
+    """每个色块记上它属于哪样东西（SVG 里一样东西一个图层）。name：放大的那几处另起一组图层，名字前面加上它。"""
     names, thing = layer_names(plan), np.asarray(partition["thing"])
-    return [{**shape, "layer": names[int(thing[shape["region"]])]} for shape in shapes]
+    return [{**shape, "layer": name + names[int(thing[shape["region"]])]} for shape in shapes]
 
 
 def _pieces(thing: dict, mask: np.ndarray, lab: np.ndarray, source: np.ndarray, evidence: np.ndarray | None, long_side: int, blade: float) -> tuple[np.ndarray, np.ndarray]:
@@ -754,7 +823,7 @@ def _pieces(thing: dict, mask: np.ndarray, lab: np.ndarray, source: np.ndarray, 
 
     if thing["fill"] == "shade":
         islands = int(label_parts(mask, connectivity=1).max())
-        tones = shading.cut(lab[..., 0], mask, long_side, blade, islands + _TONES - 1)
+        tones = shading.cut(lab[..., 0], mask, long_side, blade, islands + int(thing.get("tones", _TONES)) - 1)
         return tones, np.zeros(int(tones.max()) + 1, np.int64)
     if thing["fill"] == "auto":
         return _sorted_out(mask, lab, source, evidence, long_side, blade)

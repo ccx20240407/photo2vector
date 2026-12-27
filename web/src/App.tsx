@@ -990,7 +990,7 @@ export default function App() {
             pending={pending3}
             palette={illustration?.palette ?? []}
             stats={illustration?.illustration_stats ?? null}
-            notes={[illustration?.sketch?.said, illustration?.faces?.said].filter(Boolean) as string[]}
+            notes={[illustration?.sketch?.said, illustration?.zoom?.said, illustration?.faces?.said].filter(Boolean) as string[]}
             focus={{
               boxes: focus,
               examples: sample?.focus ?? [],

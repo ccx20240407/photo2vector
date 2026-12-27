@@ -312,6 +312,8 @@ export interface IllustrationResult {
   faces: FacesReport
   /** 先认东西再画：off / used / unavailable；said 是一句话版本，没开时为空。 */
   sketch?: { status: string; said: string; things?: number; reason?: string }
+  /** 自动放大脸和字：同上；windows 是放大了几处。 */
+  zoom?: { status: string; said: string; faces?: number; texts?: string[]; windows?: number; reason?: string }
 }
 
 export interface ExtractResult {

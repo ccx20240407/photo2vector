@@ -178,6 +178,7 @@ def test_flat_preset_redraws_from_the_illustration_scene(runs):
 
 
 def test_sketch_switch_is_reported_and_falls_back(monkeypatch):
+    import auto_focus
     import find_things
     import local_sketch
 
@@ -196,8 +197,12 @@ def test_sketch_switch_is_reported_and_falls_back(monkeypatch):
         {"name": "底", "color": "#40d0c8", "fill": "auto", "kind": "straight", "polys": [[[0, 0], [100, 0], [100, 100], [0, 100]]]},
         {"name": "球", "color": "#cc3333", "fill": "flat", "kind": "ellipse", "polys": [[[50, 30], [70, 50], [50, 70], [30, 50]]]}]}
     monkeypatch.setattr(local_sketch, "write", lambda _rgb: (plan, {"things": 2, "found": 1, "faces": None, "ms": 5}))
+    monkeypatch.setattr(auto_focus, "status", lambda: {"ready": True, "reason": "找字：没有模型文件"})
+    monkeypatch.setattr(auto_focus, "find", lambda _rgb, _size: ([], {"faces": 0, "texts": [], "ms": 1, "missing": ""}))
     drawn = _illustrate({"preset": "flat", "sketch": 1})
+    assert missing["zoom"] == {"status": "off", "said": ""} and drawn["zoom"]["status"] == "used" and "没有找到脸和字" in drawn["zoom"]["said"]
     assert drawn["sketch"]["status"] == "used" and "2 样东西" in drawn["sketch"]["said"]
     assert '<g id="底">' in drawn["svg_text"] and '<g id="球">' in drawn["svg_text"]
     controls = {item["key"]: item for item in server.stage3_meta()["params"]}
     assert controls["sketch"]["kind"] == "toggle" and controls["gen_shade"]["requires"]["sketch"] == [0]
+    assert controls["sk_zoom"]["requires"]["sketch"] == [1] and controls["sk_zoom"]["defaults"]["flat"] == 1 and "缺一样模型" in controls["sk_zoom"]["missing"]

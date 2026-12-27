@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 
 from pipeline import StageCache, get_diagnosis, load_rgb, public_diagnosis, resize_max, run_phase1
 from presets import ROOT, merge_params, preset_payloads, workbench_samples
+import auto_focus
 import closeup
 import find_faces
 import local_sketch
@@ -98,8 +99,14 @@ _STAGE3_CONTROLS = [
         "key": "sketch", "label": "先认东西再画（实验）", "kind": "toggle",
         "hint": "先用两个很小的模型（共 60 MB，只用 CPU，每张约一秒）认出画面里有什么，写成一份草稿，再由原来的算法照着画：碎块并成大块，"
                 "挨着的两样黑的分得开，脸上画简单的眉、眼、嘴，导出的 SVG 一样东西一个图层。照片不会发出去。"
-                "打开后，重点区域、概括、理边这些不再起作用。默认关闭。",
+                "打开后，概括、理边这些不再起作用。默认关闭。",
         "requires": {"preset": ["illustration", "flat", "poster"], "photo_detail": [0]},
+    },
+    {
+        "key": "sk_zoom", "label": "自动放大脸和字", "kind": "toggle",
+        "hint": "自己找到画面里的脸和读得出的字，放大了细画，不用框选；头发、衣服仍是大块。每放大一处多花几秒。"
+                "找字的两个小模型共 16 MB，也只用 CPU。",
+        "requires": {"sketch": [1], "preset": ["illustration", "flat", "poster"], "photo_detail": [0]},
     },
     {
         "key": "photo_detail", "label": "照片细节档", "kind": "toggle",
@@ -335,9 +342,11 @@ _STAGE3_CONTROLS = [
 
 def _missing(key: str) -> str:
     """靠模型的开关（分物体、自动画脸、先认东西再画）现在能不能用；不能用时写明缺什么。"""
-    checks = {"objects": segment_objects.status, "faces": find_faces.status, "sketch": local_sketch.status}
-    state = checks[key]() if key in checks else {"ready": True}
-    return "" if state["ready"] else f"现在用不了，打开也不起作用：{state['reason']}"
+    checks = {"objects": segment_objects.status, "faces": find_faces.status, "sketch": local_sketch.status, "sk_zoom": auto_focus.status}
+    state = checks[key]() if key in checks else {"ready": True, "reason": ""}
+    if state["ready"]:
+        return f"缺一样模型，只找得到另一样。{state['reason']}" if state["reason"] else ""  # 脸和字的模型是两份
+    return f"现在用不了，打开也不起作用：{state['reason']}"
 
 
 def stage3_meta() -> dict:
@@ -816,18 +825,19 @@ def illustrate_api(body: IllustrateBody):
                 _SCENE_CACHE.popitem(last=False)
         else:
             _SCENE_CACHE.move_to_end(scene_key)
-        # 重点区域、自动找到的脸：每处放大后单独提取（按窗口缓存，挪一个框只重算那一个），挂到全图场景上
-        focus_started = time.perf_counter()
-        faces, faces_note = find_faces.for_params(rgb, user3)
-        if body.focus or faces:
-            scene = closeup.add_focus(scene, rgb, body.focus, user3, stage2=stage2_params, objects=objects, faces=faces)
-        focus_ms = (time.perf_counter() - focus_started) * 1000.0 if body.focus or faces else 0.0
-        # 先认东西再画（可选）：本地写一份草稿挂到场景上；没开、或缺模型时为 None，说明写进返回值
+        # 先认东西再画（可选）：本地写一份草稿，再找出要放大细画的脸和字；没开、或缺模型时为 None，说明写进返回值
         sketch_started = time.perf_counter()
         plan, sketch_note = local_sketch.for_params(rgb, user3)
+        spots, zoom_note = auto_focus.for_params(rgb, user3, (found["width"], found["height"])) if plan is not None else (None, {"status": "off"})
+        sketch_ms = (time.perf_counter() - sketch_started) * 1000.0 if plan is not None else 0.0
+        # 重点区域、自动找到的脸和字：每处放大后单独提取（按窗口缓存，挪一个框只重算那一个），挂到全图场景上
+        focus_started = time.perf_counter()
+        faces, faces_note = find_faces.for_params(rgb, user3) if plan is None else (None, {"status": "off"})
+        if body.focus or faces or spots:
+            scene = closeup.add_focus(scene, rgb, body.focus, user3, stage2=stage2_params, objects=objects, faces=faces, spots=spots)
+        focus_ms = (time.perf_counter() - focus_started) * 1000.0 if body.focus or faces or spots else 0.0
         if plan is not None:
             scene = {**scene, "sketch": plan}
-        sketch_ms = (time.perf_counter() - sketch_started) * 1000.0 if plan is not None else 0.0
         # 场景里的绘制层参数是提取时那套预设的默认值，这里把当前的整套绘制参数都传给 draw
         draw_started = time.perf_counter()
         illustrated = run_draw(scene, {name: user3[name] for name in DRAW_KEYS})
@@ -889,6 +899,8 @@ def illustrate_api(body: IllustrateBody):
         "faces": {**(faces_report := closeup.report_faces(faces_note, scene)), "said": closeup.describe_faces(faces_report)},
         # 先认东西再画：off / used（几样东西、几张脸、耗时）/ unavailable（带原因），见 local_sketch.for_params
         "sketch": {**sketch_note, "said": local_sketch.describe(sketch_note)},
+        # 自动放大：off / used（几张脸、哪些字、放大了几处）/ unavailable（带原因），见 auto_focus.for_params
+        "zoom": {**(zoom_report := auto_focus.report(zoom_note, scene)), "said": auto_focus.describe(zoom_report)},
         # 每个重点框怎么样了，与请求里的 focus 同序，见 closeup.report
         "focus": closeup.report(body.focus, scene, illustrated["illustration_stats"]),
     }

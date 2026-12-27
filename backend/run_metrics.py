@@ -134,6 +134,7 @@ def canvas_for(image_rgb: np.ndarray, max_side: int = MAX_SIDE) -> tuple[int, in
 def run_pipeline(path: Path, sample_id: str, stage2: dict | None = None, stage3: dict | None = None, focus: list | None = None,
                  sketches: Path | None = None) -> dict:
     """与 run_stage3_benchmark.py 相同的自动管线调用顺序。focus：重点区域的框（相对坐标），见 backend/closeup.py。"""
+    import auto_focus
     import closeup
     import find_faces
     import segment_objects
@@ -164,17 +165,20 @@ def run_pipeline(path: Path, sample_id: str, stage2: dict | None = None, stage3:
         print("  " + segment_objects.describe(note), flush=True)
     if objects is not None:
         options["objects"] = objects
-    # 自动画脸（可选，--stage3 faces=1）：同上
-    faces, note = find_faces.for_params(rgb, stage3)
-    # 先认东西再画（可选，--stage3 sketch=1）：给了 --sketches 就用那个文件夹里现成的草稿，否则用小模型在本地写
+    # 先认东西再画（可选，--stage3 sketch=1）：给了 --sketches 就用那个文件夹里现成的草稿，否则用小模型在本地写；再找出要放大细画的脸和字
     plan, sketch_note = _sketch(rgb, sample_id, stage3, sketches)
     if sketch_note:
         print("  " + sketch_note, flush=True)
+    spots, zoomed = auto_focus.for_params(rgb, stage3, size) if plan else (None, {"status": "off"})
+    # 自动画脸（可选，--stage3 faces=1）：同上
+    faces, note = find_faces.for_params(rgb, stage3) if not plan else (None, {"status": "off"})
     scene = {}
     if focus or faces or plan:
         scene = extract(*inputs, **options)
-        if focus or faces:
-            scene = closeup.add_focus(scene, rgb, focus, stage3 or None, stage2=stage2, objects=objects, faces=faces)
+        if focus or faces or spots:
+            scene = closeup.add_focus(scene, rgb, focus, stage3 or None, stage2=stage2, objects=objects, faces=faces, spots=spots)
+        if zoomed["status"] != "off":
+            print("  " + auto_focus.describe(auto_focus.report(zoomed, scene)), flush=True)
         out = draw({**scene, "sketch": plan} if plan else scene)
     else:
         out = illustrate(*inputs, **options)

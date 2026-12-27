@@ -39,7 +39,7 @@ _SURE = 0.35  # 人像分割的把握不到这么多的，算衣服
 _POINTS = 0.0035  # 取点时允许偏离多少（长边的倍数）
 _AUTO = 0.004  # 占画面这么多以上的，里面照 auto 画；更小的一个颜色
 
-_FACE = 0.07  # 脸廓高过画面这么多才画五官
+_FACE, _FACE_NEAR = 0.07, 0.035  # 脸廓高过画面这么多才画五官；放大过的地方画得下更小的
 _CLOSE = 0.30  # 高过这么多算特写：眼白、眼珠分开画；更小的一只眼睛就是一个深色的形状
 
 PARTS = {1: "头发", 2: "皮肤", 3: "脸", 5: "配饰"}  # 人像分割的类别；4 是衣服，0 是背景
@@ -234,7 +234,7 @@ def compose(rgb: np.ndarray, found: list[dict], split=None, faces: list[dict] | 
             _dress(owner, names, people, item)
     _loose(owner, names)
     _blend(owner, lab, people)
-    calm, features = _faces(owner, names, people, faces or [])
+    calm, drawn = _faces(owner, names, people, faces or [])
     things = []
     for k in range(len(names)):
         mask = owner == k
@@ -248,20 +248,30 @@ def compose(rgb: np.ndarray, found: list[dict], split=None, faces: list[dict] | 
         seen = lab[inner if inner.sum() > 30 else mask] if area else lab.reshape(-1, 3)
         fill = "shade" if k in calm else "auto" if area >= _AUTO * mask.size or k == 0 else "flat"
         things.append({"name": names[k], "color": lab_to_hex(_paint(seen)), "fill": fill, "kind": "straight" if k == 0 else "smooth", "polys": polys})
-    return {"w": width, "h": height, "things": things + features}
+    return {"w": width, "h": height, "things": things + drawn}
+
+
+def features(face: dict, least: float = _FACE_NEAR, name: str = PARTS[3]) -> list[dict]:
+    """一张量好的脸（stage3.faces.study 的一项）→ 五官那几样，草稿里一样东西的写法，坐标相对画面（0–1）。
+    脸廓高不到画面的 least、眼睛看不清（墨镜）时为空。"""
+    from stage3 import faces as layer
+    from stage3.edge_routing import lab_to_hex
+
+    tall = float(np.ptp(np.asarray(face["oval"])[:, 1]))
+    chosen = _simple(face["parts"], tall >= _CLOSE) if tall >= least else []
+    if not any(word == "眼睛" for word, _color, _curves in chosen):
+        return []
+    return [{"name": f"{name}-{word}", "color": lab_to_hex(np.array(color, np.float32)), "fill": "flat", "kind": "fixed", "width": 0.0,
+             "polys": [layer._dense(curve, 6).tolist() for curve in curves]} for word, color, curves in chosen]
 
 
 def _faces(owner: np.ndarray, names: list[str], people: set[int], faces: list[dict]) -> tuple[set[int], list[dict]]:
     """找到的脸：没有圈出脸的地方补上脸廓；返回 (五官要重画、里面不留照片碎块的脸, 五官那几样)。"""
-    from stage3 import faces as layer
-    from stage3.edge_routing import lab_to_hex
-
     size = np.array([owner.shape[1], owner.shape[0]], np.float64)
-    calm, features = set(), []
+    calm, drawn = set(), []
     for face in faces:
         oval = np.asarray(face["oval"]) * size
-        tall = float(np.ptp(oval[:, 1])) / owner.shape[0]
-        if tall < _FACE:
+        if np.ptp(oval[:, 1]) < _FACE * owner.shape[0]:
             continue
         inside = np.zeros(owner.shape, np.uint8)
         cv2.fillPoly(inside, [np.round(oval).astype(np.int32)], 1)
@@ -275,14 +285,11 @@ def _faces(owner: np.ndarray, names: list[str], people: set[int], faces: list[di
             owner[inside & (owner == ids[count.argmax()])] = place
             names.append(PARTS[3])
         people.add(place)
-        chosen = _simple([part for part in face["parts"]], tall >= _CLOSE)
-        if not any(word == "眼睛" for word, _color, _curves in chosen):
-            continue  # 戴墨镜、看不清：脸里面照照片留
-        calm.add(place)
-        for word, color, curves in chosen:
-            features.append({"name": f"{names[place]}-{word}", "color": lab_to_hex(np.array(color, np.float32)), "fill": "flat", "kind": "fixed",
-                             "polys": [np.round(layer._dense(curve, 6) * size, 2).tolist() for curve in curves]})
-    return calm, features
+        parts = features(face, _FACE, names[place])
+        if parts:  # 戴墨镜、看不清的：脸里面照照片留
+            calm.add(place)
+        drawn += [{**part, "polys": [np.round(np.asarray(points) * size, 2).tolist() for points in part["polys"]]} for part in parts]
+    return calm, drawn
 
 
 def _simple(parts: list[dict], close: bool) -> list[tuple[str, list, list]]:

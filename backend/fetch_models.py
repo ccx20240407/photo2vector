@@ -1,9 +1,12 @@
-"""下载可选功能用的模型文件：分物体（backend/segment_objects.py）、自动画脸（backend/find_faces.py）、本地写草稿（backend/find_things.py）。
+"""下载可选功能用的模型文件：分物体（backend/segment_objects.py）、自动画脸（backend/find_faces.py）、本地写草稿（backend/find_things.py）、
+找字（backend/find_text.py）。
 文件不进仓库，存到 models/ 下（已在 .gitignore）。
 
   python backend/fetch_models.py                     # MobileSAM：依次试各个来源，核对 SHA-256
   python backend/fetch_models.py --model faces       # 自动画脸的两个小模型（下载 4 MB，留下 3 MB），核对 SHA-256
-  python backend/fetch_models.py --model things      # 本地写草稿的两个小模型（下载 44 MB，留下 60 MB），要先 pip install onnx
+  python backend/fetch_models.py --model sketch      # 「先认东西再画」要用的全部：下面的 things、faces、text（下载 63 MB，留下 79 MB）
+  python backend/fetch_models.py --model things      # 圈东西的两个小模型（下载 44 MB，留下 60 MB），要先 pip install onnx
+  python backend/fetch_models.py --model text        # 找字的两个小模型（下载 15 MB，留下 16 MB）
   python backend/fetch_models.py --source npm        # 只用某个来源
   python backend/fetch_models.py --model fastsam-x   # FastSAM：下载官方权重，核对 SHA-256，在本机转成 ONNX（要先 pip install onnx）
   python backend/fetch_models.py --check             # 只检查现有文件
@@ -23,6 +26,9 @@ FastSAM 的来源：Ultralytics 在 GitHub 上的正式发布（.pt，s 版 24 M
 - YOLOE-11s-seg-pf：Ultralytics 在 GitHub 上的正式发布（.pt，28 MB），核对后用 convert_fastsam.py 在本机转成 ONNX 和一份词表。
   许可证同 FastSAM，是 AGPL-3.0：只供自己试用，不能随本项目分发。
 - 人像分割：Google 放模型的存储桶里的 MediaPipe Selfie Multiclass（.tflite，16 MB，Apache-2.0）。
+
+找字的来源：PaddleOCR 的 PP-OCRv4 检测和识别（Apache-2.0），ONNX 版取自 PyPI 上 rapidocr_onnxruntime 1.4.4 的安装包（Apache-2.0）。
+只读出其中两个 .onnx，不安装、不运行包里的代码。
 
 自动画脸的来源（都是官方的，版本固定）：
 - YuNet：GitHub 仓库 ShiqiYu/libfacedetection.train 里的 onnx/yunet_n_dynamic.onnx，BSD-3-Clause。
@@ -76,6 +82,15 @@ _LANDMARKER_SHA = "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc
 THINGS = ("yoloe-11s-seg-pf", "292bdf157a9ec7315f34b567cb93467c5043cd1889a1cc18abbfdeb88d7a948d")  # 官方文件名、.pt 的 SHA-256
 _PERSON = "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite"
 _PERSON_SHA = "c6748b1253a99067ef71f7e26ca71096cd449baefa8f101900ea23016507e0e0"
+
+
+TEXT = {  # 找字：文件 → 它的 SHA-256
+    "ch_PP-OCRv4_det_infer.onnx": "d2a7720d45a54257208b1e13e36a8479894cb74155a5efe29462512d42f49da9",
+    "ch_PP-OCRv4_rec_infer.onnx": "48fc40f24f6d2a207a2b1091d3437eb3cc3eb6b676dc3ef9c37384005483683b",
+}
+_OCR = ("https://files.pythonhosted.org/packages/ba/12/1e5497183bdbe782dbb91bad1d0d2297dba4d2831b2652657f7517bfc6df/"
+        "rapidocr_onnxruntime-1.4.4-py3-none-any.whl")
+_OCR_SHA = "971d7d5f223a7a808662229df1ef69893809d8457d834e6373d3854bc1782cbf"
 
 
 def digest(path: Path) -> str:
@@ -180,6 +195,33 @@ def _main_faces(folder: Path, check: bool) -> int:
     return 0
 
 
+def fetch_text(folder: Path) -> None:
+    """找字的两个文件；失败抛异常。"""
+    bundle = _download(_OCR)
+    if hashlib.sha256(bundle).hexdigest() != _OCR_SHA:
+        raise ValueError("rapidocr_onnxruntime 安装包的 SHA-256 对不上，已丢弃")
+    with zipfile.ZipFile(io.BytesIO(bundle)) as archive:
+        for name in missing(folder, TEXT):
+            _store(folder, name, archive.read(f"rapidocr_onnxruntime/models/{name}"), TEXT[name])
+
+
+def _main_text(folder: Path, check: bool) -> int:
+    if not missing(folder, TEXT):
+        print(f"模型文件齐全：{folder}")
+        return 0
+    if check:
+        print(f"{folder} 还缺：{', '.join(missing(folder, TEXT))}")
+        return 1
+    print("从 PyPI 下载 PP-OCRv4 的检测和识别模型……", flush=True)
+    try:
+        fetch_text(folder)
+    except (OSError, ValueError, KeyError, zipfile.BadZipFile, urllib.error.URLError) as error:
+        print(f"没成功：{error}。还缺：{', '.join(missing(folder, TEXT))}", file=sys.stderr)
+        return 1
+    print(f"完成，SHA-256 已核对：{folder}\n运行还要 onnxruntime：pip install onnxruntime")
+    return 0
+
+
 def fetch_things(folder: Path) -> None:
     """本地写草稿的三个文件；失败抛异常。"""
     from find_things import NETWORK, PERSON, WORDS
@@ -239,17 +281,23 @@ def _converted(folder: Path, name: str, want: str, words: Path | None = None) ->
 
 def main(argv: list[str] | None = None) -> int:
     import find_faces
+    import find_text
     import find_things
     from segment_objects import FILES, model_dir
 
     parser = argparse.ArgumentParser(description="下载分物体、自动画脸用的模型文件")
-    parser.add_argument("--model", choices=[*FILES, "faces", "things"], default="mobilesam",
-                        help="哪个模型，默认 mobilesam（分物体，45 MB）；faces 是自动画脸的两个小模型（3 MB）；things 是本地写草稿的两个（60 MB）")
+    parser.add_argument("--model", choices=[*FILES, "sketch", "things", "faces", "text"], default="mobilesam",
+                        help="哪个模型，默认 mobilesam（分物体，45 MB）；sketch 是「先认东西再画」要用的全部（79 MB），"
+                             "也可以分开下：things 圈东西（60 MB）、faces 找脸（3 MB）、text 找字（16 MB）")
     parser.add_argument("--dir", type=Path, default=None,
-                        help="存放目录，默认 models/ 下各自的文件夹，或环境变量 P2V_MODEL_DIR（分物体）、P2V_FACE_DIR（自动画脸）、P2V_THINGS_DIR（本地写草稿）")
+                        help="存放目录，默认 models/ 下各自的文件夹，或环境变量 P2V_MODEL_DIR（分物体）、P2V_FACE_DIR（自动画脸）、P2V_THINGS_DIR（圈东西）、P2V_TEXT_DIR（找字）；sketch 用各自的文件夹，不看这一项")
     parser.add_argument("--source", choices=[*SOURCES], action="append", help="只用这个来源（可重复）；默认依次试全部")
     parser.add_argument("--check", action="store_true", help="只检查现有文件，不下载")
     args = parser.parse_args(argv)
+    if args.model == "sketch":
+        return max(_main_things(find_things.model_dir(), args.check), _main_faces(find_faces.model_dir(), args.check), _main_text(find_text.model_dir(), args.check))
+    if args.model == "text":
+        return _main_text(args.dir or find_text.model_dir(), args.check)
     if args.model == "faces":
         return _main_faces(args.dir or find_faces.model_dir(), args.check)
     if args.model == "things":

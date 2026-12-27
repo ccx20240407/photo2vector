@@ -79,6 +79,9 @@ _LIMIT_TOUCH = 0.01  # 两种颜色挨着的边界到对角线的这么多，才
 _FIXED_DE = 0.02  # 与不许变的颜色差不到这么多，才并给它
 _ACCENT = 0.09  # 色度到它的算鲜艳（点睛的小块：樱桃、口红、纽扣）
 _LIMIT_HUE, _LIMIT_TINT = 8.0, 0.04  # 并颜色时 a、b 差的权重；相邻两种的 a、b 差到后者算色味不同
+TOUCH = 0.35  # 照草稿画的窗口：见 align_colors 的 touch
+_KEEP_AROUND = 0.012  # 那一圈之外再留这么宽（窗口长边的倍数），更远的并成一块
+_NEAR_SHARE = 0.30  # 自动放大的脸和字：旁边这么宽的一圈也可以换（脸宽、字高的倍数）
 EASE = 2.0  # 轮廓的容差跟着放大倍数放宽，最多这么多倍：不放宽的话，缩回全图只剩几分之一，头发、衣领的边比别处碎得多
 LINE_SCALE = 0.8  # 局部的线宽相对全图
 LINE_SMALL = 7.0  # 局部里等效边长不到这么多倍线宽的小块不描边（见 outline.py 的 line_small）
@@ -135,7 +138,7 @@ def attach(scene: dict, items: list[dict], photo: np.ndarray) -> dict:
         photo = cv2.resize(photo, (width, height), interpolation=cv2.INTER_AREA)
     out["focus"] = [{"box": tuple(float(v) for v in item["box"]), "window": tuple(float(v) for v in item["window"]),
                      "zoom": float(item["zoom"]), "order": int(item.get("order", index)), "scene": item["scene"],
-                     **({"face": True} if item.get("face") else {})}
+                     **{name: item[name] for name in ("face", "auto", "hold", "faces", "texts") if item.get(name)}}
                     for index, item in enumerate(items)]
     out["focus_photo"] = photo
     return out
@@ -154,7 +157,7 @@ def seams(partition: dict, windows: list[dict], locals_: list[dict], photo: np.n
     height, width = canvas.shape[:2]
     out = []
     for item, local in zip(windows, locals_):
-        found = _seam(canvas, local, photo, item["box"], item["window"], local.get("held"))
+        found = _seam(canvas, local, photo, item["box"], item["window"], local.get("held"), local.get("near"))
         out.append(found)
         if found is not None:
             canvas = np.where(found[0][..., None], to_main(flat_colors(local), item["window"], (width, height), canvas, nearest=True), canvas)
@@ -162,10 +165,49 @@ def seams(partition: dict, windows: list[dict], locals_: list[dict], photo: np.n
 
 
 def active(scene: dict, params: dict) -> list[dict]:
-    """要画的窗口（focus_level=0 或没有时为空；自动找到的脸的窗口另由 faces 开关管）。"""
+    """要画的窗口（focus_level=0 或没有时为空；自动画脸加的窗口另由 faces 开关管；自动放大加的只在照草稿画时用，由 sk_zoom 管）。"""
     if int(params.get("focus_level", 1)) <= 0:
         return []
-    return [item for item in scene.get("focus") or [] if int(params.get("faces", 0)) > 0 or not item.get("face")]
+    zoomed = bool(scene.get("sketch")) and int(params.get("sketch", 0)) > 0 and int(params.get("sk_zoom", 0)) > 0
+    return [item for item in scene.get("focus") or [] if (int(params.get("faces", 0)) > 0 or not item.get("face")) and (zoomed or not item.get("auto"))]
+
+
+def held(item: dict, size: tuple[int, int]) -> dict:
+    """自动放大的脸和字：{"held": 它们占的地方，接缝不许从中间切过去, "near": 旁边一小圈，窗口只许换到这里}，局部网格上的布尔图。
+    头发、衣服、桌子仍用全图的：全图已经把它们概括成大块，放大了反而又切碎。别的窗口为空。"""
+    if not item.get("hold"):
+        return {}
+    mask, near = np.zeros((size[1], size[0]), np.uint8), np.zeros((size[1], size[0]), np.uint8)
+    for polygon in item["hold"]:
+        points = np.asarray(polygon, np.float64) * size
+        own = np.zeros_like(mask)
+        cv2.fillPoly(own, [np.round(points).astype(np.int32)], 1)
+        mask |= own
+        thick = _NEAR_SHARE * min(cv2.minAreaRect(points.astype(np.float32))[1])  # 字按字高算，脸按脸宽算
+        near |= (cv2.distanceTransform(1 - own, cv2.DIST_L2, 5) <= thick).astype(np.uint8)
+    return {"held": mask > 0, "near": near > 0}
+
+
+def trimmed(item: dict) -> dict:
+    """自动放大的窗口要画的场景：离脸和字远的区域反正不会用，先并成一块，省下它们的配色和几何。编号不变，并掉的面积记 0
+    （借细节层的写法：当成那一块的细节，画的时候按层级并进去，见 detail.at_level）。"""
+    scene = item["scene"]
+    partition = scene["partition"]
+    extraction = partition.get("extraction")
+    labels = np.asarray(partition["labels"])
+    near = held(item, (labels.shape[1], labels.shape[0])).get("near")
+    if near is None or extraction is None:
+        return scene
+    margin = max(3, int(round(_KEEP_AROUND * max(labels.shape))))
+    close = cv2.dilate(near.astype(np.uint8), np.ones((2 * margin + 1, 2 * margin + 1), np.uint8)) > 0
+    count = len(partition["area"])
+    far = (np.bincount(labels[close], minlength=count) == 0) & (np.asarray(partition["area"]) > 0)
+    if np.count_nonzero(far) < 2:
+        return scene
+    big = int(np.where(far, partition["area"], 0).argmax())
+    regions = [{**region, "detail_level": 0} if (k := int(region["id"])) == big else {**region, "detail_level": 99, "parent": big} if far[k] else
+               {**region, "parent": -1} if int(region.get("parent", -1)) >= 0 and far[int(region["parent"])] else region for region in extraction["regions"]]
+    return {**scene, "partition": {**partition, "extraction": {**extraction, "regions": regions}}}
 
 
 def _affine(window, src_size, dst_size) -> np.ndarray:
@@ -206,9 +248,10 @@ def to_local(image: np.ndarray, window, size: tuple[int, int], nearest: bool = F
     return cv2.warpAffine(image, matrix, size, flags=flags, borderMode=cv2.BORDER_REPLICATE)
 
 
-def _seam(canvas: np.ndarray, local: dict, photo: np.ndarray, box, window, hold=None) -> tuple[np.ndarray, float] | None:
+def _seam(canvas: np.ndarray, local: dict, photo: np.ndarray, box, window, hold=None, near=None) -> tuple[np.ndarray, float] | None:
     """窗口归局部的像素（全图网格上的布尔图）和平均收益。canvas：全图的平涂颜色；local：配好色的局部分区；photo：原图颜色（全图网格）。
-    hold：可选的布尔图（局部网格），这些像素一定归局部、也不看收益：要画五官的脸整张用同一份，不从中间切开。"""
+    hold：可选的布尔图（局部网格），这些像素一定归局部、也不看收益：要画五官的脸整张用同一份，不从中间切开。
+    near：可选的布尔图（局部网格），它以外一定归全图。"""
     height, width = canvas.shape[:2]
     ww, wh = (window[2] - window[0]) * width, (window[3] - window[1]) * height
     scale = min(1.0, _SEAM_GRID / max(ww, wh))
@@ -236,6 +279,8 @@ def _seam(canvas: np.ndarray, local: dict, photo: np.ndarray, box, window, hold=
         ring[:2] = True
     if window[3] < 1:
         ring[-2:] = True
+    if near is not None:
+        ring |= cv2.resize(near.astype(np.float32), (gw, gh), interpolation=cv2.INTER_AREA) < 0.5
     flat, leaving = _same_surface(canvas, local, window, ring)
     loc = cv2.resize(flat, (gw, gh), interpolation=cv2.INTER_AREA)
     glo, src = grid(canvas), grid(photo)
@@ -356,7 +401,7 @@ def regroup(partition: dict, labels: np.ndarray, source: np.ndarray, below: np.n
             "hex": hexes,
             "palette": palette_shares(hexes, area),
             "region_count": int(np.count_nonzero(area > 0)),
-            **{name: np.asarray(partition[name])[source] for name in ("fill", "mean", "saliency", "chroma")},
+            **{name: np.asarray(partition[name])[source] for name in ("fill", "mean", "saliency", "chroma", "thing") if name in partition},
         }
     )
     if partition.get("pinned") is not None:
@@ -536,10 +581,11 @@ def inside_mask(item: dict, size: tuple[int, int]) -> np.ndarray:
 
 
 def align_colors(partition: dict, around: np.ndarray, palette: dict[str, np.ndarray],
-                 loose: bool = False) -> tuple[dict, dict[int, str]]:
+                 loose: bool = False, touch: float = 0.0) -> tuple[dict, dict[int, str]]:
     """局部的颜色向全图靠齐。around：局部网格上每个像素在全图里的填色编号（palette 键的序号）；palette：全图填色 {hex: OKLab}。
     loose（重绘时，见 redraw.py）：全图并得更狠，渐变的天空成了一块，跨接缝的同一个面深浅可以差得更多（_SEAM_DEEP）；
     但色味要更像才靠齐（_SEAM_TINT、_SNAP_TINT）——块大、颜色少，皮肤换成头发的灰一眼就看得到。
+    touch：接触的长度到这个面大小（面积的平方根）的这么多倍，才算跨过接缝的同一个面：自动放大的脸整张在窗里，边上只碰到几个像素。
     返回 (新分区, {跨接缝并且改用了洞外颜色的局部区域: 那种颜色})。"""
     labels = partition["labels"]
     below = partition.get("below")
@@ -573,7 +619,7 @@ def align_colors(partition: dict, around: np.ndarray, palette: dict[str, np.ndar
     free = ~below if pinned is None else ~below & ~pinned
     for k in np.flatnonzero(free & (np.asarray(partition["area"]) > 0)).tolist():
         best = int(votes[k].argmax())
-        if votes[k, best] >= 4 and gaps[k, best] <= seam_de and tints[k, best] <= seam_tint[k]:
+        if votes[k, best] >= max(4.0, touch * math.sqrt(float(partition["area"][k]))) and gaps[k, best] <= seam_de and tints[k, best] <= seam_tint[k]:
             target[k], strength[k] = best, votes[k, best]
             continue
         best = int(np.where(tints[k] <= snap_tint, gaps[k], np.inf).argmin())
@@ -623,11 +669,11 @@ class Canvas:
         self._codes = codes.astype(np.float32)
         self._areas = [(value, float(pixels)) for value, pixels in zip(partition["hex"], partition["area"])]
 
-    def align(self, item: dict, cut: dict, loose: bool = False) -> tuple[dict, dict[int, str]]:
+    def align(self, item: dict, cut: dict, loose: bool = False, touch: float = 0.0) -> tuple[dict, dict[int, str]]:
         """切开的局部分区（cut_local）的颜色向眼前的画面靠齐，见 align_colors。"""
         height, width = cut["labels"].shape
         around = np.rint(to_local(self._codes, item["window"], (width, height), nearest=True)).astype(np.int64)
-        return align_colors(cut, around, self._colors, loose)
+        return align_colors(cut, around, self._colors, loose, touch)
 
     def put(self, item: dict, cut: dict) -> None:
         """把切好、配好色的局部分区并进来。"""
