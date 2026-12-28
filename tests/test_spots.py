@@ -111,7 +111,8 @@ def test_two_large_pieces_do_not_merge_like_patches(monkeypatch):
                 grain |= one
     part, lab = _scene(labels, colors)
     monkeypatch.setattr(G, "_edge_map", lambda labels, lab, grade: np.zeros(labels.shape, np.float32))  # 处处看不清边
-    monkeypatch.setattr(G._Canvas, "apart", lambda self, r, s: 0.1 if min(r, s) > 0 else 0.9)  # 除了背景，像是同一样东西
+    for name in ("odds", "apart"):
+        monkeypatch.setattr(G._Canvas, name, lambda self, r, s: 0.1 if min(r, s) > 0 else 0.9)  # 除了背景，像是同一样东西
     assert _blocks(labels, grain) > 50
     after = G.neaten(part, part, part, lab, ON)["labels"]
     assert _blocks(after, grain) <= 5 and after[100, 210] != after[200, 5]

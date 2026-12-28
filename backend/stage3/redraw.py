@@ -25,7 +25,7 @@ import cv2
 import numpy as np
 from scipy.ndimage import find_objects
 
-from stage3 import cues, shading
+from stage3 import cues, shading, zonecut
 from stage3.regularize import interior_distance
 
 # gen_level 概括程度（0 关闭，1 最概括）；gen_tones 每样东西最多几档明暗；gen_neat 理边（见 neaten，0 关闭、1 打开，只在不概括时起作用）；
@@ -44,6 +44,7 @@ _SUBJECT = 2.0  # 主体的分量：代价 × (1 + _SUBJECT × 主体度)
 _SLIVER, _SLIVER_MORE = 5.0, 4.0  # 夹层的最大宽度（长边 1024 时的像素），概括程度满时再加这么多
 _SLIVER_THIN = 4.0  # 不并块时（neaten）的 _SLIVER：窄一点，车灯的镀铬圈、杯沿的亮边要留住
 _SAME, _SAME_HUE = 0.35, 0.05  # 归成同一样东西：把握低于前者，且 a、b 相差不到后者（相邻的两块、两组的平均）
+_VISIBLE = (0.014, 0.026)  # 两个颜色区的两块当作两样东西，但照片上 a、b 也要差到前者以上（到后者全算）：拉开对比，脸上看不出的花斑也会放大；嘴唇、鼻头差 0.024 以上
 _LEAST = 12  # 概括到只剩这么多块就停：整张都是一种纹理的图（草地、碎石）不至于并成一块空白
 _DRAWN = 0.6  # 交界上线稿压住这么多，就是画出来的边（眼眶、眉毛、衣褶）：两侧不算同一样东西的明暗，交界也不挪
 _CALM, _CALM_OWN, _CALM_MOST = 0.06, 0.18, 18.0  # 理顺明暗交界的尺度：_CALM × 这样东西的边长（√面积）、_CALM_OWN × 这一块的边长取小，不超过 _CALM_MOST（长边 1024 时的像素）
@@ -113,15 +114,19 @@ def _padded(node: np.ndarray, count: int) -> np.ndarray:
 
 
 class _Canvas:
-    """区域邻接图：每块的面积、颜色和、主体度和、碰到画布边的长度；每对相邻块 [边界长度, 压线长度, 有明显边的长度, 贴边色差 × 长度]。"""
+    """区域邻接图：每块的面积、颜色和、主体度和、碰到画布边的长度；每对相邻块 [边界长度, 压线长度, 有明显边的长度, 贴边色差 × 长度]。
+    zone（zonecut 的五层）给了，分属两个颜色区的两块就当作两样东西。"""
 
-    def __init__(self, partition: dict, found: cues.Table):
+    def __init__(self, partition: dict, found: cues.Table, zone: np.ndarray | None = None):
         area = np.asarray(partition["area"], np.float64)
         count = len(area)
         self.area = area.tolist()
         self.color = (np.asarray(partition["fill"], np.float64) * area[:, None]).tolist()
         self.sal = (np.clip(np.asarray(partition["saliency"], np.float64), 0.0, 1.0) * area).tolist()
         labels = partition["labels"]
+        self.zone = None
+        if zone is not None:
+            self.zone = np.stack([np.bincount(labels.ravel(), zone[..., k].ravel(), count) for k in range(zonecut.COLORS)], axis=1).tolist()
         rim = np.concatenate([labels[0], labels[-1], labels[:, 0], labels[:, -1]])
         self.rim = np.bincount(rim, minlength=count).astype(np.float64).tolist()
         self.cues = cues.Tracker(found)
@@ -139,9 +144,19 @@ class _Canvas:
         c = self.color[r]
         return c[0] / n, c[1] / n, c[2] / n
 
-    def apart(self, r: int, s: int) -> float:
+    def odds(self, r: int, s: int) -> float:
+        """综合线索：是两样东西的把握（0–1）。"""
         rec = self.adj[r][s]
         return self.cues.odds(r, s, rec[0], rec[1], rec[2], rec[3] / max(rec[0], 1e-9))
+
+    def apart(self, r: int, s: int) -> float:
+        """是两样东西的把握；有分区图时，分属两个颜色区的也算。"""
+        odds = self.odds(r, s)
+        if self.zone is None:
+            return odds
+        a, b, m, n = self.zone[r], self.zone[s], max(self.area[r], 1e-9), max(self.area[s], 1e-9)
+        gap = math.sqrt(sum((x / m - y / n) ** 2 for x, y in zip(a, b)))
+        return max(odds, zonecut.clear(gap) * zonecut.clear(self.gap(r, s)[1], *_VISIBLE))
 
     def paint(self, r: int, lit: bool = False) -> np.ndarray:
         """这一块的固有色（_main_color）。"""
@@ -169,6 +184,8 @@ class _Canvas:
         self.area[keep] += self.area[gone]
         self.area[gone] = 0.0
         self.color[keep] = [x + y for x, y in zip(self.color[keep], self.color[gone])]
+        if self.zone is not None:
+            self.zone[keep] = [x + y for x, y in zip(self.zone[keep], self.zone[gone])]
         self.sal[keep] += self.sal[gone]
         self.parts[keep] += self.parts[gone]
         self.parts[gone] = []
@@ -440,7 +457,9 @@ def _settle(canvas: _Canvas, labels: np.ndarray, lab: np.ndarray, amount: float)
     碎斑不看块的大小（眼睛、扣子也小），看分界：同一样东西里、只差明暗、又没有清楚边缘的分界，在一片地方挤成一团。
     所以每条分界先按不清楚的程度计权（清楚的边不计），再看它两侧附近的分界有多挤，取不挤的一侧；越挤、边越不清楚的，
     按 _simplify 的代价并起来越便宜。牙齿、眼镜、插画里画出来的明暗边是清楚的，不算挤，也不并；单独一个影子、
-    脸上的一只眼睛，外面一侧只有它自己那一圈，不算挤。"""
+    脸上的一只眼睛，外面一侧只有它自己那一圈，不算挤。
+
+    这里只看综合线索，不看颜色分区（canvas.odds）：挤成一团的本来就不会是嘴唇、鼻头，花丛、苔藓、砖墙倒是一格一个颜色。"""
     limit = _SPOTS * amount * amount * max(labels.shape) / 896.0
     count = len(canvas.area)
     whole = list(canvas.area)  # 每块里原来最大的那一块有多大
@@ -450,7 +469,7 @@ def _settle(canvas: _Canvas, labels: np.ndarray, lab: np.ndarray, amount: float)
         if math.hypot(p[1] - q[1], p[2] - q[2]) > _ALIKE_HUE:
             return False
         m, n = max(p[0], 0.05), max(q[0], 0.05)
-        return math.hypot(p[1] / m - q[1] / n, p[2] / m - q[2] / n) <= _ALIKE_TINT and canvas.apart(r, s) <= _ALIKE
+        return math.hypot(p[1] / m - q[1] / n, p[2] / m - q[2] / n) <= _ALIKE_TINT and canvas.odds(r, s) <= _ALIKE
 
     vague = 1.0 - _edge_map(labels, lab, lambda item: np.clip((np.minimum(item, _SHARP) - _VAGUE) / (_SHARP - _VAGUE), 0.0, 1.0))
     inner = np.zeros((count, count), bool)
@@ -572,8 +591,8 @@ def _repaint_cuts(canvas: _Canvas, cuts: list[list[int]], after: np.ndarray, now
             last = r
 
 
-def neaten(designed: dict, partition: dict, base: dict, lab: np.ndarray, params: dict) -> dict:
-    """不概括时对底稿的整理。designed：配好色的分区；其余同 generalise。
+def neaten(designed: dict, partition: dict, base: dict, lab: np.ndarray, params: dict, zone: np.ndarray | None = None) -> dict:
+    """不概括时对底稿的整理。designed：配好色的分区；其余同 generalise。zone：定好比例的颜色分区图（zonecut.of），给了就不跨颜色区收。
 
     理边（S-5，gen_neat）不并块、不换颜色，只挪边界：
     1. 去夹层：边缘过渡像素形成的一两个像素宽的碎条，并给颜色更近的一侧——它们会和旁边画得规整的线打架。
@@ -588,7 +607,7 @@ def neaten(designed: dict, partition: dict, base: dict, lab: np.ndarray, params:
     from stage3.focus import palette_shares
 
     labels = np.asarray(partition["labels"])
-    canvas = _Canvas(partition, _cue_table(partition, base, lab))
+    canvas = _Canvas(partition, _cue_table(partition, base, lab), zone)
     count = len(canvas.area)
     if neat:
         _drop_slivers(canvas, max(_SLIVER_THIN * max(labels.shape) / 1024.0, 1.2))

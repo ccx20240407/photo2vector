@@ -64,21 +64,21 @@ def _groups(svg):
 # ---------- 参数 ----------
 
 
-def test_preset_redraws_the_flat_scene_and_nothing_else_changes():
+def test_preset_is_the_flat_one_cut_along_the_zones_and_redrawn():
     flat, cut = parse_params({"preset": "flat"}), parse_params({"preset": "cutout"})
-    assert all(cut[key] == flat[key] for key in EXTRACT_KEYS)
-    assert {key for key in cut if cut[key] != flat[key]} == {"preset", "cut_merge", "scheme"}
+    assert [key for key in EXTRACT_KEYS if cut[key] != flat[key]] == ["ts_zone"]
+    assert {key for key in cut if cut[key] != flat[key]} == {"preset", "cut_merge", "scheme", "ts_zone"}
     assert parse_params({"preset": "cutout", "photo_detail": 1})["photo_detail"] == 0
     assert cut["pal_colors"] + cut["pal_detail_colors"] < 24
     assert {*cutout.CUT_DEFAULTS, "scheme"} <= DRAW_KEYS and not cutout.active(flat) and cutout.active(cut)
     assert parse_params({"preset": "cutout", "cut_calm": 9})["cut_calm"] == cutout.CUT_RANGES["cut_calm"][1]
 
 
-def test_switched_off_it_is_the_flat_drawing(scene, monkeypatch):
-    flat = _extract(_photo()[0], "flat")
+def test_switched_off_it_is_the_flat_drawing(monkeypatch):
+    flat, same = _extract(_photo()[0], "flat"), _extract(_photo()[0], ts_zone=0.0)
     want = stage3.draw(flat)["svg_text"]
     monkeypatch.setattr(cutout, "build", lambda *_: pytest.fail("cut_merge=0 不该走到这里"))
-    assert stage3.draw(scene, {"cut_merge": 0.0, "scheme": 0.0})["svg_text"] == want
+    assert stage3.draw(same, {"cut_merge": 0.0, "scheme": 0.0})["svg_text"] == want
     assert stage3.draw(flat, {"cut_bold": 2.0, "cut_calm": 0.3, "scheme": 1.0})["svg_text"] == want
 
 

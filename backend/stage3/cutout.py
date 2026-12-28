@@ -1,18 +1,19 @@
-"""剪影平涂（S-18，绘制层，纯算法）：照画插画的人下笔的次序，把无线平涂重画一遍。
+"""剪影平涂（S-18、S-19，绘制层，纯算法）：照画插画的人下笔的次序，把无线平涂重画一遍。
 
 无线平涂每一块都贴着照片：哪里都一样细，背景和主角一样碎，颜色也是照片取平均的颜色。画画的人先把主角的剪影圈出来，背景几笔带过，
 再画主角里面，最后定颜色。这里照这个次序：
 
-1. 底稿是无线平涂整理好的分块，同色又挨着的算一块（_blocks）。
-2. 圈主角（figure.outline）：背景虚不虚、贴不贴画边、显不显眼，几样老线索加图割。圈不出来的照片（草地、菜摊）不分主次，跳过第 4 步。
+1. 底稿是无线平涂整理好的分块，同色又挨着的算一块（_blocks）。块是沿拉开对比的颜色分区图切的（zonecut.py），底稿先不配色。
+2. 圈主角（figure.outline）：背景虚不虚、贴不贴画边、显不显眼，几样老线索加图割；再照颜色分区改正（figure.sides）。
+   圈不出来的照片（草地、菜摊）不分主次，跳过第 4 步。
 3. 接着并（zones.refine）：同一个颜色区、中间没有真边界的并成一块。主角里并得少一点，眼睛、嘴留得住；背景并得狠；里外不并在一起。
 4. 背景收成几大块（figure.ground）。
 5. 认出哪几块是一样东西（同一件衣服的亮面和暗面），排好远近，背景整个在后面（zones.family、far_to_near）。
 6. 每样东西的外形整条重画，再画里面的分界（silhouette.py）。
 7. 每块先取照片的颜色，再把整幅画的颜色和明暗重新设计（scheme.py）。
 
-提取和无线平涂完全相同，同一份场景可以来回切。原图本身就是线稿的，一笔不并、不重画，只配色。重点区域的局部放大在这个画法里不画：
-要的是整张概括，放大了细画正好相反。"""
+提取只比无线平涂多「沿颜色分区切」一样（ts_zone）。没沿分区切的场景（黑白照片、无线平涂提取好的）也画得了，几步都照 S-18 的老规则。
+原图本身就是线稿的，一笔不并、不重画，只配色。重点区域的局部放大在这个画法里不画：要的是整张概括，放大了细画正好相反。"""
 
 from __future__ import annotations
 
@@ -20,11 +21,11 @@ import cv2
 import numpy as np
 from scipy.ndimage import distance_transform_edt, find_objects
 
-from stage3 import figure, silhouette, zones
+from stage3 import figure, silhouette, zonecut, zones
 from stage3.edge_routing import lab_to_hex
 from stage3.focus import palette_shares
 
-# cut_merge 并到什么程度（0 = 整个画法关闭，与无线平涂逐位相同；1 是标准）；cut_bold 外形概括的力度（0 = 不重画）；
+# cut_merge 并到什么程度（0 = 整个画法关闭，照无线平涂画；1 是标准）；cut_bold 外形概括的力度（0 = 不重画）；
 # cut_calm 背景安静到什么程度（0 = 不圈主角、不分主次；1 是标准）
 CUT_DEFAULTS = {"cut_merge": 0.0, "cut_bold": 1.0, "cut_calm": 1.0}
 CUT_RANGES = {"cut_merge": (0.0, 2.0), "cut_bold": (0.0, 2.0), "cut_calm": (0.0, 2.0)}
@@ -33,9 +34,11 @@ _ADAPT = {"gen_level": 0.0, "gen_neat": 0, "gen_spots": 0.0, "gen_shade": 0.0, "
           "line_gate": 0.0, "line_form": 0.0, "line_thin": 0.0, "line_thin_light": 0.0}
 _EASE = {"tidy_scale": 0.5, "geo_scale": 2.0 / 3.0}  # 重画的边本来就顺，只要抹掉一点毛刺；抹得和无线平涂一样重，方口袋、细胡须就磨没了
 
-_DUST = 0.00018  # 不到画面这么多的并掉
+_DUST, _DUST_ZONE = 0.00018, 0.0004  # 不到画面这么多的并掉；有颜色分区时并给最像的邻居，可以放心多并一点
+_LIKE = 0.7  # 零碎并给谁：挨得越长越好，但分区图上差到这么多就打一大截折扣
 _INSIDE, _OUTSIDE = 0.8, 1.4  # 主角里并到标准的几成；背景比标准多并几成（cut_calm = 1 时）
-_CALM = 0.001  # 背景收成大块的界限（figure.ground）：占画面 1%、颜色差 0.32 的一块，或者占 5%、差 0.14 的，差不多正好并掉
+_INSIDE_ZONE, _OUTSIDE_ZONE, _PLAIN_ZONE = 2.2, 4.0, 3.2  # 有颜色分区时都可以放心多并（不同的颜色在分区图上隔得远，并不到一起）：主角里、背景、圈不出主角的整张照片
+_CALM, _CALM_ZONE = 0.001, 0.002  # 背景收成大块的界限（figure.ground）：占画面 1%、颜色差 0.32 的一块，或者占 5%、差 0.14 的，差不多正好并掉
 _SEEN, _SURE = 3.0, 6.0  # 边缘证据（tidy.arc_evidence）到前者就是十分清楚的边；最多记到后者
 _BIT = 0.0004  # 重画之后断开的零碎，不到画面这么多的归旁边
 _THREAD, _CRUMB = 1.6, 0.02  # 重画之后剩下的细条（最宽处的一半，长边 1024 时的像素）、不到这样东西最大一截这么多的零碎：归旁边
@@ -60,17 +63,21 @@ def build(scene: dict, base: dict, params: dict) -> dict:
     lab = np.asarray(scene["lab"], np.float32)
     merge, bold, calm = (float(params[name]) for name in CUT_DEFAULTS)
     drawn = silhouette.inked(lab)
-    pieces, front, seen = _blocks(base), None, zones.maps(scene)
+    zone = zonecut.of(scene)
+    pieces, front, seen = _blocks(base, zone), None, zones.maps(scene)
     if not drawn:
         mask = figure.outline(seen) if calm > 0 else None
-        level = merge
+        level = merge if zone is None else merge * _PLAIN_ZONE
         if mask is not None:
             pieces, front = figure.along(pieces, mask, seen["fine"])
-            front = figure.limbs(pieces, front, lab)
-            level = merge * np.where(front, _INSIDE, 1.0 + _OUTSIDE * calm)
-        pieces, front = _followed(pieces, front, zones.refine(pieces, seen, level, front))
+            front = figure.limbs(pieces, front, lab) if zone is None else figure.sides(pieces, front, zone)
+            inside, outside = (_INSIDE, _OUTSIDE) if zone is None else (_INSIDE_ZONE, _OUTSIDE_ZONE)
+            level = merge * np.where(front, inside, 1.0 + outside * calm)
+        fine = seen if zone is None else {**seen, "zone": zone[..., : zonecut.COLORS]}
+        pieces, front = _followed(pieces, front, zones.refine(pieces, fine, level, front))
         if front is not None:
-            pieces, front = _followed(pieces, front, figure.ground(pieces, front, lab, _CALM * calm, seen["edge"]))
+            stop, least, hue = (_CALM, 3, None) if zone is None else (_CALM_ZONE, 1, lab)
+            pieces, front = _followed(pieces, front, figure.ground(pieces, front, figure.far_view(lab, zone), stop * calm, seen["edge"], least, hue))
     kin = zones.family(pieces, seen)
     side = None
     if front is not None:  # 东西只在自己那边认
@@ -107,19 +114,22 @@ def _followed(old: np.ndarray, front: np.ndarray | None, new: np.ndarray) -> tup
     return new, out
 
 
-def _blocks(base: dict) -> np.ndarray:
-    """现成的分块：同色又相连的一片算一块，太小的并进共有的边最长的邻居。"""
+def _blocks(base: dict, zone: np.ndarray | None = None) -> np.ndarray:
+    """现成的分块：同色又相连的一片算一块，太小的并进共有的边最长的邻居；有颜色分区时，还要看颜色像不像。"""
     from skimage.measure import label as label_parts
 
     fill = np.unique(np.asarray(base["hex"]), return_inverse=True)[1].ravel()
     labels = label_parts(fill[np.asarray(base["labels"])], connectivity=1, background=-1) - 1
     for _again in range(12):
         area = np.bincount(labels.ravel())
-        small = area < _DUST * labels.size
+        small = area < (_DUST if zone is None else _DUST_ZONE) * labels.size
         if not small.any() or small.all():
             break
         to, best = np.arange(len(area)), np.zeros(len(area))
         a, b, length, _edge = zones.pairs(labels, np.zeros(labels.shape))
+        if zone is not None:
+            middle = zones.means(labels, zone)[1]
+            length = length * (np.exp(-((np.linalg.norm(middle[a] - middle[b], axis=1) / _LIKE) ** 2)) + 1e-6)
         for i, j, n in zip(a.tolist(), b.tolist(), length.tolist()):
             for p, q in ((i, j), (j, i)):
                 if small[p] and (area[q], q) > (area[p], p) and n > best[p]:

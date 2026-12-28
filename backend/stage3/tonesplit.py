@@ -44,7 +44,7 @@ import numpy as np
 from scipy import ndimage
 from skimage.measure import label as cc_label
 
-from stage3 import cues, detail, diffuse, linecells, region_barrier, texture
+from stage3 import cues, detail, diffuse, linecells, region_barrier, texture, zonecut, zones
 from stage3.edge_routing import raster_dams
 from stage3.material import (
     MT_DEFAULTS,
@@ -83,7 +83,9 @@ from stage3.tone import edge_weights
 # ts_shade_reserve 区域多时至少给最大的这么多个材质留阴影块的名额；
 # ts_raw_color 1 时区域颜色取原图（未去纹理）的中位数，0 时取去纹理图的中位数（与 material 相同）；
 # ts_snap 格子边界贴回真实边缘的轮数（0 关闭），ts_snap_beta 贴边时每个不同标签的四邻的代价（色差² 单位，越大边界越平滑）；
-# ts_total 区域加细节的总块数（0 关闭）：细节层只用区域数之外剩下的名额。
+# ts_total 区域加细节的总块数（0 关闭）：细节层只用区域数之外剩下的名额；
+# ts_zone 颜色分区的分量（S-19，见 stage3/zonecut.py）：格子改成沿拉开对比的颜色分区图切，合并时两块分属两个颜色区的更难并
+#   （0 关闭，格子照旧按明暗和 a、b 分档切；1 是标准；黑白照片没有颜色可分，照旧）。
 TS_DEFAULTS = {
     "ts_diffuse_strength": 0.0,
     "ts_barrier": 0.0,
@@ -115,6 +117,7 @@ TS_DEFAULTS = {
     "ts_snap": 3,
     "ts_snap_beta": 0.006,
     "ts_total": 300,
+    "ts_zone": 0.0,
 }
 TS_RANGES = {
     "ts_diffuse_strength": (0.0, 1.0),
@@ -147,14 +150,17 @@ TS_RANGES = {
     "ts_snap": (0, 20),
     "ts_snap_beta": (0.0, 1.0),
     "ts_total": (0, 2000),
+    "ts_zone": (0.0, 2.0),
 }
 TS_INTS = {"ts_blur_iters", "ts_zones", "ts_max_regions", "ts_shade_reserve", "ts_snap", "ts_total"}
 ILLUSTRATION_TONE_VERSION = 7
-# 四个插画预设用同一套提取：同一份场景可以在它们之间直接重画
+# 四个插画预设用同一套提取（剪影平涂多一样：沿颜色分区切，ts_zone）；前三个的场景可以在它们之间直接重画
 ILLUSTRATION_PRESETS = frozenset({"illustration", "flat", "poster", "cutout"})
 
 # 综合线索「是两样东西」的把握（cues.odds）从 _CUE_DOUBT 起色差开始加，到 _CUE_SURE 加满、去色带也不并
 _CUE_DOUBT, _CUE_SURE = 0.45, 0.80
+# 颜色分区（ts_zone）：肯定是两个颜色区的，色差加这么多；去色带时有后者这么大的把握就不并（下巴顺着嘴唇，一格一格并进泡泡糖）
+_ZONE_APART, _ZONE_BAND = 0.08, 0.80
 _TINY = 0.00002  # 量化后不到画布这么多的连通块直接归给最近的大块（只是去噪，不是取舍）
 
 
@@ -198,7 +204,10 @@ def build(
     zone, l_cuts, _ranked = light_zones(ana[..., 0], opts)
     classes = _classes(zone, ana, float(opts["ts_ab_step"]))
     cells = _components(classes, _TINY * height * width)
-    if int(opts["ts_snap"]) > 0:
+    zoned = None  # 拉开对比的颜色分区图；上面的 zone 是明度分区
+    if float(opts["ts_zone"]) > 0 and not zones.grey(plab):
+        cells, zoned, zone_scale = zonecut.cut(plab, float(opts["ts_zone"]))
+    elif int(opts["ts_snap"]) > 0:
         cells = snap(cells, lab, int(opts["ts_snap"]), float(opts["ts_snap_beta"]))
     # 三：合并。比颜色用原图（未去纹理、未做影调校正，σ 1 像素平滑）；没有原图时用去纹理图
     col = plab
@@ -212,6 +221,9 @@ def build(
     if illustration_style and float(opts["ts_ab_weight"]) > 1.0:
         # 用原始 OKLab 量台阶，避免影调校正放大暗部的纹理。取色仍沿用上面的原图。
         weak_edges = _weak_material_edges(col)
+    if zoned is not None:
+        found = zonecut.edges(zoned)
+        weak_edges = found if weak_edges is None else tuple(a | b for a, b in zip(weak_edges, found))
     barrier = float(opts["ts_barrier"])
     if illustration_style and barrier > 0:
         classes, supported = region_barrier.overlay(cells, col, barrier)
@@ -235,7 +247,7 @@ def build(
     cell_n = int(cells.max()) + 1
     # 综合线索：同样只看原图（col）和线稿
     clues = cues.fields(col) if float(opts["ts_cue_apart"]) > 0 else None
-    graph = _Graph(cells, plab, col, saliency, tex_field, ink, opts, weak_edges, clues)
+    graph = _Graph(cells, plab, col, saliency, tex_field, ink, opts, weak_edges, clues, zoned)
     counts = {"cells": cell_n}
     graph.merge_bands()
     counts["after_bands"] = graph.alive
@@ -349,6 +361,8 @@ def build(
         np.add.at(per_region, final_of_basin, tex_hist)
         for item, row in zip(extraction["regions"], texture.describe(per_region, opts)):
             item["texture"] = [round(float(value), 3) for value in row]
+    if zoned is not None:
+        extraction["zone_scale"] = zone_scale  # 绘制层照它重算分区图（zonecut.of），后面几步并块接着用
     extraction["shadow_links"] = evidence
     extraction["tonesplit"] = {
         "normalise": norm,
@@ -659,10 +673,10 @@ def _class_colors(ana: np.ndarray, classes: np.ndarray) -> np.ndarray:
 class _Graph:
     """每块记面积、去纹理图颜色和（paint）、原图颜色和（col，比颜色用）、主体度和、纹理和、所含格子平均色的包围盒（lo、hi）；
     每对相邻块记 [共享边界长度, 其中落在线稿上的长度, 近边带样本数, {块: 近边带去纹理图颜色和}, 弱材质边长度, 有明显边的长度]。
-    clues（cues.fields 的底图）给了才用综合线索，最后一项也才有值。
+    clues（cues.fields 的底图）给了才用综合线索，最后一项也才有值。zone（zonecut 的五层）给了才看颜色分区。
     累计量都是普通的列表和浮点数：合并时一次只算两块，逐个元素取 numpy 数组比算本身慢几倍。"""
 
-    def __init__(self, cells, paint, col, sal, tex, ink, opts, weak_edges=None, clues=None):
+    def __init__(self, cells, paint, col, sal, tex, ink, opts, weak_edges=None, clues=None, zone=None):
         n = int(cells.max()) + 1
         self.n = n
         self.opts = opts
@@ -682,6 +696,7 @@ class _Graph:
         self.hi = [list(item) for item in self.lo]
         self.sal = sums(sal).tolist()
         self.tex = sums(tex).tolist()
+        self.zone = None if zone is None else np.stack([sums(zone[..., k]) for k in range(zonecut.COLORS)], axis=1).tolist()
         self.parent = list(range(n))
         self.version = [0] * n
         self.alive = n
@@ -758,8 +773,15 @@ class _Graph:
         rec = self.adj[r][s]
         return self.cues.odds(r, s, rec[0], rec[1], rec[5], self.step(r, s))
 
+    def zoned(self, r: int, s: int) -> float:
+        """颜色分区：两块是两个颜色区的把握（0–1）；没开时为 0。"""
+        if self.zone is None:
+            return 0.0
+        a, b, na, nb = self.zone[r], self.zone[s], max(self.area[r], 1.0), max(self.area[s], 1.0)
+        return zonecut.clear(math.sqrt(sum((x / na - y / nb) ** 2 for x, y in zip(a, b))))
+
     def _color_key(self, r: int, s: int) -> float:
-        de = self.merge_de(r, s)
+        de = self.merge_de(r, s) + _ZONE_APART * self.zoned(r, s)
         if self.material_edge(r, s):
             de += 0.07 * (self.ab_weight - 1.0)
         if self.cues is not None:
@@ -797,6 +819,8 @@ class _Graph:
         self.hi[r] = [max(x, y) for x, y in zip(self.hi[r], self.hi[s])]
         self.sal[r] += self.sal[s]
         self.tex[r] += self.tex[s]
+        if self.zone is not None:
+            self.zone[r] = [x + y for x, y in zip(self.zone[r], self.zone[s])]
         self.parent[s] = r
         self.alive -= 1
         shared = self.adj[r].pop(s, None)
@@ -858,7 +882,7 @@ class _Graph:
 
     def _band_fits(self, r: int, s: int) -> bool:
         """并完之后一块里各格子平均色的跨度不超过 ts_band_span（整块涂平均色仍不失真）。"""
-        if self.material_edge(r, s) or self.apart(r, s) > _CUE_SURE:
+        if self.material_edge(r, s) or self.apart(r, s) > _CUE_SURE or self.zoned(r, s) > _ZONE_BAND:
             return False
         x, y, z = (max(a, b) - min(c, d) for a, b, c, d in zip(self.hi[r], self.hi[s], self.lo[r], self.lo[s]))
         return math.sqrt(x * x + y * y + z * z) <= float(self.opts["ts_band_span"])

@@ -11,6 +11,9 @@
    其中约四分之一是「离得远」本身的功劳（拿抹得一样糊的随机噪声顶替它，也涨 0.004、0.006）。
 3. 挨着的并（join）：两问都过才并——是不是同一样东西（十五条线索），颜色和线有没有明显差别；中间一点边都没有的（天空的渐变）差多少都不算数。
 
+颜色一律用分区图比。S-19 起剪影平涂换成拉开对比、照每张照片定好比例的那一份（zonecut.py，seen["zone"]）：不同的颜色隔得远了，并块就可以
+放手多并；照片上看不出的差别（VISIBLE）放大了也不算数，嘴唇、眼睛这种整个被包住的小块（FEATURE）不跟着放宽。
+
 family 认同一样东西的亮面和暗面；far_to_near 排远近（画的时候远的在下）。grid 切贴着线走的小格子，找剪影用（figure.py）。
 权重由 backend/fit_cues.py --sharp 离线拟合，产品里只有这几个常数。"""
 
@@ -27,12 +30,15 @@ from color_space import oklab_to_srgb, srgb_to_oklab
 from stage3 import cues
 
 SAME, COLOR, LINE = 0.30, 0.14, 1.1  # 并块：「是两样东西」的把握、颜色差、压线比例，各到多少算不许并（压线是乘数）
-SHADE, GREY = 0.30, 0.006  # 比颜色时明暗只算三成；平均彩度不到后者算黑白照片
+SHADE, SHADE_ZONE, GREY = 0.30, 0.50, 0.006  # 比颜色时明暗只算三成（用拉开对比的分区图比时算五成：那时并得更放心，车轮、衣褶只差明暗，别跟着并掉）；平均彩度不到第三个数算黑白照片
+VISIBLE = (0.006, 0.018)  # 照片上 a、b 差不到前者的看不出来，到后者才全算（拉开对比的分区图用）
 LEVEL = 1.1  # 越大越容易并
 FAINT = (0.10, 0.34)  # 边界上的边平均不到前者，算没有边
 SLIM, SMALL = (0.016, 0.45, 1.5, 0.35), 0.10  # 窄的容易并：比长边的第一个倍还窄就打折；小的也是
 BACK = (0.75, 1.25)  # 不显眼的容易并，显眼的不容易
+FEATURE, WRAPPED, DISTINCT = 3.0, (0.35, 0.65), (0.7, 1.6)  # 五官：难并这么多倍；自己的边有这么多挨着同一块；分区图上差这么多（都是从哪起、到哪满；有拉开对比的分区图才用）
 CELL = 8  # 小格子多大（长边 768 时的像素）
+NEUTRAL = 0.50196  # 中性灰 #808080
 
 _PHOTO = 1600  # 虚实层在原图长边这么大时量：再缩，细节就没了
 _BLUR = (0.7, 1.4, 2.8, 5.6, 11.2)  # 五层细节：相邻两次模糊之差
@@ -105,17 +111,26 @@ def tint(lab: np.ndarray) -> np.ndarray:
     return (flat / (np.linalg.norm(flat, axis=-1, keepdims=True) + 0.10)).astype(np.float32)
 
 
-def zone_map(lab: np.ndarray) -> np.ndarray:
-    """用户在 Photoshop 里做的分区图（sRGB）：中性灰上叠原图「颜色」，再用「强光」自己叠自己两次（每次复制一层、合并）。"""
-    rgb = np.clip(oklab_to_srgb(lab), 0.0, 1.0).astype(np.float64)
+def on_grey(rgb: np.ndarray) -> np.ndarray:
+    """中性灰上叠一层「颜色」（Photoshop 的混合模式，sRGB）：色相和饱和照 rgb，亮度全换成中性灰的。"""
     weight = np.array([0.3, 0.59, 0.11])
-    flat = rgb + (0.50196 - (rgb * weight).sum(axis=-1, keepdims=True))  # 「颜色」：色相和饱和照原图，亮度全换成中性灰的
+    flat = rgb + (NEUTRAL - (rgb * weight).sum(axis=-1, keepdims=True))
     light = (flat * weight).sum(axis=-1, keepdims=True)
     low, high = flat.min(axis=-1, keepdims=True), flat.max(axis=-1, keepdims=True)
     flat = np.where(low < 0.0, light + (flat - light) * light / np.maximum(light - low, 1e-6), flat)
-    flat = np.where(high > 1.0, light + (flat - light) * (1.0 - light) / np.maximum(high - light, 1e-6), flat)
-    for _ in range(2):  # 「强光」叠自己：过半的往亮推，不到半的往暗推，颜色拉开
-        flat = np.where(flat <= 0.5, 2.0 * flat * flat, 1.0 - 2.0 * (1.0 - flat) ** 2)
+    return np.where(high > 1.0, light + (flat - light) * (1.0 - light) / np.maximum(high - light, 1e-6), flat)
+
+
+def hard_light(flat: np.ndarray) -> np.ndarray:
+    """「强光」自己叠自己：过半的往亮推，不到半的往暗推，颜色拉开。"""
+    return np.where(flat <= 0.5, 2.0 * flat * flat, 1.0 - 2.0 * (1.0 - flat) ** 2)
+
+
+def zone_map(lab: np.ndarray) -> np.ndarray:
+    """用户在 Photoshop 里做的分区图（sRGB）：中性灰上叠原图「颜色」，再用「强光」自己叠自己两次（每次复制一层、合并）。"""
+    flat = on_grey(np.clip(oklab_to_srgb(lab), 0.0, 1.0).astype(np.float64))
+    for _ in range(2):
+        flat = hard_light(flat)
     return np.clip(flat, 0.0, 1.0)
 
 
@@ -196,11 +211,13 @@ def contrast(a, b) -> tuple[float, ...]:
 
 class Graph:
     """并块过程里每块、每对相邻块的累计量。mean 每块：明度、显著、分区图的三样；near 每对：边长、压线、有边、线索用的三样；
-    deep 每块：虚实层五层的平均（没有就是 None，那时只用 cues.py 的十条线索）。"""
+    deep 每块：虚实层五层的平均（没有就是 None，那时只用 cues.py 的十条线索）。
+    seen 里有 zone（拉开对比的分区图，见 zonecut.py）就用它比颜色：zone 每块在分区图上的四个数，加照片上的 a、b。"""
 
     def __init__(self, cells: np.ndarray, seen: dict):
         area, mean = means(cells, np.dstack([seen["lab"][..., 0], seen["saliency"], seen["strong"]]))
         self.area, self.mean = area.astype(float).tolist(), mean.tolist()
+        self.zone = means(cells, np.dstack([seen["zone"], seen["lab"][..., 1:]]))[1].tolist() if seen.get("zone") is not None else None
         self.deep = None if seen["sharp"] is None else means(cells, seen["sharp"])[1].tolist()
         self.count, self.long = len(self.area), max(cells.shape)
         table = cues.table(cells.astype(np.int64), seen["base"], seen["ink"] > 0.35)
@@ -223,13 +240,22 @@ class Graph:
         z = BIAS + sum(map(mul, WEIGHTS, (*self.track.clues(i, j, n, lined, clear, step / n), *contrast(self.deep[i], self.deep[j]))))
         return 1.0 / (1.0 + math.exp(-min(max(z, -60.0), 60.0)))
 
+    def gap(self, i: int, j: int) -> float:
+        """颜色差多少（和 COLOR 比）。有分区图时照分区图算，差 1 就是 COLOR；照片上看不看得出也要管，脸上的花斑看不出，放大了也不算。"""
+        a, b = self.mean[i], self.mean[j]
+        if self.zone is None:
+            return ((a[2] - b[2]) ** 2 + (a[3] - b[3]) ** 2 + (a[4] - b[4]) ** 2) ** 0.5
+        p, q = self.zone[i], self.zone[j]
+        apart = math.sqrt((p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 + (p[2] - q[2]) ** 2 + (p[3] - q[3]) ** 2)
+        return math.hypot(SHADE_ZONE * (a[0] - b[0]), COLOR * apart * _step(math.hypot(p[4] - q[4], p[5] - q[5]), *VISIBLE))
+
     def unite(self, keep: int, gone: int) -> None:
         shared = self.near[keep].pop(gone)[0]
         self.near[gone].pop(keep)
         self.around[keep] += self.around[gone] - 2 * shared
         self.track.unite(keep, gone, shared)
         a, b = self.area[keep], self.area[gone]
-        for item in (self.mean, self.deep) if self.deep is not None else (self.mean,):
+        for item in (item for item in (self.mean, self.deep, self.zone) if item is not None):
             item[keep] = [(x * a + y * b) / (a + b) for x, y in zip(item[keep], item[gone])]
         self.area[keep], self.alive[gone], self.root[gone] = a + b, False, keep
         for other, item in self.near[gone].items():
@@ -286,7 +312,11 @@ def join(graph: Graph, most: float = 1.0):
         if size < 1.0:  # 边上有清楚的线，就不因为小、窄打折（眼睛）
             size **= 1.0 - min(1.0, on)
         scale = size * (BACK[0] + (BACK[1] - BACK[0]) * max(a[1], b[1])) / LEVEL
-        color = ((a[2] - b[2]) ** 2 + (a[3] - b[3]) ** 2 + (a[4] - b[4]) ** 2) ** 0.5 / COLOR * (0.30 + 0.70 * edge) + LINE * on
+        gap = graph.gap(i, j) / COLOR
+        color = gap * (0.30 + 0.70 * edge) + LINE * on
+        if graph.zone is not None:  # 嘴唇、眼睛：小小一块，整个被一大块包着，颜色又分得清
+            small = i if big < little else j
+            scale *= 1.0 + FEATURE * _step(n / around[small], *WRAPPED) * _step(gap, *DISTINCT)
         if color * scale > most:
             return math.inf
         thing = graph.apart(i, j) / SAME * (0.25 + 0.75 * edge)

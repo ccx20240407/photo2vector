@@ -11,7 +11,7 @@ import numpy as np
 
 from color_space import srgb_to_oklab
 from stage3 import arcs as arc_geometry
-from stage3 import autoselect, cutout, scheme, surface_gradient, zones
+from stage3 import autoselect, cutout, scheme, surface_gradient, zonecut, zones
 from stage3 import detail as detail_layer
 from stage3 import inks, redraw, shading
 from stage3 import focus as focus_layer
@@ -113,7 +113,7 @@ DEFAULTS = {
 # poster：概括平涂。以无线平涂为底稿再画一遍（S-1、S-2）：合并成大块、每样东西少档明暗（redraw.py），轮廓按直线、尖角、长弧重画
 # （contour.py）。只改绘制层，提取完全相同。
 # cutout：剪影平涂。照画插画的人下笔的次序重画（S-18）：圈出主角的剪影，背景收成几大块，外形整条重画，颜色和明暗重新设计
-# （cutout.py、scheme.py）。只改绘制层，提取完全相同；不用任何模型。
+# （cutout.py、scheme.py）。提取只差一样：格子沿拉开对比的颜色分区图切（S-19，ts_zone，见 zonecut.py）；不用任何模型。
 # T-4 起两个预设用色调分离分区（15 张样张色差都优于固有色分区）；固有色分区和按图自动选择（auto）仍可手动选。
 SHADE = 0.8  # 重切明暗的程度：插画预设的默认；照参考图画时至少这么多
 _ILLUSTRATION = {"partition_mode": "tone", "palette_mode": "design", "line_mode": "outline", "line_color": "auto",
@@ -156,7 +156,7 @@ PRESETS = {
     "flat": dict(_FLAT),
     # 块大、颜色少，色味一偏就很显眼：配色多一条色味界限；暗的、灰的颜色照原样，不往彩色提
     "poster": {**_FLAT, "gen_level": 0.35, "geo_ease": 0.8, "pal_tint": 0.03, "pal_chroma_floor": 0.02, "tidy_rim": 1.5},
-    "cutout": {**_FLAT, "cut_merge": 1.0, "scheme": 1.0},
+    "cutout": {**_FLAT, "cut_merge": 1.0, "scheme": 1.0, "ts_zone": 1.0},
 }
 
 # 两个插画预设共用提取；无线继续由 line_color_mode 隐藏笔画。
@@ -466,6 +466,10 @@ def draw_params(scene: dict, params: dict | None = None) -> dict:
 def _styled(scene: dict, user: dict) -> tuple[dict, dict, dict | None]:
     """细节层按层级取舍（叠纸：去掉的细节并回父区域，露出父区域的颜色），再配色、整理。返回 (配色前的分区, 配好色的分区, 配色设计)。"""
     partition = detail_layer.at_level(scene["partition"], int(user["detail_level"]))
+    zone = zonecut.of(scene) if cutout.active(user) else None
+    if zone is not None:
+        # 沿颜色分区切的底稿（S-19）：先不配色——那会把分区认出来的两种颜色又合成一块；最后由 scheme.py 一起配。平滑处、纹理里的碎块照样并
+        user = {**user, "palette_mode": "off"}
     if float(user["gen_level"]) > 0:
         partition = redraw.generalise(partition, scene["partition"], scene["lab"], user)
         # 合并归重绘管：配色里的「平滑处并色」只看边缘支持，会把浅色的手并进浅色的天空。留一个极小值，同色相邻的照旧并成一块
@@ -473,7 +477,7 @@ def _styled(scene: dict, user: dict) -> tuple[dict, dict, dict | None]:
     designed, info = design_palette(partition, user)
     # 理边（S-5）：去夹层、抹顺没有真实边缘的明暗交界；收碎斑（S-6）：纹理切出来的碎块收成大块；
     # 重切明暗（S-7）：同一样东西里没有清楚边缘的明暗块丢掉，按大的受光面重切一两刀。没动过的块颜色不变
-    return partition, redraw.neaten(designed, partition, scene["partition"], scene["lab"], user), info
+    return partition, redraw.neaten(designed, partition, scene["partition"], scene["lab"], user, zone), info
 
 
 def _inked(scene: dict, user: dict, source: dict, designed: dict, around: tuple | None = None) -> dict:
